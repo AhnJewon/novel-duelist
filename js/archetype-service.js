@@ -1244,3 +1244,24 @@ export async function restoreArchetypeReset() {
   if (window._renderGrimoire) window._renderGrimoire();
   return true;
 }
+
+/**
+ * 🎯 이 속성으로 쓸 **기존 카드군 하나**를 미리 고른다 (DECISIONS #112).
+ *
+ * 🐛 왜 코드가 고르나: 예전엔 프롬프트에 후보 6개를 싣고 LLM에게 고르게 했다.
+ *    그런데 이름은 LLM이 **먼저** 짓고 카드군은 뒤에 붙으므로, 유사도 게이트가
+ *    제안한 카드군을 다른 것으로 흡수하면 이름과 소속이 어긋난다.
+ *    실측: "화염 …"이라 지어 놓고 소속이 [심연의 그림자단]인 카드가 계속 나왔다.
+ *    카드군을 **먼저** 정해 프롬프트에 박으면 이름이 처음부터 그 카드군답게 나온다
+ *    (효과 성향·함정 조건·종족과 같은 방식 — 규칙 108·123).
+ *
+ * ⚠️ 이 속성을 **허용하는** 카드군만 고른다. 그래야 `coerceCardElement`가
+ *    나중에 속성을 갈아치우지 않는다 — 그 교정이 이름 모순의 다른 절반이었다.
+ *
+ * @returns 카드군 객체, 또는 null(후보가 없으면 예전처럼 LLM에게 맡긴다)
+ */
+export function pickArchetypeForElement(element, { rand = Math.random } = {}) {
+  const list = (state.archetypesList || []).filter(a => a && a.id && a.name && isElementAllowed(a, element));
+  if (list.length === 0) return null;
+  return list[Math.floor(rand() * list.length)] || null;
+}

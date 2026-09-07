@@ -10,7 +10,7 @@ import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlay
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, describeCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { escapeHtml } from './dom-utils.js';   // 셀렉트 옵션에 팩 이름이 들어간다 (금지사항 3)
-import { buildNamingRule, nameMatchesType, fixCardName } from './card-naming.js';
+import { buildNamingRule, nameMatchesType, fixCardName, retuneNameToElement } from './card-naming.js';
 import { validateCardPlan, buildRetryDirective, validateRequestedEffects } from './card-validator.js';
 import { applyLlmDescription } from './card-describe.js';
 import { proposeArchetype } from './archetype-proposal.js';
@@ -1294,7 +1294,11 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
     typedName = fixed;
   }
   // 🏷️ 카드군 소속 카드는 이름에 키워드를 포함해야 덱 서치 콤보가 잡아낸다 (유저 이름은 예외)
-  const finalName = nameLocked ? typedName : enforceKeywordInName(typedName, finalTheme, cardType);
+  // 🔒 유저가 직접 친 이름은 손대지 않는다. 그 외에는 이름의 속성 낱말을 최종 속성에 맞춘다 (DECISIONS #112).
+  const namedRaw = nameLocked ? typedName : enforceKeywordInName(typedName, finalTheme, cardType);
+  const forgeNameFix = nameLocked ? { name: namedRaw, changed: false } : retuneNameToElement(namedRaw, finalElement);
+  if (forgeNameFix.changed) console.info(`[Forge] 이름 속성 정합: ${namedRaw} → ${forgeNameFix.name}`);
+  const finalName = forgeNameFix.name;
 
   const rawCard = {
     // ⚖️ 예산 초과 허용 카드는 저장 시 재정산·다음 부팅의 재검사에서도 깎이지 않아야 한다 — 플래그를 카드에 남긴다

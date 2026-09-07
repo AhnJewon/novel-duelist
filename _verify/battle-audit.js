@@ -22,7 +22,7 @@
 import { state } from '/js/storage.js';
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
-         selfView, foeView, HAND_CAP, matchesScope } from '/js/archetype-identity.js';
+         selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
 import { ARCHETYPE_COMBO_ACTIONS, runArchetypeCombo, belongsToTheme } from '/js/archetype-combos.js';
 import { triggerArchetypeCombo } from '/js/archetype-service.js';
 import { attachPvpSession, detachPvpSession, handleRemoteAction, slimCardForWire } from '/js/pvp-battle.js';
@@ -34,6 +34,8 @@ import { STATUS_EFFECTS, applyStatus, createStatusState, isEntityOnly,
 //    fail-first가 "검사 하나가 빨갛다"가 아니라 "하네스가 안 뜬다"가 된다 (실제로 밟았다).
 import * as SE from '/js/status-effects.js';
 import * as RC from '/js/races.js';                       // 🧬 종족 (DECISIONS #106)
+import * as CN from '/js/card-naming.js';                    // 🏷️ 작명 규칙·속성 정합
+import * as ARS from '/js/archetype-service.js';              // ⚜️ 카드군 미리 고르기
 import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 프롬프트 조립
 import * as CFG from '/js/config.js';                        // 예산·정산 (기본 카드 검사)
 import { DEFAULT_STARTER_CARDS as STARTERS } from '/js/data.js';
@@ -901,6 +903,8 @@ function themeOf(over = {}) {
 }
 
 async function suiteCombos() {
+  // 🐛 archetypesList를 갈아 쓴다 — 끝에서 되돌린다 (예전엔 비워서 앱 상태를 망쳤다, 규칙 63)
+  const _arcSnap = state.archetypesList;
   const S = '연계';
 
   // ── 14개 액션 × 2 진영이 모두 상태를 바꾸는가
@@ -1078,7 +1082,9 @@ async function suiteCombos() {
   check(S, '특수 소환 토큰: summonedTurn·statuses·instanceId 보유',
     !!tok && tok.summonedTurn === 4 && tok.canAttack === false && typeof tok.statuses === 'object' && !!tok.instanceId,
     tok ? JSON.stringify({ st: tok.summonedTurn, s: !!tok.statuses, id: !!tok.instanceId }) : '토큰 없음');
-  state.archetypesList = [];
+  // 🐛 예전엔 여기서 목록을 **비웠다**. 하네스를 한 번 돌리면 카드군이 통째로 사라져
+  //    그 뒤 카드 생성이 "카드군 없음"으로 동작했다 (검사 격리, 규칙 63·122).
+  state.archetypesList = _arcSnap;
 }
 
 // ============================================================
@@ -1902,6 +1908,55 @@ async function suiteBossBudget() {
 // ------------------------------------------------------------
 // 단계가 **소멸할 때** 다음 단계로 넘어가거나 보상(토큰)을 낸다. 토큰은 디버프를 건 쪽(숙주의 반대편)에 선다.
 // ============================================================
+// ============================================================
+// 🏷️ 이름·카드군 정합 — 이름이 소속과 어긋나면 안 된다  → DECISIONS #112
+// ============================================================
+function suiteNameCoherence() {
+  const S = '이름 정합';
+  const retune = CN.retuneNameToElement;
+  if (typeof retune !== 'function') {
+    check(S, 'retuneNameToElement가 노출된다', false, '없음');
+    return;
+  }
+
+  // ① 어긋난 속성 낱말을 최종 속성의 것으로 바꾼다.
+  //    🐛 이름은 카드군·속성이 확정되기 전에 지어지므로, 흡수·교정 뒤 모순이 남았다.
+  //       실측: "화염 …"인데 소속이 [심연의 그림자단]인 카드가 계속 나왔다.
+  check(S, '화염 이름 + 어둠 속성 → 암흑으로 수리',
+    retune('화염의 검성 아스카', 'dark').name === '암흑의 검성 아스카',
+    retune('화염의 검성 아스카', 'dark').name);
+  check(S, '홍련(화염 변형)도 잡는다',
+    retune('홍련의 기사', 'water').name === '빙결의 기사', retune('홍련의 기사', 'water').name);
+  check(S, '뇌명 + 신성 → 성광', retune('뇌명의 발키리', 'holy').name === '성광의 발키리');
+
+  // ② 이미 맞는 속성이면 건드리지 않는다 (멱등)
+  const ok = retune('심연의 암살자 레이븐', 'dark');
+  check(S, '속성이 이미 맞으면 그대로', ok.changed === false && ok.name === '심연의 암살자 레이븐');
+  check(S, '두 번 돌려도 같다 (멱등)',
+    retune(retune('화염의 검사', 'dark').name, 'dark').name === '암흑의 검사');
+
+  // ③ 🔑 무관한 낱말을 망치지 않는다. 짧은 낱말(불·물)을 넣으면 여기서 깨진다.
+  check(S, '"불멸"을 화염으로 오해하지 않는다', retune('불멸의 수호자', 'dark').changed === false);
+  check(S, '"물결"을 물로 오해하지 않는다', retune('물결의 노래', 'fire').changed === false);
+  check(S, '속성 낱말이 없으면 그대로', retune('방랑의 용병 검사', 'dark').changed === false);
+
+  // ④ 카드군을 **먼저** 고를 수 있다 — 그래야 이름이 처음부터 그 카드군답게 나온다
+  if (typeof ARS.pickArchetypeForElement === 'function') {
+    const picked = ARS.pickArchetypeForElement('dark');
+    check(S, '속성에 맞는 기존 카드군을 미리 고른다', !!(picked && picked.id && picked.name),
+      picked ? picked.name : 'null');
+    // ⚠️ 고른 카드군은 그 속성을 **허용**해야 한다. 안 그러면 coerceCardElement가
+    //    나중에 속성을 갈아치워 이름 모순이 다시 생긴다.
+    if (picked) {
+      check(S, '고른 카드군은 그 속성을 허용한다 (교정이 다시 일어나지 않게)',
+        isElementAllowed(picked, 'dark'),
+        `${picked.name} elements=${JSON.stringify(picked.elements || [picked.element])}`);
+    }
+  } else {
+    check(S, 'pickArchetypeForElement가 노출된다', false, '없음');
+  }
+}
+
 // ============================================================
 // 🎨 이미지 프롬프트 조립 — 그림체 앵커가 1번이어야 한다  → DECISIONS #111
 // ============================================================
@@ -2877,6 +2932,9 @@ async function suiteTurnCycle() {
 // 12. PvP 거울 경로
 // ============================================================
 async function suitePvpMirror() {
+  // 🐛 이 스위트는 archetypesList를 갈아 쓴다. 끝에서 **비우지 말고 되돌린다** —
+  //    예전엔 비워서, 하네스를 한 번 돌린 뒤 카드 생성이 "카드군 없음"으로 동작했다 (규칙 63).
+  const _arcSnap = state.archetypesList;
   const S = 'PvP 거울';
 
   // 상대 주문이 나에게 온다 (예전에는 picked ReferenceError로 전부 죽었다)
@@ -2927,7 +2985,7 @@ async function suitePvpMirror() {
   check(S, '거울 연계: 상대 특수소환이 상대 전장에 나온다',
     state.bossMinions.length === 1 && state.playerMinions.length === 0,
     `상대=${state.bossMinions.length} 나=${state.playerMinions.length}`);
-  state.archetypesList = [];
+  state.archetypesList = _arcSnap;
 }
 
 // ============================================================
@@ -3281,7 +3339,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['음성 통제', suiteNegativeControl]

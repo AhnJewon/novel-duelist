@@ -143,7 +143,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (518항목):
+전투 로직은 **하네스가 있습니다** (528항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -325,7 +325,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (518항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (528항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -675,3 +675,22 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 130. **팩의 `image.positive`는 적게 두세요.** 작가 바로 뒤는 여전히 힘이 실리는 자리라 일반 태그를
     쌓으면 같은 문제가 약하게 재발합니다. 화풍은 작가 태그가 잡습니다 — 팩에서 또 지정하면
     이중 지정으로 싸웁니다. → [DECISIONS #111](docs/DECISIONS.md)
+
+131. **이름은 카드군·속성이 확정되기 전에 지어집니다.** 카드팩은 속성을 먼저 뽑고, 카드군은 흡수될 수
+    있고, `coerceCardElement`가 속성을 갈아치웁니다. 그래서 이름에 모순이 남습니다 — 수리가 설명문에만
+    걸려 있어 "화염 어쩌구"인데 소속이 [심연의 그림자단]인 카드가 나왔습니다. `retuneNameToElement`로
+    이름의 속성 낱말도 맞추세요. **키워드를 끼워 넣지는 마세요**(금지사항 7b).
+    → [DECISIONS #112](docs/DECISIONS.md)
+
+132. **카드군은 이름보다 먼저 정하세요** (`pickArchetypeForElement`). 그 속성을 **허용하는** 카드군만
+    고릅니다 — 그래야 `coerceCardElement`가 나중에 속성을 갈아치우지 않습니다. 프롬프트에 박고 코드가
+    `themeObj`에 못을 박습니다(규칙 108). 창작 슬롯만 예외입니다.
+    → [DECISIONS #112](docs/DECISIONS.md)
+
+133. **속성 낱말 사전에 한 글자 낱말(`불`·`물`)을 넣지 마세요.** `불멸의 수호자`·`물결의 노래` 같은
+    무관한 이름을 망칩니다. 하네스가 이 둘을 음성 통제로 지킵니다.
+    → [DECISIONS #112](docs/DECISIONS.md)
+
+134. **하네스가 `state.archetypesList`를 비우고 끝내지 마세요.** 스냅샷을 떠서 되돌리세요 — 예전엔
+    `[]`로 비워서, 하네스를 한 번 돌린 뒤 카드 생성이 "카드군 없음"으로 동작했습니다(규칙 122와 같은
+    사정). → [DECISIONS #112](docs/DECISIONS.md)

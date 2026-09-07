@@ -192,3 +192,62 @@ export function forceTypeHead(base = '', cardType = 'unit', rand = Math.random) 
   const head = pool[Math.floor(rand() * pool.length)] || spec.label;
   return stem ? `${stem} ${head}` : head;
 }
+
+// ============================================================
+// 🎨 이름의 속성 낱말을 최종 속성에 맞춘다 (DECISIONS #112)
+// ============================================================
+//
+// 🐛 카드팩은 **카드군을 알기 전에** 팩 속성 목록에서 element를 먼저 뽑는다.
+//    LLM이 그 속성으로 이름을 짓고("화염의 …"), 그 뒤에
+//      ① 카드군이 유사도 게이트에 흡수되거나(제안한 카드군 ≠ 최종 카드군)
+//      ② `coerceCardElement`가 카드군 정책에 맞춰 속성을 갈아치운다
+//    그런데 수리는 **스킬 설명문에만** 걸려 있었다. 이름은 그대로 남았다.
+//    → "화염 어쩌구"인데 소속이 [심연의 그림자단]인 카드가 계속 나왔다 (유저 지적).
+//
+// ⚠️ 카드군 키워드를 이름에 **끼워 넣지 않는다** (금지사항 7b). 소속 판정 권위는 `themeId`다.
+//    여기서 하는 일은 **모순을 없애는 것**뿐이다 — 속성 낱말만 최종 속성의 것으로 바꾼다.
+
+/**
+ * 속성별 이름 낱말. 앞쪽이 대표 표기이고 나머지는 LLM이 즐겨 쓰는 변형이다.
+ * ⚠️ 짧은 낱말(불·물)은 넣지 않는다 — "불멸"·"물결" 같은 무관한 이름을 망친다.
+ */
+const ELEMENT_NAME_WORDS = {
+  fire:      ['화염', '작열', '홍련', '염화', '业火', '불꽃', '화룡', '적염'],
+  water:     ['빙결', '심해', '서리', '한파', '결빙', '수룡', '창해'],
+  lightning: ['뇌명', '전격', '번개', '뇌전', '천둥', '뇌룡', '섬광'],
+  holy:      ['성광', '신성', '성역', '광휘', '천상', '축복'],
+  dark:      ['암흑', '심연', '흑야', '어둠', '암야', '흑염', '나락'],
+  nature:    ['녹야', '자연', '수풀', '대지', '삼림', '녹음', '야생']
+};
+
+/** 이름 안에서 **최종 속성이 아닌** 속성 낱말을 찾는다. @returns {{word, from}|null} */
+export function findConflictingElementWord(name = '', element = 'fire') {
+  const text = String(name || '');
+  for (const [key, words] of Object.entries(ELEMENT_NAME_WORDS)) {
+    if (key === element) continue;
+    for (const w of words) {
+      if (text.includes(w)) return { word: w, from: key };
+    }
+  }
+  return null;
+}
+
+/**
+ * 이름의 속성 낱말을 최종 속성의 대표 낱말로 바꾼다.
+ * 최종 속성 낱말이 이미 이름에 있으면 건드리지 않는다 (중복 방지).
+ *
+ * @returns {{ name, changed, from, word }}
+ */
+export function retuneNameToElement(name = '', element = 'fire') {
+  const orig = String(name || '');
+  const target = ELEMENT_NAME_WORDS[element];
+  if (!target) return { name: orig, changed: false };
+  // 이미 맞는 속성 낱말이 들어 있으면 그대로 둔다
+  if (target.some(w => orig.includes(w))) return { name: orig, changed: false };
+
+  const hit = findConflictingElementWord(orig, element);
+  if (!hit) return { name: orig, changed: false };
+
+  const next = orig.split(hit.word).join(target[0]);
+  return { name: next, changed: next !== orig, from: hit.from, word: hit.word };
+}

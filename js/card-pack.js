@@ -7,12 +7,12 @@ import { rollRandomRarity, rollCardCost, RARITY_BALANCE_CAPS, RARITY_STYLE, ELEM
 
 import { checkOllamaOnline, callOllamaChat, generateNovelAIImage } from './ai-service.js';
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
-import { registerNewArchetype, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName } from './archetype-service.js';
+import { registerNewArchetype, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
 import { escapeHtml } from './dom-utils.js';
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, describeCycleRole } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
-import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint } from './card-naming.js';
+import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement } from './card-naming.js';
 import { battleRng, seedBattleRng } from './rng.js';
 import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD_COPIES } from './card-copies.js';
 import { applyLlmDescription } from './card-describe.js';
@@ -293,7 +293,10 @@ export async function openBoosterPack(fastMode = false) {
         trapPlan: cardType === 'trap' ? rollTrapTrigger({ element, themeName: theme.name }) : null,
         // 🧬 종족과 새 종족 슬롯도 코드가 굴린다 — LLM에게 고르게 하면 거의 전부 인간이다 (DECISIONS #108·#109)
         packNewRaceSlot: rollNewRaceSlot(),
-        packRolledRace: rollCardRace(cardType, { allowed: getAllowedRaces(theme), customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k) })
+        packRolledRace: rollCardRace(cardType, { allowed: getAllowedRaces(theme), customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k) }),
+        // ⚜️ 카드군도 **먼저** 정한다 — 이름이 처음부터 그 카드군답게 나오게 (DECISIONS #112).
+        //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
+        pinnedArchetype: i === newArchetypeSlot ? null : pickArchetypeForElement(element)
       });
 
     if (progressText) progressText.innerText = `[${i + 1}/5] ✨ [${cardData.rarity.toUpperCase()}] ${cardData.name} 완성!`;
@@ -365,7 +368,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
 }
 
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -452,6 +455,15 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
 - "elementPolicy", "elements", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).`
+        : pinnedArchetype
+        ? `⚜️ ARCHETYPE FIXED RULE (시스템이 정했다 — 가장 중요, 반드시 지킬 것):
+- 이 카드는 **[${pinnedArchetype.name}]** 소속이다. 고르는 것이 아니다.
+- "themeId": "${pinnedArchetype.id}" 를 그대로 복사하고 "themeName": "${pinnedArchetype.name}" 도 한 글자도 바꾸지 말 것.
+- "themeKeyword": "${pinnedArchetype.keyword || ''}"
+- ⭐ **카드 이름과 서사를 이 카드군답게** 지어라. 이 카드군의 세계관·분위기에서 나온 카드로 읽혀야 한다.
+  · 키워드를 이름에 억지로 넣지는 마라. 대신 **같은 결**의 낱말을 쓴다.
+  · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)
+- 새 카드군을 만들지 말 것. "elementPolicy"·"elements"는 비워 둘 것 (기존 카드군의 값을 쓴다).`
         : `🔴 ARCHETYPE REUSE RULE (가장 중요 — 반드시 지킬 것):
 - 위 목록에 이미 있는 카드군과 컨셉/속성/효과가 조금이라도 겹치면, 새로 만들지 말고 그 카드군의 id를 "themeId"에 그대로 복사하고 "themeName"에도 목록의 이름을 한 글자도 바꾸지 말고 그대로 쓸 것.
 - ❌ 절대 금지: 기존 "홍련의 검사단"이 있는데 "홍련 검사단", "홍련기사단", "붉은 연꽃 검사단" 같은 변형 이름을 새로 만드는 행위.
@@ -756,6 +768,13 @@ Return ONLY JSON:
     }
   }
 
+  // ⚜️ 카드군을 먼저 정한 슬롯은 **코드가 못을 박는다** (DECISIONS #112).
+  //    프롬프트로만 말하면 4B 모델이 흘려서 다른 카드군을 답한다 (규칙 108과 같은 사정).
+  //    이러면 이름·속성·소속이 처음부터 한 세트로 나온다.
+  if (pinnedArchetype) {
+    themeObj = pinnedArchetype;
+  }
+
   if (!themeObj) {
     themeObj = findMatchingArchetype(cardName, element);
   }
@@ -902,6 +921,14 @@ Return ONLY JSON:
   }
   // 🏷️ 카드군 소속 카드는 이름에 키워드를 포함해야 덱 서치 콤보가 잡아낸다
   cardName = enforceKeywordInName(cardName, themeObj, cardType);
+  // 🎨 이름의 속성 낱말을 **최종** 속성에 맞춘다 (DECISIONS #112).
+  //    이름은 카드군·속성이 확정되기 **전에** 지어지므로, 흡수·교정 뒤에는 모순이 남는다.
+  //    실측: "화염 …"인데 소속이 [심연의 그림자단]인 카드가 계속 나왔다.
+  const nameFix = retuneNameToElement(cardName, element);
+  if (nameFix.changed) {
+    console.info(`[카드팩] 이름 속성 정합: ${cardName} → ${nameFix.name} (${nameFix.word} → ${element})`);
+    cardName = nameFix.name;
+  }
 
   const rawCard = {
     // 💎 코스트는 덱 커브에서 미리 굴려 LLM에 넘긴 값이다.
