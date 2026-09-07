@@ -677,11 +677,37 @@ export async function expandTagsDetailed(seeds, element = 'fire', cardType = 'un
   if (!slm) {
     // 폴백: 규칙 기반 전체 확장 (작가 태그는 custom일 때만 붙는다)
     const base = expandDanbooruTags(seedText, element, cardType, targetLength - artists.length);
-    return { prompt: artists.concat(base.split(',').map(t => t.trim())).join(', '), negative: '' };
+    return { prompt: artists.concat(base.split(',').map(t => t.trim())).join(', '), negative: '', artists };
   }
 
   const merged = artists.concat(core, slm.tags).slice(0, targetLength);
-  return { prompt: merged.join(', '), negative: (slm.negatives || []).join(', ') };
+  // 🖌️ `artists`를 따로 돌려준다 — 호출부가 **맨 앞자리를 지켜야** 하기 때문이다.
+  //    🐛 프롬프트 문자열만 주면 호출부가 앞에 무언가를 덧붙여 그림체 앵커를 밀어낸다.
+  //       실측: 플레이버 팩 태그 6개가 앞에 붙어 작가 태그가 1번 → 7번으로 밀렸다 (DECISIONS #111).
+  return { prompt: merged.join(', '), negative: (slm.negatives || []).join(', '), artists };
+}
+
+/**
+ * 🎨 최종 이미지 프롬프트 조립 — **그림체 앵커가 1번**이라는 규약을 한 곳에서 지킨다.
+ *
+ * CLIP은 앞쪽 토큰에 가중치를 크게 싣는다. 작가/화풍 태그는 그림 전체의 성격을 정하므로
+ * 무엇도 그 앞에 오면 안 된다. 팩 태그는 **그 바로 뒤**가 제자리다.
+ *
+ * @param artists    작가·화풍 태그 (expandTagsDetailed의 artists)
+ * @param body       확장된 본문 프롬프트 (artists가 앞에 포함돼 있을 수 있다 — 중복은 제거한다)
+ * @param flavorTags 플레이버 팩 긍정 태그
+ */
+export function composeImagePrompt({ artists = [], body = '', flavorTags = [] } = {}) {
+  const norm = (t) => String(t || '').trim().replace(/_/g, ' ');
+  const head = artists.map(norm).filter(Boolean);
+  const seen = new Set(head.map(t => t.toLowerCase()));
+  const out = [...head];
+  for (const t of [...flavorTags, ...String(body).split(',')].map(norm)) {
+    if (!t || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t);
+  }
+  return out.join(', ');
 }
 
 /**

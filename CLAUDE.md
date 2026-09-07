@@ -143,7 +143,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (509항목):
+전투 로직은 **하네스가 있습니다** (518항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -325,7 +325,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (509항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (518항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -665,3 +665,13 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     마이그레이션이 돌아 13장이 "완료"로 찍히고, 새 정의로 되돌린 뒤에는 갱신이 건너뛰어졌습니다.
     유저의 일러스트는 항상 보존하고, 이름은 `STARTER_V1_TEXT`와 다를 때만 보존합니다.
     → [DECISIONS #110](docs/DECISIONS.md)
+
+129. **이미지 프롬프트 조립은 `composeImagePrompt()` 한 곳입니다. 작가·화풍 태그가 1번입니다.**
+    CLIP은 앞쪽에 가중치를 싣습니다. 🐛 플레이버 팩 태그를 무조건 맨 앞에 붙여 작가 태그가
+    1번 → 7번으로 밀렸고, 화풍 앵커가 일반 태그에 눌려 애니 화풍이 무너졌습니다("양키센스").
+    순서는 **작가 → 팩 → 본문**입니다. 프롬프트 앞에 무언가를 덧붙이지 마세요.
+    → [DECISIONS #111](docs/DECISIONS.md)
+
+130. **팩의 `image.positive`는 적게 두세요.** 작가 바로 뒤는 여전히 힘이 실리는 자리라 일반 태그를
+    쌓으면 같은 문제가 약하게 재발합니다. 화풍은 작가 태그가 잡습니다 — 팩에서 또 지정하면
+    이중 지정으로 싸웁니다. → [DECISIONS #111](docs/DECISIONS.md)

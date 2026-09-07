@@ -2,7 +2,7 @@
 
 import { state } from './storage.js';
 import { expandDanbooruTags } from './dan-tag-gen.js';
-import { expandTagsDetailed } from './tag-slm.js';
+import { expandTagsDetailed, composeImagePrompt } from './tag-slm.js';
 import { flavorPositiveTags, flavorNegativeTags } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 
 /**
@@ -501,8 +501,14 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
   // 2. 🏷️ DanTagGen 스타일 태그 확장 및 CLIP 순서 최적화 + 언더스코어(_)를 스페이스( )로 변환 (NovelAI 전용 규격)
   // 🎨 태그 SLM이 있으면 그걸로 확장한다 (그림체 다양성). 없으면 규칙 기반 폴백.
   const expanded = await expandTagsDetailed(prompt, element, cardType, 30);
-  // 🎭 로컬 플레이버 팩 태그는 **맨 앞**에 둔다 (CLIP 가중치가 앞쪽에 실린다). 팩이 없으면 빈 배열이다.
-  const expandedPrompt = [...flavorPositiveTags(), expanded.prompt].filter(Boolean).join(', ').replace(/_/g, ' ');
+  // 🎨 조립은 composeImagePrompt 한 곳 — **작가·화풍 태그가 1번**이고 팩 태그는 그 뒤다 (DECISIONS #111).
+  //    🐛 예전엔 팩 태그를 무조건 맨 앞에 붙여 작가 태그를 1번 → 7번으로 밀어냈다.
+  //       CLIP은 앞쪽에 가중치를 싣기 때문에 그림체 앵커가 일반 태그에 눌려 화풍이 무너졌다.
+  const expandedPrompt = composeImagePrompt({
+    artists: expanded.artists || [],
+    body: expanded.prompt,
+    flavorTags: flavorPositiveTags()
+  });
 
   const defaultNegative = 'lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name'.replace(/_/g, ' ');
   // 태그 SLM이 걸러낸 유해 태그를 이 카드 전용으로 덧붙인다.

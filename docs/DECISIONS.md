@@ -4729,3 +4729,51 @@ sanitize는 기본값(`hpTarget`·`isAoeSpell`)과 메타(`powerUsed`·`skill` �
 
 실측(자기 교정 후): 18장 · 종족 12장 · 코스트 `[1,1,1,1,2,2,2,2,2,2,3,3,3,3,4,4,5,5]` · 예산 초과 0 ·
 유저가 고친 이름("세라피나"·"욕망의 비전 주술") 보존 · 보관함 종족 필터가 `인간 8 · 기물 3 · 용족 1`.
+
+---
+
+## #111 — 🎨 그림체 앵커는 프롬프트 1번이다. 팩 태그가 그 앞에 오면 안 된다
+
+**날짜** 2026-09-04 · **유저 지적** "nsfw 모드에서는 아티스트 태그가 안 붙고 무슨 양키센스 가득하게
+나오는데 이게 맞음?"
+
+### 맞지 않았다 — 작가 태그가 1번에서 7번으로 밀렸다
+
+작가 태그는 **정상적으로 만들어지고 있었다**(실측: TIPO가 `artist:hinghoi`를 냈다). 문제는 자리였다.
+`expandTagsDetailed`는 `artists.concat(core, tags)`로 앵커를 맨 앞에 두는데(코드 주석도
+"그림체 태그 — 맨 앞에 둬야 효과가 크다"라고 적어 뒀다), `ai-service`가 그 앞에 플레이버 팩 태그를
+무조건 덧붙였다.
+
+```
+전: nsfw, mature female, adult, voluptuous, seductive, erotic, artist:junga, 1girl, …
+                                                        ↑ 7번
+후: artist:junga, nsfw, mature female, seductive, 1girl, …
+    ↑ 1번
+```
+
+CLIP은 앞쪽 토큰에 가중치를 크게 싣는다. 그림 전체의 성격을 정하는 작가 태그가 일반 태그 6개에
+눌리면 화풍 앵커가 사실상 사라지고, 남은 것은 `nsfw / mature female / adult / voluptuous / erotic`
+같은 **화풍 정보가 없는 일반 태그**뿐이다. 그게 "양키센스"의 정체였다 — 애니 앵커가 빠진 자리를
+학습 분포의 기본값이 채운 것이다.
+
+### 고친 것
+
+1. `expandTagsDetailed`가 `artists`를 **따로** 돌려준다. 프롬프트 문자열만 주면 호출부가 앞에
+   무언가를 붙여 앵커를 밀어낸다 — 실제로 그렇게 됐다.
+2. 조립을 `composeImagePrompt({ artists, body, flavorTags })` **한 곳**으로 모았다.
+   순서는 **작가 → 팩 → 본문**이고, 본문에 이미 있는 작가 태그는 중복 제거한다.
+3. 팩의 `image.positive`를 6개에서 3개로 줄였다. 작가 바로 뒤는 여전히 힘이 실리는 자리라
+   여기에 일반 태그를 쌓으면 같은 문제가 약하게 재발한다.
+
+### 왜 팩 태그를 아예 뒤로 보내지 않았나
+
+`nsfw`·`rating` 계열은 뒤로 밀면 효과가 급격히 떨어진다. 앵커 **바로 뒤**가 타협점이다 —
+화풍은 지키고 등급 지시는 살린다.
+
+### 검증
+하네스 509 → **518**항목(이미지 프롬프트 9). fail-first: 수정 전 코드에서 3개 빨강 —
+`expandTagsDetailed`의 `artists`가 `undefined`(그래서 호출부가 앞자리를 지킬 방법이 없었다),
+앵커 없음, `composeImagePrompt` 없음. 수정 후 518/518 연속 2회.
+
+실기(팩 켠 상태): `artist:hinghoi, nsfw, mature female, seductive, masterpiece, …` —
+작가가 1번, 팩 태그가 2~4번, 본문이 그 뒤.

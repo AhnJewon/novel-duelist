@@ -34,6 +34,7 @@ import { STATUS_EFFECTS, applyStatus, createStatusState, isEntityOnly,
 //    fail-first가 "검사 하나가 빨갛다"가 아니라 "하네스가 안 뜬다"가 된다 (실제로 밟았다).
 import * as SE from '/js/status-effects.js';
 import * as RC from '/js/races.js';                       // 🧬 종족 (DECISIONS #106)
+import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 프롬프트 조립
 import * as CFG from '/js/config.js';                        // 예산·정산 (기본 카드 검사)
 import { DEFAULT_STARTER_CARDS as STARTERS } from '/js/data.js';
 import * as DR from '/js/card-design-roll.js';               // 🎲 설계 추첨 (효과 성향·함정 조건·종족)
@@ -1902,6 +1903,68 @@ async function suiteBossBudget() {
 // 단계가 **소멸할 때** 다음 단계로 넘어가거나 보상(토큰)을 낸다. 토큰은 디버프를 건 쪽(숙주의 반대편)에 선다.
 // ============================================================
 // ============================================================
+// 🎨 이미지 프롬프트 조립 — 그림체 앵커가 1번이어야 한다  → DECISIONS #111
+// ============================================================
+async function suiteImagePrompt() {
+  const S = '이미지 프롬프트';
+
+  // ⓪ 확장기가 `artists`를 **따로** 돌려준다 — 이게 없으면 호출부가 앞자리를 지킬 방법이 없다.
+  //    🐛 예전엔 프롬프트 문자열만 줬고, 그래서 호출부가 팩 태그를 앞에 붙여 앵커를 밀어냈다.
+  //    (태그 SLM이 없어도 화풍 태그 폴백이 채워지므로 항상 비어 있지 않다)
+  const ex = await TS.expandTagsDetailed('1girl, sword', 'fire', 'unit', 20);
+  check(S, 'expandTagsDetailed가 artists를 따로 돌려준다',
+    Array.isArray(ex && ex.artists), `artists=${JSON.stringify(ex && ex.artists)}`);
+  check(S, '작가 또는 화풍 앵커가 비어 있지 않다',
+    !!(ex && ex.artists && ex.artists.length > 0), JSON.stringify(ex && ex.artists));
+
+  if (typeof TS.composeImagePrompt !== 'function') {
+    check(S, 'composeImagePrompt가 노출된다', false, '없음');
+    return;
+  }
+  const compose = TS.composeImagePrompt;
+  const parts = (s) => s.split(', ').filter(Boolean);
+
+  // ① 작가 태그가 **1번**이다. CLIP은 앞쪽에 가중치를 싣는다.
+  //    🐛 팩 태그를 무조건 앞에 붙여 작가가 1번 → 7번으로 밀렸고 화풍이 무너졌다.
+  const withPack = compose({
+    artists: ['artist:junga'],
+    body: 'artist:junga, 1girl, sword, dramatic lighting',
+    flavorTags: ['nsfw', 'mature female', 'seductive']
+  });
+  check(S, '작가 태그가 팩 태그보다 앞에 온다',
+    parts(withPack)[0] === 'artist:junga', parts(withPack).slice(0, 4).join(', '));
+
+  // ② 팩 태그는 작가 **바로 뒤**다 (본문보다 앞이라 여전히 힘이 실린다)
+  const p = parts(withPack);
+  check(S, '팩 태그가 작가 뒤 · 본문 앞에 온다',
+    p[1] === 'nsfw' && p.indexOf('1girl') > p.indexOf('seductive'), p.join(', '));
+
+  // ③ 본문에 이미 들어 있는 작가 태그를 두 번 넣지 않는다
+  check(S, '작가 태그가 중복되지 않는다',
+    p.filter(t => t.startsWith('artist:')).length === 1, p.join(', '));
+
+  // ④ 팩이 없으면(기본 상태) 아무것도 끼어들지 않는다
+  const noPack = compose({ artists: ['artist:junga'], body: 'artist:junga, 1girl, sword', flavorTags: [] });
+  check(S, '팩이 없으면 확장 결과 그대로다', noPack === 'artist:junga, 1girl, sword', noPack);
+
+  // ⑤ 화풍 태그 폴백(작가를 못 얻은 경우)도 1번을 지킨다
+  const styled = compose({
+    artists: ['anime style', 'detailed illustration'],
+    body: 'anime style, detailed illustration, 1girl',
+    flavorTags: ['nsfw']
+  });
+  check(S, '화풍 태그 폴백도 앞자리를 지킨다',
+    parts(styled)[0] === 'anime style' && parts(styled)[2] === 'nsfw', parts(styled).join(', '));
+
+  // ⑥ 언더스코어는 공백으로 (NovelAI 규격)
+  check(S, '언더스코어가 공백으로 바뀐다',
+    compose({ artists: [], body: 'light_particles, god_rays', flavorTags: [] }) === 'light particles, god rays');
+
+  // ⑦ 빈 입력에도 죽지 않는다
+  check(S, '빈 입력에도 안전하다', compose({}) === '' && compose() === '');
+}
+
+// ============================================================
 // 🃏 기본 카드 — 규칙과 어긋나면 저장 시점에 조용히 달라진다  → DECISIONS #110
 // ============================================================
 function suiteStarterCards() {
@@ -3218,7 +3281,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['음성 통제', suiteNegativeControl]
