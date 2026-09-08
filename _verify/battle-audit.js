@@ -3543,7 +3543,7 @@ function suiteCharmAndBuffCycle() {
 
   // ⑨ 반대로 기생(해로운 사이클)은 여전히 'foe'다 — 음성 통제
   const parCard = sanitizeAndClampCardData(card({
-    name: '기생의 씨앗', cardType: 'unit', rarity: 'rare', cost: 3, races: ['insect'],
+    name: '기생의 씨앗', cardType: 'unit', rarity: 'rare', cost: 3, races: ['aberration'],
     skills: [{ targetSide: 'ally', statusEffect: { type: 'parasite', duration: 2, value: 3 } }]
   }));
   const parSkill = parCard.skills && parCard.skills[0];
@@ -3564,7 +3564,7 @@ function suiteCharmAndBuffCycle() {
 
   // ⑪ 걸기 전용(vector)은 공생을 못 가진다 — 걸 수는 있어도 품지는 못한다
   const vectorSym = sanitizeAndClampCardData(card({
-    name: '파종하는 자', cardType: 'unit', rarity: 'rare', cost: 3, races: ['insect'],
+    name: '파종하는 자', cardType: 'unit', rarity: 'rare', cost: 3, races: ['aberration'],
     cycleRole: 'vector',
     skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
   }));
