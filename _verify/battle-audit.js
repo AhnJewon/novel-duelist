@@ -3619,4 +3619,46 @@ function suiteCharmAndBuffCycle() {
   check(S, '화상(지속 피해)의 bodyStatus는 남는다 (음성 통제)',
     !!bbSkill && (!bbSkill.statusEffect || bbSkill.statusEffect.type !== 'burn' || bbSkill.bodyStatus === true),
     `bodyStatus=${bbSkill && bbSkill.bodyStatus} st=${JSON.stringify(bbSkill && bbSkill.statusEffect)}`);
+
+  // ── 🎲 타격 시 확률 획득 (`onHitGain`) — 표의 데이터만 읽는 축 (DECISIONS #117) ──
+  //    플레이버 팩이 이 필드만 갈아 끼워 "때리면 무언가를 얻는" 상태이상을 만든다.
+  //    ⚠️ 표를 임시로 고치므로 반드시 finally로 되돌린다 (규칙 122·134와 같은 사정).
+  const hadGain = Object.prototype.hasOwnProperty.call(STATUS_EFFECTS.charm, 'onHitGain');
+  const prevGain = STATUS_EFFECTS.charm.onHitGain;
+  const hitOnce = (gain, over = {}) => {
+    STATUS_EFFECTS.charm.onHitGain = gain;
+    resetBoard({
+      playerMinions: [minion({ name: '가해자', attack: 10, summonedTurn: 0, statuses: {}, ...over })],
+      bossMinions: [minion({ name: '표적', currentHp: 100, attack: 0, defense: 0 })]
+    });
+    applyStatus(state.playerMinions[0].statuses, 'charm', 3, 2);
+    const s = pSide();
+    if (s) BE.resolveAttack(s, 0, 'foe:0');
+    return {
+      me: state.playerMinions[0] && state.playerMinions[0].statuses,
+      foe: state.bossMinions[0] && state.bossMinions[0].statuses
+    };
+  };
+  try {
+    const g1 = hitOnce({ type: 'parasite', chance: 1, turns: 2, value: 3 });
+    check(S, 'onHitGain: 확률 1이면 공격 성공 후 공격자가 그 상태이상을 얻는다',
+      !!(g1.me && g1.me.parasite && g1.me.parasite.turns > 0), `me=${JSON.stringify(g1.me)}`);
+
+    const g0 = hitOnce({ type: 'parasite', chance: 0, turns: 2, value: 3 });
+    check(S, 'onHitGain: 확률 0이면 아무것도 얻지 않는다',
+      !(g0.me && g0.me.parasite), `me=${JSON.stringify(g0.me)}`);
+
+    const gT = hitOnce({ type: 'poison', chance: 1, turns: 2, value: 8, toSelf: false });
+    check(S, 'onHitGain: toSelf:false면 **맞은 쪽**이 얻는다',
+      !!(gT.foe && gT.foe.poison) && !(gT.me && gT.me.poison),
+      `me=${JSON.stringify(gT.me)} foe=${JSON.stringify(gT.foe)}`);
+
+    // 사이클을 얻는 경우에는 역할 게이트(#107)를 지난다 — 품을 수 없는 몸은 그냥 넘어간다
+    const gN = hitOnce({ type: 'parasite', chance: 1, turns: 2, value: 3 }, { cycleRole: 'none', races: ['construct'] });
+    check(S, 'onHitGain: 숙주가 될 수 없는 몸(none)은 사이클을 얻지 않는다 (역할 게이트)',
+      !(gN.me && gN.me.parasite), `me=${JSON.stringify(gN.me)}`);
+  } finally {
+    if (hadGain) STATUS_EFFECTS.charm.onHitGain = prevGain;
+    else delete STATUS_EFFECTS.charm.onHitGain;
+  }
 }

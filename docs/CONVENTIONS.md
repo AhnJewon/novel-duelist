@@ -328,6 +328,7 @@ export const STATUS_EFFECTS = {
     weakensAttack: true,           // 읽는 시점에 공격력 삭감 (빙결처럼)
     weakensDefense: true,          // 읽는 시점에 수비력 삭감 (부식처럼)
     forcedTarget: 'source',        // 공격 대상 강제 (매혹처럼: 'source' | 'oppositeRole')
+    onHitGain: { type: 'parasite', chance: 0.35, turns: 2, toSelf: true },  // 때리면 확률 획득
     beneficial: true,              // 🌾 이로운 상태이상 — 아군에게 걸어도 되는 것 (공생처럼)
     entityOnly: true               // 소환수 전용
   }

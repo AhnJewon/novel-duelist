@@ -145,7 +145,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (569항목):
+전투 로직은 **하네스가 있습니다** (573항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -327,7 +327,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (569항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (573항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -570,7 +570,8 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     → [DECISIONS #102](docs/DECISIONS.md)
 
 109. **로컬 플레이버 팩은 표시·프롬프트·데이터 주도 항목까지만 바꿉니다** (`js/local-flavor.js` 확장점, 팩 파일은 `.gitignore`).
-    문구·이미지 프롬프트·기획 지시문에 더해 **새 상태이상**(`STATUS_EFFECTS` 테이블 항목)과 **카드군 시드**를 넣을 수 있습니다 —
+    문구·이미지 프롬프트·기획 지시문에 더해 **새 상태이상**(`STATUS_EFFECTS` 테이블 항목), 기존 상태이상의
+   **동작 축**(`statusTweaks` — `forcedTarget`·`onHitGain`만 열린 화이트리스트), **카드군 시드**를 넣을 수 있습니다 —
     둘 다 데이터라 엔진 수정이 없고 가격은 기존 예산이 매깁니다. 전투 로직·예산 규칙을 팩이 건드릴 수 있게 만들지 마세요.
     `flavorRewrite`는 **우리가 만든** 문장의 낱말만 바꿉니다(규칙 81). 표시 문구를 단언하는 검사를 추가하면 하네스가
     `withFlavorDisabled`로 도는지 확인하세요. → [DECISIONS #103](docs/DECISIONS.md)

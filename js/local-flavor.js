@@ -18,6 +18,13 @@ let _terms = [];         // [[정규식, 치환]] — 규칙 텍스트 낱말 �
 let _enabled = false;    // 설정 토글
 let _tables = null;      // 덮어쓴 테이블의 모듈 참조 + 원래 값 (되돌리기용)
 
+/**
+ * 팩이 **기존** 상태이상에서 갈아 끼울 수 있는 필드 (DECISIONS #117).
+ * 표시(아이콘·색)와 "누구를 쳐야 하나 / 때리면 무엇을 얻나" 두 축만 열었다.
+ * 수치·지속·봉쇄·전용 범위는 예산과 규칙에 걸리므로 **열지 않는다** (규칙 109).
+ */
+const STATUS_TWEAKABLE = new Set(['icon', 'color', 'forcedTarget', 'onHitGain']);
+
 /** 팩이 실제로 적용 중인가 */
 export function isFlavorActive() {
   return !!_pack && _enabled;
@@ -217,6 +224,20 @@ function applyPackToTables() {
   overrideTable(_tables.RACE_CONFIG, _pack.races, orig.generic);
   overrideTable(_tables.CYCLE_ROLES, _pack.cycleRoles, orig.generic);
   overrideBosses(_pack, orig.generic);
+
+  // 🎭 기존 상태이상의 **동작 축**을 갈아 끼운다 (DECISIONS #117).
+  //    이름은 `statusNames`가 하고, 여기서는 "대상 강제 방식"과 "타격 시 확률 획득"만 바꾼다.
+  //    ⚠️ 화이트리스트다. 팩이 전투 로직을 건드릴 수 있게 만들지 않는다는 규칙(109)을 지키기 위해
+  //       수치·지속·봉쇄 같은 예산·규칙 필드는 **일부러 뺐다**.
+  for (const [type, over] of Object.entries(_pack.statusTweaks || {})) {
+    const spec = STATUS_EFFECTS[type];
+    if (!spec) continue;
+    for (const [f, v] of Object.entries(over)) {
+      if (!STATUS_TWEAKABLE.has(f)) continue;
+      orig.generic.push({ target: spec, field: f, value: spec[f], had: Object.prototype.hasOwnProperty.call(spec, f) });
+      spec[f] = v;
+    }
+  }
 
   // 🔄 사이클(기생 → 성장 → 부화)의 수치·토큰 이름. `payoff`는 통째로 갈지 않고 **필드만** 병합한다.
   for (const [type, over] of Object.entries(_pack.cycles || {})) {

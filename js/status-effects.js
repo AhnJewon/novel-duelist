@@ -92,6 +92,23 @@ export const STATUS_EFFECTS = {
 };
 
 /**
+ * 🎲 이 상태이상을 가진 소환수가 **공격에 성공했을 때 확률적으로 얻는** 상태이상 목록.
+ *
+ * `onHitGain: { type, chance, turns, value, toSelf }` — 표에 든 데이터라 엔진 수정 없이
+ * 새 조합이 생긴다(플레이버 팩도 이 필드만 갈아 끼운다 — DECISIONS #103).
+ * 확률 판정은 **호출부**가 `battleRng()`으로 한다 (금지사항 5 — 여기서 굴리면 락스텝이 깨진다).
+ */
+export function collectOnHitGains(statuses) {
+  const out = [];
+  for (const [type, st] of Object.entries(statuses || {})) {
+    if (!st || !(st.turns > 0)) continue;
+    const spec = STATUS_EFFECTS[type];
+    if (spec && spec.onHitGain && spec.onHitGain.type) out.push({ from: type, spec, gain: spec.onHitGain });
+  }
+  return out;
+}
+
+/**
  * 🚫 `bodyStatus` 옵트인으로도 **본체에 걸면 조용히 무효**가 되는 상태이상인가.
  *
  * 본체에는 공격력·수비력이 없고, 공격 대상을 고르지도 않는다. 그래서 약화(빙결·부식)와

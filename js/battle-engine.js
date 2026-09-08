@@ -15,10 +15,10 @@ import {
   STATUS_EFFECTS, createStatusState, applyStatus, consumeBlockingStatus, isEntityOnly, isBodyMeaningless,
   collectDamageOverTime, decayStatuses,
   getIncomingDamageMultiplier, getOnHitBonusDamage, describeStatuses,
-  getAttackPenalty, getDefensePenalty, collectChainTargets, hasChainStatus, getForcedTargetRule
+  getAttackPenalty, getDefensePenalty, collectChainTargets, hasChainStatus, getForcedTargetRule, collectOnHitGains
 } from './status-effects.js';
 import { isCycleStatus, resolveCycleExpiry } from './status-cycles.js';   // 🔄 기생 → 성장 → 부화 (DECISIONS #104)
-import { pickCycleHost, canHostCycle, readCycleRole, isCycleSubject } from './cycle-roles.js';           // 🧬 누가 숙주가 될 수 있나 (DECISIONS #107)
+import { pickCycleHost, canHostCycle, canReceiveCycleStatus, readCycleRole, isCycleSubject } from './cycle-roles.js';           // 🧬 누가 숙주가 될 수 있나 (DECISIONS #107)
 import {
   applyPlayerSkillEffects, selectFrontTarget,
   damageEntity, removeDead, describeDamageExtras
@@ -1364,6 +1364,8 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
         addBattleLog(`<span class="text-red-400 font-bold">💥 [${escapeHtml(entity.name)}] 반격에 쓰러졌습니다!</span>`);
         side.minions = removeDead(side.minions);
       }
+      // 🎲 공격에 성공한 뒤 **확률적으로** 얻는 상태이상 (표의 `onHitGain` — DECISIONS #117)
+      resolveOnHitGains(entity, target, side, owner);
     }
   }
 
@@ -2209,4 +2211,31 @@ function resolveForcedTarget(side, foe, entity) {
   }
 
   return null;
+}
+
+/**
+ * 🎲 공격에 성공한 뒤, 공격자가 가진 상태이상의 `onHitGain`을 확률로 정산한다 (DECISIONS #117).
+ *
+ * 표의 데이터만 읽으므로 새 조합에 엔진 수정이 없다 — 플레이버 팩도 이 필드만 갈아 끼운다.
+ * 무작위는 반드시 `battleRng()`을 거친다 (금지사항 5 — PvP 락스텝).
+ * 사이클을 얻는 경우에는 **역할 게이트**(#107)를 통과해야 한다 — 품을 수 없는 몸은 그냥 넘어간다.
+ */
+function resolveOnHitGains(attacker, target, side, owner) {
+  const gains = collectOnHitGains(attacker && attacker.statuses);
+  if (gains.length === 0) return;
+  for (const g of gains) {
+    const chance = typeof g.gain.chance === 'number' ? g.gain.chance : 1;
+    if (chance < 1 && !battleRng().chance(chance)) continue;
+    const toSelf = g.gain.toSelf !== false;              // 기본은 **자기가** 얻는다
+    const who = toSelf ? attacker : target;
+    if (!who || !(who.currentHp > 0)) continue;
+    const spec = STATUS_EFFECTS[g.gain.type];
+    if (!spec) continue;
+    if (!canReceiveCycleStatus(who, isCycleStatus(g.gain.type))) continue;
+    if (!who.statuses) who.statuses = {};
+    applyStatus(who.statuses, g.gain.type, g.gain.turns || 2, g.gain.value || 0,
+      { sourceId: (toSelf ? target : attacker) && ((toSelf ? target : attacker).instanceId || (toSelf ? target : attacker).id) || null,
+        sourceSide: toSelf ? owner.key : side.key });
+    addBattleLog(`<span class="${spec.color}">${g.spec.icon} [${escapeHtml(who.name)}]이(가) ${g.spec.name}으로 <b>${spec.name}</b>을(를) 얻었습니다!</span>`);
+  }
 }
