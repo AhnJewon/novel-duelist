@@ -2462,6 +2462,16 @@ function suiteRaces() {
   const themed = tally('unit', { allowed: ['beast', 'dragon'] }, 300);
   check(S, '카드군이 종족을 밝히면 그 안에서만 굴린다',
     Object.keys(themed).every(k => k === 'beast' || k === 'dragon'), JSON.stringify(Object.keys(themed)));
+  // 🐛 `allowed`는 **카드군**에서 와야 한다. 예전엔 팩 테마를 넘겼는데 PACK_THEMES에는
+  //    `races`가 없어 항상 빈 배열이었고, 종족을 선언한 카드군이 무작위 종족을 받았다.
+  //    규칙 123의 "유저 지정 > 카드군 races > 추첨"이 가운데 칸에서 끊겨 있었다 (DECISIONS #114).
+  const lockedTheme = { id: 't-lock', name: '검증수인단', races: ['beast'] };
+  const fromTheme = tally('unit', { allowed: RC.getAllowedRaces(lockedTheme) }, 200);
+  check(S, '카드군의 races가 추첨을 실제로 좁힌다 (getAllowedRaces 경유)',
+    Object.keys(fromTheme).length === 1 && Object.keys(fromTheme)[0] === 'beast',
+    JSON.stringify(Object.keys(fromTheme)));
+  check(S, '종족을 안 밝힌 카드군은 자유 추첨',
+    Object.keys(tally('unit', { allowed: RC.getAllowedRaces({ id: 't-free', name: '범용' }) }, 400)).length >= 5);
   // 지시문은 "고르라"가 아니라 "이것이다"라고 말해야 한다
   const d = DR.raceDirective('beast', '수인', false);
   check(S, '지시문이 종족을 지정한다 (고르라고 하지 않는다)',

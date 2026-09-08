@@ -143,7 +143,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (544항목):
+전투 로직은 **하네스가 있습니다** (546항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -325,7 +325,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (544항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (546항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -708,3 +708,9 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 137. **여러 모듈에 걸친 변경을 fail-first할 때는 의존하는 쪽까지 같이 stash하세요.** 남은 모듈이
     stash된 모듈의 새 함수를 import하면 **모듈 로드가 죽고 부팅이 멈춥니다** — 무관한 검사까지
     빨갛게 되어 원인을 오판합니다. → [DECISIONS #113](docs/DECISIONS.md)
+
+138. **`getAllowedRaces`에 넘기는 것이 "카드군"인지 확인하세요.** 어떤 객체를 받아도 조용히 `[]`를
+    돌려주므로 **잘못된 객체를 넘겨도 오류가 안 납니다** — 실제로 카드팩이 `PACK_THEMES` 항목
+    (`races`가 없다)을 넘겨서 "카드군 races > 추첨" 우선순위가 통째로 끊겨 있었습니다.
+    검사도 `allowed`를 배열 리터럴로 넘기지 말고 **`getAllowedRaces(카드군)`을 경유**하세요.
+    → [DECISIONS #114](docs/DECISIONS.md)

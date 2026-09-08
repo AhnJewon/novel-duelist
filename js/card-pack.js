@@ -285,6 +285,13 @@ export async function openBoosterPack(fastMode = false) {
     }
     if (progressBar) progressBar.style.width = `${((i + 0.3) / 5) * 100}%`;
 
+    // ⚜️ 카드군을 **먼저** 정한다 — 이름이 처음부터 그 카드군답게 나오게 (DECISIONS #112).
+    //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
+    const pinnedArchetype = i === newArchetypeSlot ? null : pickArchetypeForElement(element);
+    // 🐛 종족 추첨의 `allowed`는 **카드군**을 봐야 한다. 예전엔 팩 테마(`theme`)를 넘겼는데
+    //    PACK_THEMES에는 `races`가 없어 항상 빈 배열이었다 — 즉 종족을 선언한 카드군
+    //    (예: 종족 덱 카드군)이 무작위 종족을 받았다. 규칙 123이 약속한
+    //    "유저 지정 > 카드군 races > 추첨" 우선순위가 가운데 칸에서 끊겨 있었다.
     const cardData = await generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, i, packThemeCue,
       {
         newArchetype: i === newArchetypeSlot,
@@ -293,10 +300,11 @@ export async function openBoosterPack(fastMode = false) {
         trapPlan: cardType === 'trap' ? rollTrapTrigger({ element, themeName: theme.name }) : null,
         // 🧬 종족과 새 종족 슬롯도 코드가 굴린다 — LLM에게 고르게 하면 거의 전부 인간이다 (DECISIONS #108·#109)
         packNewRaceSlot: rollNewRaceSlot(),
-        packRolledRace: rollCardRace(cardType, { allowed: getAllowedRaces(theme), customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k) }),
-        // ⚜️ 카드군도 **먼저** 정한다 — 이름이 처음부터 그 카드군답게 나오게 (DECISIONS #112).
-        //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
-        pinnedArchetype: i === newArchetypeSlot ? null : pickArchetypeForElement(element),
+        packRolledRace: rollCardRace(cardType, {
+          allowed: getAllowedRaces(pinnedArchetype),
+          customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k)
+        }),
+        pinnedArchetype,
         // 👥 개체 수도 코드가 굴린다 — solo가 박혀 있어 모든 일러스트가 1인 초상이었다 (DECISIONS #113)
         subjectCount: rollSubjectCount(cardType)
       });
