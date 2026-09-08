@@ -25,13 +25,13 @@ import { RACE_CONFIG, readRaces } from './races.js';
  * 🎭 로컬 플레이버 팩이 이름·아이콘을 덮을 수 있다 (속성·종족과 같은 경로).
  */
 export const CYCLE_ROLES = {
-  none:   { name: '무관', icon: '🚫', canGive: false, canHost: false,
+  none:   { name: '무관', icon: '🚫', canGive: false, canHost: false, tags: [],
             desc: '사이클과 무관하다. 걸지도, 걸리지도 않는다 (기계·구조물).' },
-  host:   { name: '숙주', icon: '🥚', canGive: false, canHost: true,
+  host:   { name: '숙주', icon: '🥚', canGive: false, canHost: true, tags: [],
             desc: '걸릴 수만 있다. 남에게 옮기지는 못한다.' },
-  vector: { name: '매개', icon: '🦟', canGive: true,  canHost: false,
+  vector: { name: '매개', icon: '🦟', canGive: true,  canHost: false, tags: [],
             desc: '걸 수만 있다. 자기는 걸리지 않는다.' },
-  both:   { name: '양쪽', icon: '♾️', canGive: true,  canHost: true,
+  both:   { name: '양쪽', icon: '♾️', canGive: true,  canHost: true, tags: [],
             desc: '걸 수도, 걸릴 수도 있다.' }
 };
 
@@ -112,10 +112,34 @@ export function pickCycleHost(minions, isCycle) {
   return alive.find(canHostCycle) || null;
 }
 
-/** 사람이 읽는 문구 — 카드 상세용. 제약이 없으면(both) 빈 문자열이라 화면이 조용하다. */
+/**
+ * 이 카드가 **개체**인가 — 역할을 보여 줄 대상인가.
+ *
+ * 🐛 예전엔 `both`면 무조건 숨겼다. 그런데 `both`는 두 가지를 겸한다:
+ *      · 종족 없는 카드(주문·건축물) = "제약 없음" → 숨기는 게 맞다
+ *      · 마족·요정 = **실제로 양쪽** → 숨기면 안 된다
+ *    그래서 마족 소환수의 역할이 화면에서 사라졌다 ("성별이 안 붙을 때가 있다" — DECISIONS #113).
+ *    판단 기준을 값이 아니라 **종족이 있는가**로 바꾼다. 개체만 역할을 가진다.
+ */
+export function isCycleSubject(card) {
+  return readRaces(card).length > 0;
+}
+
+/** 사람이 읽는 문구 — 카드 상세·앞면용. 개체가 아니면(주문·건축물) 빈 문자열이다. */
 export function describeCycleRole(card) {
-  const key = readCycleRole(card);
-  if (key === DEFAULT_CYCLE_ROLE) return '';
-  const spec = CYCLE_ROLES[key];
+  if (!isCycleSubject(card)) return '';
+  const spec = CYCLE_ROLES[readCycleRole(card)];
   return `${spec.icon} ${spec.name}`;
+}
+
+/**
+ * 🖼️ 역할이 그림에 실을 태그. **개체에만** 붙는다 (주문에 성별 태그는 무의미하다).
+ *
+ * 기본(SFW)은 전부 비어 있다 — 숙주/매개는 성별이 아니라 생태적 역할이라 그림 단서가 없다.
+ * 🎭 플레이버 팩이 이 축을 성별로 재해석하면(`cycleRoles[].tags`) 그때 태그가 생긴다.
+ */
+export function cycleRoleImageTags(card) {
+  if (!isCycleSubject(card)) return [];
+  const spec = CYCLE_ROLES[readCycleRole(card)];
+  return Array.isArray(spec && spec.tags) ? spec.tags.slice() : [];
 }

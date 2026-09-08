@@ -1,5 +1,6 @@
 // dan-tag-gen.js - Danbooru Tag Generator (DanTagGen) NLP Converter & Expansion Engine
 import { raceImageTags } from './races.js';   // 🧬 종족 태그를 시드 맨 앞에 (DECISIONS #106)
+import { cycleRoleImageTags } from './cycle-roles.js';   // 🥚 역할(팩에서는 성별) 태그 (DECISIONS #113)
 
 /**
  * 🏷️ 1. 단부루 속성별 핵심 연관(Co-occurrence) 태그 데이터베이스
@@ -197,8 +198,9 @@ export function parseNaturalLanguageToDanbooru(text = '') {
  * @param {string} cardType - 카드 타입 ('unit', 'spell', 'structure')
  * @param {number} targetLength - 목표 태그 수 (기본 약 25~28개)
  */
-export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType = 'unit', targetLength = 28) {
+export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType = 'unit', targetLength = 28, { subjectCount = 1 } = {}) {
   const finalTags = new Set();
+  const multi = subjectCount > 1;
 
   // 1단계: NovelAI Diffusion V4.5 필수 품질 태그
   finalTags.add('masterpiece');
@@ -207,11 +209,19 @@ export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType =
 
   // 2단계: 대상 및 구도 태그 (Unit, Spell, Structure 구분)
   const typeRules = CARD_TYPE_CO_OCCURRENCE[cardType] || CARD_TYPE_CO_OCCURRENCE.unit;
-  typeRules.composition.forEach(t => finalTags.add(t));
+  // 👥 다인 구도면 `solo`를 넣지 않는다 — 인원 태그와 정면으로 싸운다 (DECISIONS #113).
+  //    🐛 `solo`가 구도 표에 박혀 있어 모든 카드 일러스트가 예외 없이 1인 초상이었다.
+  typeRules.composition.forEach(t => { if (multi && t === 'solo') return; finalTags.add(t); });
 
   // 3단계: 자연어 문장 ➔ 순수 단부루 태그 변환 추출
   const parsedSeedTags = parseNaturalLanguageToDanbooru(seedPrompt);
   parsedSeedTags.forEach(t => finalTags.add(t));
+  // 👥 자연어 패턴도 `1girl`·`1boy`와 함께 `solo`를 붙인다 — 다인 구도면 여기서도 뺀다.
+  //    🐛 `solo`가 세 곳(구도 표·패턴 사전·폴백 시드)에 박혀 있어 한 곳만 고치면 새어 나왔다.
+  if (multi) {
+    finalTags.delete('solo');
+    ['1girl', '1boy'].forEach(t => finalTags.delete(t));   // 인원 태그와 모순
+  }
 
   // 4단계: 속성별 동시 등장(Co-occurrence) 시각 효과 & 조명 태그 자동 보강
   const elemRules = ELEMENT_CO_OCCURRENCE[element] || ELEMENT_CO_OCCURRENCE.fire;
@@ -221,7 +231,9 @@ export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType =
 
   if (cardType === 'unit') {
     elemRules.accessories.slice(0, 2).forEach(t => finalTags.add(t));
-    if (!Array.from(finalTags).some(t => t === '1girl' || t === '1boy')) {
+    // 소환수에 인물 태그가 하나도 없으면 채운다. **단 다인 구도면 넣지 않는다** —
+    // 🐛 여기가 step 3의 삭제 뒤에 돌아서 `1girl`이 되살아났다. 인원 태그(2girls)와 모순이다.
+    if (!multi && !Array.from(finalTags).some(t => t === '1girl' || t === '1boy')) {
       finalTags.add('1girl');
     }
   }
@@ -393,13 +405,18 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
   //    종족은 "무엇을 그릴 것인가"의 뼈대라 확장 태그보다 우선한다 (DECISIONS #106).
   //    ⚠️ 최종 **출력** 순서는 확장기가 카테고리별로 다시 잡는다 — 여기서 정하는 건 생존 우선순위다.
   const raceTags = raceImageTags(card);
-  const withRace = (s) => (raceTags.length > 0 ? raceTags.join(', ') + ', ' + s : s);
+  // 🥚 역할(플레이버 팩에서는 성별) 태그. 기본 SFW는 비어 있고 개체가 아니면 붙지 않는다 (DECISIONS #113).
+  const roleTags = cycleRoleImageTags(card);
+  // 👥 개체 수 — `solo`가 박혀 있어 모든 카드가 1인 초상이었다 (DECISIONS #113).
+  const count = Math.max(1, parseInt(card.subjectCount) || 1);
+  const head = [...raceTags, ...roleTags, ...subjectCountTags(count, roleTags)];
+  const withHead = (s) => (head.length > 0 ? head.join(', ') + ', ' + s : s);
 
   // 1순위: LLM이 준 영어 핵심 키워드
   const seeds = card.visualSeeds || card.visualPrompt || '';
   if (seeds && String(seeds).trim().length > 0) {
     // LLM 키워드에 따옴표·설명문이 섞여 와도 확장기가 정규화한다
-    return expandDanbooruTags(withRace(String(seeds)), element, cardType, 28);
+    return expandDanbooruTags(withHead(String(seeds)), element, cardType, 28, { subjectCount: count });
   }
 
   // 폴백: LLM이 실패했거나 오프라인 -> 한국어 사전으로 최소한의 시드를 뽑는다.
@@ -407,5 +424,19 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
   const koreanParts = [userConcept, card.name, card.title, card.themeName,
                        skill.name, skill.description].filter(Boolean);
   const fallback = extractCoreSeedsFromConcept(koreanParts.join(' '), element, cardType);
-  return withRace(fallback);
+  return withHead(fallback);
+}
+
+/**
+ * 👥 인원 태그. Danbooru는 인원을 성별과 묶어 센다 (`2girls` / `2boys` / `1boy 1girl`).
+ *
+ * 성별 단서가 없으면 `Ngirls`로 간다 — 이 게임의 기존 폴백이 `1girl`이고
+ * 애니 데이터셋에서도 그쪽이 압도적이라, 중립인 척하는 태그보다 결과가 안정적이다.
+ */
+export function subjectCountTags(count = 1, sexTags = []) {
+  if (count <= 1) return [];
+  const txt = (sexTags || []).join(' ').toLowerCase();
+  const male = /\b(1boy|male|men|man)\b/.test(txt);
+  const n = Math.min(6, count);
+  return male ? [`${n}boys`, 'multiple boys'] : [`${n}girls`, 'multiple girls'];
 }

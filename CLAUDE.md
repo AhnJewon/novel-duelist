@@ -143,7 +143,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (528항목):
+전투 로직은 **하네스가 있습니다** (544항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -325,7 +325,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (528항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (544항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -694,3 +694,17 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 134. **하네스가 `state.archetypesList`를 비우고 끝내지 마세요.** 스냅샷을 떠서 되돌리세요 — 예전엔
     `[]`로 비워서, 하네스를 한 번 돌린 뒤 카드 생성이 "카드군 없음"으로 동작했습니다(규칙 122와 같은
     사정). → [DECISIONS #112](docs/DECISIONS.md)
+
+135. **역할(성별) 표시는 `isCycleSubject`(종족이 있는가)로 판단합니다.** 🐛 `both`를 DEFAULT라고
+    무조건 숨겼더니 **마족·요정(실제로 양쪽)의 역할이 사라졌습니다.** `both`는 "제약 없음"(주문)과
+    "실제로 양쪽"(마족)을 겸합니다 — 값으로 판단하지 마세요. 개체만 역할을 가집니다.
+    → [DECISIONS #113](docs/DECISIONS.md)
+
+136. **`solo`는 세 곳에 박혀 있습니다** — 타입 구도 표, 자연어 패턴 사전(`1girl`+`solo`), 그리고
+    "인물 태그가 없으면 `1girl` 채우기" 보정. 인원을 늘릴 때 **세 곳 모두** 고치세요. 마지막 것이
+    파이프라인 끝에서 `1girl`을 되살려 인원 태그와 싸운 적이 있습니다.
+    → [DECISIONS #113](docs/DECISIONS.md)
+
+137. **여러 모듈에 걸친 변경을 fail-first할 때는 의존하는 쪽까지 같이 stash하세요.** 남은 모듈이
+    stash된 모듈의 새 함수를 import하면 **모듈 로드가 죽고 부팅이 멈춥니다** — 무관한 검사까지
+    빨갛게 되어 원인을 오판합니다. → [DECISIONS #113](docs/DECISIONS.md)

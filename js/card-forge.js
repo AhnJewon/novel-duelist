@@ -17,7 +17,7 @@ import { proposeArchetype } from './archetype-proposal.js';
 import { cardTypeRules, cardTypeStatRule } from './card-type-rules.js';
 import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides } from './custom-overrides.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective,
-         rollNewRaceSlot, raceDirective, rollCardRace } from './card-design-roll.js';
+         rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective } from './card-design-roll.js';
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 import { getDust, spendDust, dustForExcessPower } from './card-copies.js';
@@ -41,6 +41,7 @@ let lastPlanRaw = null;
 let forgeEffectRole = null;
 let forgeTrapPlan = null;
 let forgeRolledRace = null;   // 🧬 코드가 굴린 종족 — 기획과 저장이 같은 값을 쓴다 (DECISIONS #109)
+let forgeSubjectCount = 1;    // 👥 코드가 굴린 개체 수 (DECISIONS #113)
 
 /** 💎 생성 버튼 옆 가루 소모 안내 — 초과분이 있을 때만 보인다 */
 function renderForgeDustCost() {
@@ -206,11 +207,13 @@ export async function generatePromptWithLLM(isRandom = false) {
   //    유저가 직접 골랐으면 추첨도 창작 슬롯도 건너뛴다 — 고른 것은 그대로가 원칙이다 (규칙 105).
   const forgeThemeForRace = custom.themeId ? (state.archetypesList || []).find(a => a.id === custom.themeId) : null;
   const newRaceSlot = !custom.race && rollNewRaceSlot();
+  forgeSubjectCount = rollSubjectCount(targetType);
   forgeRolledRace = (custom.race || newRaceSlot) ? null
     : rollCardRace(targetType, { allowed: getAllowedRaces(forgeThemeForRace), customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k) });
   const customDirective = customOverridesToPrompt(custom) + effectRoleDirective(forgeEffectRole, targetType)
     + trapTriggerDirective(forgeTrapPlan)
     + (custom.race ? '' : raceDirective(forgeRolledRace, forgeRolledRace ? RACE_CONFIG[forgeRolledRace].name : '', newRaceSlot))
+    + subjectCountDirective(forgeSubjectCount)
     + flavorConceptDirective();   // 🎭 로컬 플레이버 팩 (없으면 빈 문자열)
 
   // 🎭 유저가 기존 카드군을 골랐으면 그 카드군의 플레이스타일 가이드를 싣는다.
@@ -928,6 +931,10 @@ export async function applyGeneratedCardData(rawData) {
     title: data.title,
     themeName: data.themeName,
     visualSeeds: data.visualSeeds || data.visualPrompt,
+    // 🧬 추첨한 종족·역할·인원을 그림에도 싣는다 (DECISIONS #109·#113)
+    races: forgeRolledRace ? [forgeRolledRace] : (data.races || data.race),
+    cycleRole: data.cycleRole,
+    subjectCount: forgeSubjectCount,
     skill: data.skill || (Array.isArray(data.skills) ? data.skills[0] : null)
   }, targetElem, targetType, userConcept);
   // 유연한 스킬 데이터 추출 및 정제 (정수화 완료)
@@ -1313,6 +1320,7 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
     element: finalElement,
     races: finalRaces,
     cycleRole: isCycleRole(data.cycleRole) ? data.cycleRole : undefined,   // 비우면 종족 기본값 (DECISIONS #107)
+    subjectCount: forgeSubjectCount,                                        // 👥 이미지 재생성 때 같은 인원으로 (DECISIONS #113)
     themeId: finalTheme ? finalTheme.id : null,
     themeName: finalTheme ? finalTheme.name : null,
     themeKeyword: finalTheme ? finalTheme.keyword : null,

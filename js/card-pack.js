@@ -18,7 +18,7 @@ import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD
 import { applyLlmDescription } from './card-describe.js';
 import { cardTypeRules } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
-         rollNewRaceSlot, raceDirective, rollCardRace } from './card-design-roll.js';
+         rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective } from './card-design-roll.js';
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 
@@ -296,7 +296,9 @@ export async function openBoosterPack(fastMode = false) {
         packRolledRace: rollCardRace(cardType, { allowed: getAllowedRaces(theme), customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k) }),
         // ⚜️ 카드군도 **먼저** 정한다 — 이름이 처음부터 그 카드군답게 나오게 (DECISIONS #112).
         //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
-        pinnedArchetype: i === newArchetypeSlot ? null : pickArchetypeForElement(element)
+        pinnedArchetype: i === newArchetypeSlot ? null : pickArchetypeForElement(element),
+        // 👥 개체 수도 코드가 굴린다 — solo가 박혀 있어 모든 일러스트가 1인 초상이었다 (DECISIONS #113)
+        subjectCount: rollSubjectCount(cardType)
       });
 
     if (progressText) progressText.innerText = `[${i + 1}/5] ✨ [${cardData.rarity.toUpperCase()}] ${cardData.name} 완성!`;
@@ -368,7 +370,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
 }
 
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, subjectCount = 1 } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -658,7 +660,7 @@ Return ONLY JSON:
 
 🎯 대상 규칙: 범위가 넓을수록 카드가 강해지고 마나도 비싸진다.
    single(1배) < 2체(1.5배) < 3체(2배) < 전체(2.2배), random은 0.8배.
-   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${flavorConceptDirective()}`;
+   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}`;
 
       const packReasoningSelect = document.getElementById('pack-reasoning-select');
       const packReasoningMode = packReasoningSelect ? packReasoningSelect.value : (state.settings.reasoningMode || 'fast');
@@ -678,7 +680,10 @@ Return ONLY JSON:
         name: cardJson.name,
         themeName: cardJson.themeName,
         visualSeeds: cardJson.visualSeeds || cardJson.visualPrompt,
-        races: cardJson.races || cardJson.race,
+        // 🧬 추첨한 종족을 쓴다 — 그림과 카드 데이터가 갈리면 안 된다 (규칙 123)
+        races: packRolledRace ? [packRolledRace] : (cardJson.races || cardJson.race),
+        cycleRole: cardJson.cycleRole,
+        subjectCount,
         skill: { name: cardJson.skillName, description: cardJson.skillDesc }
       }, element, cardType, packThemeName || '');
       if (cardJson.skillName) skillName = cardJson.skillName;
@@ -941,6 +946,7 @@ Return ONLY JSON:
     element: element,
     races: cardRaces,
     cycleRole: llmCycleRole || undefined,
+    subjectCount,
     themeId: themeObj ? themeObj.id : null,
     themeName: themeObj ? themeObj.name : null,
     themeKeyword: themeObj ? themeObj.keyword : null,

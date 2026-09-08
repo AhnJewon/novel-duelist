@@ -254,3 +254,43 @@ export function raceDirective(rolled, label, isNewSlot) {
     `- "races": ["${rolled}"] 그대로 쓴다. 다른 종족으로 바꾸지 마라.\n` +
     `- 이름·서사·그림 묘사(visualSeeds)를 **${label}답게** 짓는다. 종족은 그림에 직접 반영된다.`;
 }
+
+// ============================================================
+// 👥 개체 수 — 일러스트에 몇 명이 나오는가 (DECISIONS #113)
+// ============================================================
+//
+// 🐛 `solo`가 세 곳에 **박혀** 있었다: 소환수 구도 태그, 자연어→태그 패턴(1girl+solo),
+//    폴백 시드. 그래서 카드 일러스트가 **예외 없이** 1인 초상이었다 —
+//    유저 지적: "카드들 보면 개체가 여러 개 있는 카드 일러스트도 있잖아?"
+//
+// 다인 구도는 카드 게임에서 흔하다 (군단·쌍둥이·군체·의식 장면). 다만 **기본은 1인**이다:
+//   · 카드는 205px로 작아서 여러 명을 넣으면 얼굴이 뭉개진다
+//   · NovelAI도 인원이 늘수록 해부가 무너진다
+// 그래서 소환수만, 낮은 확률로 늘린다. 주문·건축물은 대개 `no_humans`라 건드리지 않는다.
+
+export const SUBJECT_COUNT_WEIGHTS = {
+  unit:      { 1: 78, 2: 17, 3: 5 },
+  spell:     { 1: 100 },
+  structure: { 1: 100 },
+  trap:      { 1: 100 }
+};
+
+/** 이 카드 일러스트에 등장할 개체 수 */
+export function rollSubjectCount(cardType = 'unit', rng = Math.random) {
+  const table = SUBJECT_COUNT_WEIGHTS[cardType] || SUBJECT_COUNT_WEIGHTS.unit;
+  const total = Object.values(table).reduce((a, b) => a + b, 0);
+  let roll = rng() * total;
+  for (const [n, w] of Object.entries(table)) {
+    roll -= w;
+    if (roll <= 0) return parseInt(n, 10);
+  }
+  return 1;
+}
+
+/** LLM에게 인원을 알려 준다 — 서사·구도를 그 인원에 맞게 짓게 (규칙 108) */
+export function subjectCountDirective(count = 1) {
+  if (count <= 1) return '';
+  return `\n\n👥 이 카드의 일러스트에는 **${count}명**이 등장한다 (시스템이 정했다).\n` +
+    `- 이름·서사·그림 묘사(visualSeeds)를 **${count}인 구도**로 지어라 (쌍둥이·자매·군체·의식 장면 등).\n` +
+    `- ❌ "고독한 …", "홀로 선 …" 처럼 1인을 전제하는 표현은 쓰지 마라.`;
+}

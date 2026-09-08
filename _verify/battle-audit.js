@@ -34,6 +34,7 @@ import { STATUS_EFFECTS, applyStatus, createStatusState, isEntityOnly,
 //    fail-first가 "검사 하나가 빨갛다"가 아니라 "하네스가 안 뜬다"가 된다 (실제로 밟았다).
 import * as SE from '/js/status-effects.js';
 import * as RC from '/js/races.js';                       // 🧬 종족 (DECISIONS #106)
+import * as DR2 from '/js/dan-tag-gen.js';                   // 🏷️ 태그 조립·인원
 import * as CN from '/js/card-naming.js';                    // 🏷️ 작명 규칙·속성 정합
 import * as ARS from '/js/archetype-service.js';              // ⚜️ 카드군 미리 고르기
 import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 프롬프트 조립
@@ -1909,6 +1910,68 @@ async function suiteBossBudget() {
 // 단계가 **소멸할 때** 다음 단계로 넘어가거나 보상(토큰)을 낸다. 토큰은 디버프를 건 쪽(숙주의 반대편)에 선다.
 // ============================================================
 // ============================================================
+// 🥚👥 역할 표시·성별 태그·개체 수  → DECISIONS #113
+// ============================================================
+function suiteRoleAndCount() {
+  const S = '역할·인원';
+  // 구버전에서도 검사가 **개별로** 빨갛게 되도록 안전 껍데기를 쓴다 (규칙 114의 정신).
+  //    예외로 스위트째 죽으면 "무엇이 왜 실패했는지"가 사라진다.
+  const need = ['isCycleSubject', 'cycleRoleImageTags'];
+  for (const fn of need) {
+    if (typeof CR[fn] !== 'function') { check(S, `cycle-roles가 ${fn}을 노출한다`, false, '없음'); }
+  }
+  if (typeof DR2.subjectCountTags !== 'function') check(S, 'dan-tag-gen이 subjectCountTags를 노출한다', false, '없음');
+  if (typeof DR.rollSubjectCount !== 'function') check(S, 'card-design-roll이 rollSubjectCount를 노출한다', false, '없음');
+  if (need.some(fn => typeof CR[fn] !== 'function')
+      || typeof DR2.subjectCountTags !== 'function' || typeof DR.rollSubjectCount !== 'function') return;
+
+  // ① 개체(종족이 있는 카드)만 역할을 가진다. 주문·건축물은 조용하다.
+  check(S, '종족이 있으면 개체다', CR.isCycleSubject({ races: ['human'] }) === true);
+  check(S, '종족이 없으면 개체가 아니다 (주문·건축물)', CR.isCycleSubject({}) === false);
+  check(S, '주문에는 역할을 표시하지 않는다', CR.describeCycleRole({}) === '');
+
+  // ② 🐛 `both`를 무조건 숨기던 것이 "성별이 안 붙을 때가 있다"의 정체였다.
+  //    `both`는 "제약 없음"(주문)과 "실제로 양쪽"(마족)을 겸한다 — 후자는 보여야 한다.
+  check(S, 'both인 개체(마족)도 역할이 보인다',
+    CR.describeCycleRole({ races: ['demon'] }) !== '', CR.describeCycleRole({ races: ['demon'] }));
+  check(S, '모든 종족이 역할을 하나씩 가진다',
+    Object.values(RC.RACE_CONFIG).every(r => CR.CYCLE_ROLES[r.cycleRole]),
+    Object.entries(RC.RACE_CONFIG).map(([k, v]) => `${k}:${v.cycleRole}`).join(' '));
+
+  // ③ 역할 태그는 개체에만 붙는다 (기본 SFW는 비어 있고, 팩이 채운다)
+  check(S, '역할 태그는 개체에만', Array.isArray(CR.cycleRoleImageTags({ races: ['human'] }))
+    && CR.cycleRoleImageTags({}).length === 0);
+
+  // ④ 👥 개체 수 — 🐛 `solo`가 세 곳에 박혀 있어 모든 일러스트가 1인 초상이었다
+  check(S, '1인이면 인원 태그 없음', DR2.subjectCountTags(1).length === 0);
+  check(S, '2인(여) → 2girls', DR2.subjectCountTags(2, ['1girl']).includes('2girls'));
+  check(S, '2인(남) → 2boys', DR2.subjectCountTags(2, ['1boy']).includes('2boys'));
+  check(S, '성별 단서가 없으면 girls로 (기존 폴백이 1girl이다)',
+    DR2.subjectCountTags(2, []).includes('2girls'));
+
+  // ⑤ 다인 구도면 `solo`가 빠진다 — 인원 태그와 정면으로 싸운다
+  const one = DR2.buildVisualPromptFromCard({ visualSeeds: 'knight', races: ['human'], subjectCount: 1 }, 'fire', 'unit');
+  const two = DR2.buildVisualPromptFromCard({ visualSeeds: 'knight', races: ['human'], subjectCount: 2 }, 'fire', 'unit');
+  check(S, '1인이면 solo가 들어간다', one.includes('solo'), one.slice(0, 70));
+  check(S, '2인이면 solo가 빠진다', !two.includes('solo'), two.slice(0, 90));
+  check(S, '2인이면 인원 태그가 들어간다', /2girls|2boys/.test(two), two.slice(0, 90));
+  // `1girl`/`1boy`도 인원과 모순이라 빠져야 한다
+  check(S, '2인이면 1girl·1boy도 빠진다',
+    !/\b1girl\b/.test(two) && !/\b1boy\b/.test(two), two.slice(0, 90));
+
+  // ⑥ 추첨 분포 — 기본은 1인이다 (카드가 작아 여러 명은 얼굴이 뭉개진다)
+  const tally = {};
+  for (let i = 0; i < 2000; i++) { const n = DR.rollSubjectCount('unit'); tally[n] = (tally[n] || 0) + 1; }
+  check(S, '소환수는 대부분 1인이지만 다인도 나온다',
+    tally[1] / 2000 > 0.6 && tally[1] / 2000 < 0.92 && (tally[2] || 0) > 0,
+    JSON.stringify(tally));
+  const spellTally = {};
+  for (let i = 0; i < 300; i++) { const n = DR.rollSubjectCount('spell'); spellTally[n] = (spellTally[n] || 0) + 1; }
+  check(S, '주문은 항상 1인 (대개 no_humans라 인원 개념이 없다)',
+    Object.keys(spellTally).length === 1 && spellTally[1] === 300, JSON.stringify(spellTally));
+}
+
+// ============================================================
 // 🏷️ 이름·카드군 정합 — 이름이 소속과 어긋나면 안 된다  → DECISIONS #112
 // ============================================================
 function suiteNameCoherence() {
@@ -3339,7 +3402,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['음성 통제', suiteNegativeControl]
