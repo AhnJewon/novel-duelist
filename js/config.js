@@ -1,7 +1,7 @@
 // config.js - 게임 상수 및 설정
 import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
 import { STATUS_EFFECTS } from './status-effects.js';
-import { canSeedCycle, readCycleRole, CYCLE_ROLES, CYCLE_ROLE_KEYS } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
+import { canSeedCycle, canHostCycle, readCycleRole, CYCLE_ROLES, CYCLE_ROLE_KEYS } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 import { targetCostMultiplier, readTargetSpec, MAX_TARGET_COUNT, TARGET_SCOPES, TARGET_SIDES, describeTarget,
          HP_TARGETS, readHpTarget, hpTargetCostMultiplier,
@@ -294,14 +294,33 @@ export const BLOCKING_STATUSES = new Set(['stun']);
  *    config.js가 status-effects.js를 import하면 순환이 생기므로 여기에 복제했다.
  *    한쪽만 고치면 예산과 실제 동작이 어긋난다.
  */
-export const ENTITY_ONLY_STATUSES = new Set(['stun', 'freeze', 'corrosion', 'burn', 'poison', 'parasite', 'gestation']);
+export const ENTITY_ONLY_STATUSES = new Set(['stun', 'freeze', 'charm', 'corrosion', 'burn', 'poison', 'parasite', 'gestation', 'symbiosis', 'fruition']);
 
 /**
  * bodyStatus 옵트인으로도 **본체에 걸 수 없는** 지속 피해 계열 — 사이클(기생·성장).
  * 단계 진행·부화는 소환수를 순회하며 처리하므로 본체에 걸면 조용히 무효가 된다 (DECISIONS #104).
  * ⚠️ status-cycles.js의 STATUS_CYCLES 키와 같아야 한다 (순환 import를 피해 복제한 목록 — 규칙 26과 같은 사정).
  */
-export const BODY_BLOCKED_STATUSES = new Set(['parasite', 'gestation']);
+export const CYCLE_STATUSES = new Set(['parasite', 'gestation', 'symbiosis', 'fruition']);
+
+/**
+ * bodyStatus 옵트인으로도 **본체에 걸 수 없는** 것들. 두 종류가 섞여 있다:
+ *   · 사이클 — 단계 진행·부화가 소환수를 순회하며 돌아 본체에서는 무효다 (DECISIONS #104)
+ *   · 약화·강제 대상 — 본체엔 공·방이 없고 공격 대상을 고르지도 않는다 (DECISIONS #115)
+ * 🐛 빙결·부식은 #105에서 봉쇄를 떼고 약화가 된 뒤로 `bodyStatus`가 붙으면 본체에 **그냥 붙어**
+ *    감쇠만 됐다 — 카드에 적힌 약속이 조용히 죽는 상태였다. 이제 sanitize가 `bodyStatus`를 지운다.
+ * ⚠️ status-effects.js의 `isBodyMeaningless` + STATUS_CYCLES 키와 결과가 같아야 한다 (규칙 26).
+ */
+export const BODY_BLOCKED_STATUSES = new Set([...CYCLE_STATUSES, 'freeze', 'corrosion', 'charm']);
+
+/**
+ * 🌾 **이로운** 상태이상 — 내 편에 걸어야 값을 하는 것들 (버프 사이클: 공생 → 결실).
+ * ⚠️ status-effects.js의 `beneficial`과 반드시 같아야 한다 (ENTITY_ONLY_STATUSES와 같은 사정).
+ *
+ * 이 목록이 없으면 `fixTargetSide`가 "상태이상 = 해로움"으로 보고 `targetSide`를
+ * 'foe'로 되돌려, **적에게 아군 토큰을 선물하는** 카드가 된다 (규칙 31).
+ */
+export const BENEFICIAL_STATUSES = new Set(['symbiosis', 'fruition']);
 
 // 스킬 객체에서 실제로 켜져 있는 효과 목록을 뽑는다
 function listActiveEffects(skill = {}) {
@@ -632,8 +651,14 @@ export function enforcePowerBudget(cardData, skill) {
   //    인간이 남의 몸에 알을 심지는 않는다. 실행 시에 막으면 손에 든 순간부터 죽은 카드가 되므로
   //    **설계 시**에 뗀다 — 그러면 그 자리에 다른 효과가 들어가거나 바닐라가 된다(규칙 35·37).
   //    ⚠️ 멱등하다: 한 번 떼면 두 번째 호출에서는 걸릴 것이 없다.
-  if (out.statusEffect && BODY_BLOCKED_STATUSES.has(out.statusEffect.type) && !canSeedCycle(cardData)) {
-    out.statusEffect = { type: 'none', duration: 0, value: 0 };
+  //    🌾 버프 사이클은 방향이 반대다 — 남의 몸에 심는 것이 아니라 **내 몸에 받아들이는** 것이므로
+  //       `canSeedCycle`(걸 수 있나)이 아니라 `canHostCycle`(숙주가 될 수 있나)을 본다.
+  //       기계가 알을 심을 수 없듯이, 스스로 품을 수도 없다.
+  if (out.statusEffect && CYCLE_STATUSES.has(out.statusEffect.type)) {
+    const okToCarry = BENEFICIAL_STATUSES.has(out.statusEffect.type)
+      ? canHostCycle(cardData)
+      : canSeedCycle(cardData);
+    if (!okToCarry) out.statusEffect = { type: 'none', duration: 0, value: 0 };
   }
   // 🔢 위력이 곧 효과인 상태이상(화상·맹독·감전·빙결·부식…)에 value 0이 오면 **아무 일도 안 하는 카드**가 된다.
   //    기절·취약처럼 value를 안 쓰는 것만 0으로 둔다. 기본값은 STATUS_EFFECTS 한 곳에서 온다 — 멱등하다.
@@ -1412,12 +1437,18 @@ function descMentionsEffect(desc = '', key) {
  * @returns {{reason: string|null}} 바뀌었으면 사유
  */
 function fixTargetSide(skill) {
+  const st = skill.statusEffect;
+  const stType = st && st.type && st.type !== 'none' ? st.type : null;
+  // 🌾 상태이상이라고 다 해로운 것은 아니다 — 버프 사이클(공생·결실)은 **내 편에** 건다 (DECISIONS #116).
+  //    이걸 빠뜨리면 'foe'로 교정돼 **적에게 아군 토큰을 선물하는** 카드가 된다.
+  const harmfulStatus = !!stType && !BENEFICIAL_STATUSES.has(stType);
+  const beneficialStatus = !!stType && BENEFICIAL_STATUSES.has(stType);
   const harmful = (skill.damage || 0) > 0
     || (skill.attackDown || 0) > 0
     || (skill.destroy || 0) > 0
     || !!skill.silence
-    || (skill.statusEffect && skill.statusEffect.type && skill.statusEffect.type !== 'none');
-  const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0;
+    || harmfulStatus;
+  const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || beneficialStatus;
 
   if (harmful && (skill.targetSide === 'self' || skill.targetSide === 'ally')) {
     const was = skill.targetSide;

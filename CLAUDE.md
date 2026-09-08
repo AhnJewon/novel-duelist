@@ -109,6 +109,8 @@
 | 효과 **크기**의 값 (피해 28 vs 8) | `js/config.js`의 `EFFECT_MAGNITUDE` **한 곳** |
 | 전투 무작위 / 재현 | `js/rng.js` (`initBattle({seed})`) |
 | 새 상태이상 추가 | `js/status-effects.js` **한 곳** |
+| 공격 대상 강제 (매혹) | `js/status-effects.js`의 `forcedTarget` + `battle-engine.js`의 `resolveForcedTarget` |
+| 사이클 단계·보상 토큰 (기생/공생) | `js/status-cycles.js`의 `STATUS_CYCLES` **한 곳** (`toHostSide`로 편을 뒤집습니다) |
 | 종족 추가·이미지 태그·종족 시너지 | `js/races.js` **한 곳** (연계는 `comboScope: 'race'`) |
 | 사이클을 누가 걸고 누가 걸리나 | `js/cycle-roles.js` **한 곳** (종족은 기본값만 제안) |
 | LLM이 만든 종족 등록·병합·상한 | `js/race-service.js` **한 곳** (콘솔: `resetCustomRaces()`) |
@@ -143,7 +145,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (546항목):
+전투 로직은 **하네스가 있습니다** (569항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -325,7 +327,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (546항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (569항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -714,3 +716,26 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     (`races`가 없다)을 넘겨서 "카드군 races > 추첨" 우선순위가 통째로 끊겨 있었습니다.
     검사도 `allowed`를 배열 리터럴로 넘기지 말고 **`getAllowedRaces(카드군)`을 경유**하세요.
     → [DECISIONS #114](docs/DECISIONS.md)
+
+139. **공격 대상 강제는 `resolveForcedTarget`이 매 공격마다 다시 풉니다** (매혹의 `forcedTarget`).
+    걸어 둔 대상을 저장하지 마세요 — 그 몸이 죽으면 **강제가 풀려야** 합니다(불발이 아니라).
+    `oppositeRole` 모드는 대상이 **내 편에 있을 수도** 있으므로, 공격 해결부는 대상 키의
+    `ally:`/`foe:` 접두로 소유 진영을 정합니다. 오라·연쇄·사망 처리가 그 진영을 따라갑니다.
+    → [DECISIONS #115](docs/DECISIONS.md)
+
+140. **본체에는 약화(빙결·부식·매혹)가 걸리지 않습니다.** 본체엔 공격력·수비력이 없고 공격
+    대상을 고르지도 않아 `bodyStatus`로 붙으면 **조용히 무효**가 됩니다. 판정은
+    `isBodyMeaningless()` 한 곳이고 sanitize가 그 약속을 지웁니다. 새 상태이상을 만들 때
+    "본체에서도 의미가 있는가"를 확인하세요 — 지속 피해·받피증만 의미가 있습니다.
+    → [DECISIONS #115](docs/DECISIONS.md)
+
+141. **상태이상이라고 다 해로운 것은 아닙니다.** 버프 사이클(공생·결실)은 `beneficial: true` /
+    `BENEFICIAL_STATUSES`로 표시하고, `fixTargetSide`가 그걸 봅니다. 빠뜨리면 `targetSide`가
+    `foe`로 교정돼 **적에게 아군 토큰을 선물하는** 카드가 됩니다. 버프 사이클의 역할 게이트는
+    방향이 반대입니다 — `canSeedCycle`(걸 수 있나)이 아니라 `canHostCycle`(품을 수 있나).
+    → [DECISIONS #116](docs/DECISIONS.md)
+
+142. **하네스는 플레이버 팩 로드가 끝난 뒤에 돌리세요.** 새로고침 직후에 돌리면 팩이 **도중에**
+    켜져 표시 문구 검사 12개가 빨개집니다 — 코드 문제로 오판하기 쉽습니다.
+    `isFlavorActive()`가 true인 것을 확인하고 돌리세요 (팩이 없으면 해당 없음).
+    → [DECISIONS #115](docs/DECISIONS.md)

@@ -166,6 +166,17 @@ location.reload();
 
 ## 진단 스니펫 모음
 
+### 하네스가 "표시 문구" 검사 12개만 빨갛다
+
+코드 문제가 아닙니다. **새로고침 직후**에 돌려서 로컬 플레이버 팩이 검사 도중에 켜진 것입니다
+(`withFlavorDisabled`는 시작 시점의 상태만 봅니다). 팩 로드를 기다린 뒤 돌리세요:
+
+```js
+const LF = await import('/js/local-flavor.js');
+for (let i = 0; i < 40 && !LF.isFlavorActive(); i++) await new Promise(r => setTimeout(r, 100));
+const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
+```
+
 ```js
 // 현재 상태 요약
 ({

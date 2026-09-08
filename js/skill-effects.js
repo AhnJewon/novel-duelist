@@ -535,6 +535,8 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     //    ⚠️ 여기가 두 번째 적용 경로다. 엔진의 applyStatusRespectingScope만 고치면
     //       **지정 대상** 경로가 뚫려 기계에 기생이 붙는다 — 실제로 그럴 뻔했다.
     const isCycle = isCycleStatus(st.type);
+    // 시전자 표식 — 는 이 효과를 낸 카드다. 소환수면 전장에서 찾을 수 있다.
+    const statusMeta = card ? { sourceId: card.instanceId || card.id, sourceSide: null } : null;
 
     if (St.explicit && St.minions.length > 0) {
       for (const e of St.minions) {
@@ -543,7 +545,9 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
           continue;
         }
         if (!e.statuses) e.statuses = {};
-        applyStatus(e.statuses, st.type, st.duration || 1, st.value || 0);
+        // 🎯 매혹 계열은 **누가 걸었는지**를 기억한다 (DECISIONS #115). 소환수의 함성이면 그 소환수가
+        //    강제 대상이 된다. 주문이면 전장에 몸이 없어 강제가 풀리고 약화만 남는다 — 의도된 결과다.
+        applyStatus(e.statuses, st.type, st.duration || 1, st.value || 0, statusMeta);
         // ⚠️ 카드 텍스트에 엔진 키를 그대로 쓰지 않는다 → CLAUDE.md 금지사항 47
         addBattleLog(`<span class="${spec ? spec.color : 'text-yellow-400'}">${spec ? spec.icon : '⚡'} [${escapeHtml(e.name)}]에게 ${spec ? spec.name : st.type} ${st.duration || 1}턴 부여!</span>`);
       }

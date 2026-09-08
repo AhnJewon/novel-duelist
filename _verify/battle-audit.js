@@ -3412,7 +3412,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['음성 통제', suiteNegativeControl]
@@ -3432,4 +3432,191 @@ async function runAllSuites() {
     스위트별: bySuite,
     실패: fails.map(f => `[${f.suite}] ${f.name}${f.detail ? ' :: ' + f.detail : ''}`)
   };
+}
+
+// ============================================================
+// 9-c. 매혹(강제 대상) · 버프 사이클 (DECISIONS #115, #116)
+// ============================================================
+function suiteCharmAndBuffCycle() {
+  const S = '매혹·버프사이클';
+  // 구버전에서 스위트째 죽지 않도록 안전 껍데기 (규칙 114)
+  const forcedRule = s => (typeof SE.getForcedTargetRule === 'function' ? SE.getForcedTargetRule(s) : null);
+  const atkPen = s => (typeof SE.getAttackPenalty === 'function' ? SE.getAttackPenalty(s) : 0);
+  const defPen = s => (typeof SE.getDefensePenalty === 'function' ? SE.getDefensePenalty(s) : 0);
+  const pSide = () => (BE.__test.sides ? BE.__test.sides().player : null);
+
+  // ── 매혹 ────────────────────────────────────────────────
+  // ① 매혹은 공·방 **양쪽**을 깎는다 (빙결=공만, 부식=방만의 조합)
+  const stCh = createStatusState();
+  applyStatus(stCh, 'charm', 2, 2);
+  check(S, '매혹 = 공·방 동시 약화',
+    atkPen(stCh) === 2 && defPen(stCh) === 2, `atk=${atkPen(stCh)} def=${defPen(stCh)}`);
+  check(S, '매혹은 행동을 봉쇄하지 않는다 (기절과 다르다 — 규칙 111)',
+    !isBlocked(stCh), `${isBlocked(stCh)}`);
+
+  // ② `applyStatus`가 **누가 걸었는지**를 기록한다 — 강제 대상의 근거다
+  const stSrc = createStatusState();
+  applyStatus(stSrc, 'charm', 2, 2, { sourceId: 'charmer-1', sourceSide: 'boss' });
+  const rule = forcedRule(stSrc);
+  check(S, '매혹은 시전자를 기억한다 (sourceId) → 강제 대상 규칙이 나온다',
+    !!rule && rule.mode === 'source' && rule.sourceId === 'charmer-1',
+    `rule=${JSON.stringify(rule)}`);
+  check(S, '매혹이 없으면 강제 대상 규칙도 없다',
+    !forcedRule(createStatusState()), '');
+
+  // ③ 실제 공격이 **매혹을 건 쪽으로 끌려간다** — 다른 대상을 지정해도
+  //    (규칙 49: 규칙은 UI가 아니라 해결 지점에서 강제한다)
+  resetBoard({
+    playerMinions: [minion({ name: '매혹된병사', attack: 10, summonedTurn: 0, statuses: {} })],
+    bossMinions: [minion({ name: '미끼', currentHp: 100, attack: 0, defense: 0 }),
+                  minion({ name: '매혹술사', currentHp: 100, attack: 0, defense: 0, instanceId: 'charmer-x' })]
+  });
+  applyStatus(state.playerMinions[0].statuses, 'charm', 2, 2, { sourceId: 'charmer-x', sourceSide: 'boss' });
+  const sd = pSide();
+  if (sd) BE.resolveAttack(sd, 0, 'foe:0');   // 미끼를 지정했지만 매혹술사가 맞아야 한다
+  const bait = state.bossMinions.find(m => m.name === '미끼');
+  const charmer = state.bossMinions.find(m => m.name === '매혹술사');
+  check(S, '매혹된 소환수는 지정 대상(미끼)이 아니라 **매혹을 건 쪽**을 때린다',
+    !!bait && bait.currentHp === 100 && !!charmer && charmer.currentHp < 100,
+    `미끼=${bait && bait.currentHp} 술사=${charmer && charmer.currentHp}`);
+  check(S, '매혹된 공격도 약화를 받는다 (10 - 2 = 8)',
+    !!charmer && charmer.currentHp === 92, `${charmer && charmer.currentHp}`);
+
+  // ④ 매혹을 건 쪽이 판에 없으면 강제가 **풀린다** (죽은 대상을 노려 불발이 되지 않는다)
+  resetBoard({
+    playerMinions: [minion({ name: '매혹된병사', attack: 10, summonedTurn: 0, statuses: {} })],
+    bossMinions: [minion({ name: '표적', currentHp: 100, attack: 0, defense: 0 })]
+  });
+  applyStatus(state.playerMinions[0].statuses, 'charm', 2, 2, { sourceId: '이미죽은술사', sourceSide: 'boss' });
+  const sd2 = pSide();
+  if (sd2) BE.resolveAttack(sd2, 0, 'foe:0');
+  check(S, '매혹을 건 쪽이 판에 없으면 강제가 풀려 평소대로 때린다 (불발 아님)',
+    state.bossMinions[0] && state.bossMinions[0].currentHp === 92,
+    `${state.bossMinions[0] && state.bossMinions[0].currentHp}`);
+
+  // ⑤ 매혹은 소환수 전용이다 — 본체에 걸면 최전방으로 간다 (규칙 26·120)
+  resetBoard({ playerMinions: [minion({ name: '최전방' })], bossMinions: [] });
+  BE.__test.helpers('boss').setFoeStatus('charm', 2, 2, true);
+  check(S, '매혹은 본체에 안 걸리고 최전방 소환수로 간다 (allowBody여도)',
+    !BE.__test.statuses().player.charm && !!state.playerMinions[0].statuses.charm,
+    `body=${JSON.stringify(BE.__test.statuses().player)} front=${JSON.stringify(state.playerMinions[0].statuses)}`);
+
+  // ── 버프 사이클 (공생 → 결실) ────────────────────────────
+  check(S, '버프 사이클 상태이상(공생·결실)이 표에 있다',
+    !!(STATUS_EFFECTS.symbiosis && STATUS_EFFECTS.fruition),
+    `symbiosis=${!!STATUS_EFFECTS.symbiosis} fruition=${!!STATUS_EFFECTS.fruition}`);
+
+  // ⑥ 공생이 소멸하면 결실로 넘어간다
+  resetBoard({ playerMinions: [minion({ name: '공생숙주', currentHp: 60, maxHp: 60, defense: 0 })], bossMinions: [] });
+  applyStatus(state.playerMinions[0].statuses, 'symbiosis', 1, 2);
+  BE.__test.startTurn('player');
+  const stB = state.playerMinions[0] && state.playerMinions[0].statuses;
+  check(S, '공생 소멸 → 결실 단계로 진행',
+    !!(stB && stB.fruition && stB.fruition.turns > 0) && !stB.symbiosis, `statuses=${JSON.stringify(stB)}`);
+
+  // ⑦ 결실이 끝나면 토큰이 **내 편**에 선다 — 기생 사이클의 거울상 (toHostSide)
+  resetBoard({ playerMinions: [minion({ name: '공생숙주', currentHp: 60, maxHp: 60, defense: 0 })], bossMinions: [] });
+  applyStatus(state.playerMinions[0].statuses, 'fruition', 1, 3);
+  BE.__test.startTurn('player');
+  check(S, '결실 소멸 → 토큰이 **숙주와 같은 편**에 선다 (상대 전장엔 안 생긴다)',
+    state.playerMinions.length === 2 && state.bossMinions.length === 0
+      && state.playerMinions.some(m => m.isToken === true),
+    `mine=${state.playerMinions.length} boss=${state.bossMinions.length}`);
+  const symHost = state.playerMinions.find(m => m.name === '공생숙주');
+  check(S, '숙주는 몸을 내준 대가를 치른다 (60 - 결실 지속 3 - 숙주 피해 4 = 53)',
+    !!symHost && symHost.currentHp === 53, `${symHost && symHost.currentHp}`);
+  const symTok = state.playerMinions.find(m => m.isToken);
+  check(S, '공생체 토큰도 소환 후유증을 가진다 (그 턴에 못 때린다)',
+    !!symTok && symTok.canAttack === false, `${symTok && symTok.canAttack}`);
+
+  // ⑧ 정산: 공생은 **이로운** 상태이상이라 targetSide가 'ally'로 교정된다 (규칙 31)
+  //    🐛 이걸 빠뜨리면 '적에게 아군 토큰을 선물하는' 카드가 된다.
+  const symCard = sanitizeAndClampCardData(card({
+    name: '공생의 씨앗', cardType: 'unit', rarity: 'rare', cost: 3, races: ['beast'],
+    skills: [{ targetSide: 'foe', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
+  }));
+  const symSkill = symCard.skills && symCard.skills[0];
+  check(S, "공생(이로운 상태이상)의 대상은 'ally'로 교정된다",
+    !!symSkill && symSkill.statusEffect && symSkill.statusEffect.type === 'symbiosis'
+      && symSkill.targetSide === 'ally',
+    `targetSide=${symSkill && symSkill.targetSide} st=${JSON.stringify(symSkill && symSkill.statusEffect)}`);
+
+  // ⑨ 반대로 기생(해로운 사이클)은 여전히 'foe'다 — 음성 통제
+  const parCard = sanitizeAndClampCardData(card({
+    name: '기생의 씨앗', cardType: 'unit', rarity: 'rare', cost: 3, races: ['insect'],
+    skills: [{ targetSide: 'ally', statusEffect: { type: 'parasite', duration: 2, value: 3 } }]
+  }));
+  const parSkill = parCard.skills && parCard.skills[0];
+  check(S, "기생(해로운 사이클)의 대상은 여전히 'foe'다 (음성 통제)",
+    !!parSkill && (parSkill.statusEffect.type !== 'parasite' || parSkill.targetSide === 'foe'),
+    `targetSide=${parSkill && parSkill.targetSide} st=${JSON.stringify(parSkill && parSkill.statusEffect)}`);
+
+  // ⑩ 방향이 반대인 게이트: 공생은 **숙주가 될 수 있는** 카드만 들고 다닌다 (canHostCycle)
+  const machineSym = sanitizeAndClampCardData(card({
+    name: '강철 공생체', cardType: 'unit', rarity: 'rare', cost: 3, races: ['construct'],
+    cycleRole: 'none',
+    skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
+  }));
+  const mSkill = machineSym.skills && machineSym.skills[0];
+  check(S, '숙주가 될 수 없는 카드(기계·none)의 공생 효과는 설계 시 떼인다',
+    !!mSkill && (!mSkill.statusEffect || mSkill.statusEffect.type === 'none'),
+    `st=${JSON.stringify(mSkill && mSkill.statusEffect)}`);
+
+  // ⑪ 걸기 전용(vector)은 공생을 못 가진다 — 걸 수는 있어도 품지는 못한다
+  const vectorSym = sanitizeAndClampCardData(card({
+    name: '파종하는 자', cardType: 'unit', rarity: 'rare', cost: 3, races: ['insect'],
+    cycleRole: 'vector',
+    skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
+  }));
+  const vSkill = vectorSym.skills && vectorSym.skills[0];
+  check(S, '걸기 전용(vector)은 공생을 품을 수 없다 → 효과가 떼인다',
+    !!vSkill && (!vSkill.statusEffect || vSkill.statusEffect.type === 'none'),
+    `st=${JSON.stringify(vSkill && vSkill.statusEffect)}`);
+
+  // ⑫ 반대로 host 역할은 공생을 유지한다 (게이트가 통째로 막지는 않는다)
+  const hostSym = sanitizeAndClampCardData(card({
+    name: '품는 자', cardType: 'unit', rarity: 'rare', cost: 3, races: ['human'],
+    cycleRole: 'host',
+    skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
+  }));
+  const hSkill = hostSym.skills && hostSym.skills[0];
+  check(S, 'host 역할은 공생을 유지한다 (게이트가 전부 막지 않는다)',
+    !!hSkill && !!hSkill.statusEffect && hSkill.statusEffect.type === 'symbiosis',
+    `st=${JSON.stringify(hSkill && hSkill.statusEffect)}`);
+
+  // ⑬ 공생·결실도 본체에는 안 걸린다 (사이클 공통 — BODY_BLOCKED_STATUSES)
+  resetBoard({ playerMinions: [minion({ name: '최전방' })], bossMinions: [] });
+  BE.__test.helpers('boss').setFoeStatus('symbiosis', 2, 2, true);
+  check(S, '공생은 본체에 안 걸리고 최전방 소환수로 간다',
+    !BE.__test.statuses().player.symbiosis && !!state.playerMinions[0].statuses.symbiosis,
+    `body=${JSON.stringify(BE.__test.statuses().player)} front=${JSON.stringify(state.playerMinions[0].statuses)}`);
+
+  // ⑭ 같은 사정으로 **빙결·부식**도 본체에 붙으면 안 된다 (약화는 본체에서 무효 — DECISIONS #115)
+  //    🐛 #105에서 봉쇄를 떼고 약화로 바꾼 뒤로 bodyStatus면 본체에 **그냥 붙어** 감쇠만 됐다.
+  for (const t of ['freeze', 'corrosion']) {
+    resetBoard({ playerMinions: [minion({ name: '최전방' })], bossMinions: [] });
+    BE.__test.helpers('boss').setFoeStatus(t, 2, 4, true);
+    check(S, `${t}(약화)은 본체에 안 걸리고 최전방 소환수로 간다`,
+      !BE.__test.statuses().player[t] && !!state.playerMinions[0].statuses[t],
+      `body=${JSON.stringify(BE.__test.statuses().player)} front=${JSON.stringify(state.playerMinions[0].statuses)}`);
+  }
+
+  // ⑮ 그래서 sanitize가 약화 계열의 `bodyStatus` 약속을 지운다 (할증도 함께 — 멱등)
+  const bodyFreeze = sanitizeAndClampCardData(card({
+    name: '본체 빙결', cardType: 'spell', rarity: 'rare', cost: 3,
+    skills: [{ targetSide: 'foe', bodyStatus: true, statusEffect: { type: 'freeze', duration: 2, value: 4 } }]
+  }));
+  const bfSkill = bodyFreeze.skills && bodyFreeze.skills[0];
+  check(S, '빙결 카드의 bodyStatus 약속은 정산에서 지워진다 (지킬 수 없는 약속)',
+    !!bfSkill && !bfSkill.bodyStatus, `bodyStatus=${bfSkill && bfSkill.bodyStatus}`);
+
+  // ⑯ 음성 통제: 화상은 본체에서도 의미가 있으므로 bodyStatus가 남는다
+  const bodyBurn = sanitizeAndClampCardData(card({
+    name: '본체 화상', cardType: 'spell', rarity: 'rare', cost: 3,
+    skills: [{ targetSide: 'foe', bodyStatus: true, statusEffect: { type: 'burn', duration: 2, value: 6 } }]
+  }));
+  const bbSkill = bodyBurn.skills && bodyBurn.skills[0];
+  check(S, '화상(지속 피해)의 bodyStatus는 남는다 (음성 통제)',
+    !!bbSkill && (!bbSkill.statusEffect || bbSkill.statusEffect.type !== 'burn' || bbSkill.bodyStatus === true),
+    `bodyStatus=${bbSkill && bbSkill.bodyStatus} st=${JSON.stringify(bbSkill && bbSkill.statusEffect)}`);
 }

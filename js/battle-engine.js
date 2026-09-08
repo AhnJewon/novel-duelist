@@ -12,13 +12,13 @@ import {
   triggerArchetypeCombo
 } from './archetype-service.js';
 import {
-  STATUS_EFFECTS, createStatusState, applyStatus, consumeBlockingStatus, isEntityOnly,
+  STATUS_EFFECTS, createStatusState, applyStatus, consumeBlockingStatus, isEntityOnly, isBodyMeaningless,
   collectDamageOverTime, decayStatuses,
   getIncomingDamageMultiplier, getOnHitBonusDamage, describeStatuses,
-  getAttackPenalty, getDefensePenalty, collectChainTargets, hasChainStatus
+  getAttackPenalty, getDefensePenalty, collectChainTargets, hasChainStatus, getForcedTargetRule
 } from './status-effects.js';
 import { isCycleStatus, resolveCycleExpiry } from './status-cycles.js';   // 🔄 기생 → 성장 → 부화 (DECISIONS #104)
-import { pickCycleHost, canHostCycle } from './cycle-roles.js';           // 🧬 누가 숙주가 될 수 있나 (DECISIONS #107)
+import { pickCycleHost, canHostCycle, readCycleRole, isCycleSubject } from './cycle-roles.js';           // 🧬 누가 숙주가 될 수 있나 (DECISIONS #107)
 import {
   applyPlayerSkillEffects, selectFrontTarget,
   damageEntity, removeDead, describeDamageExtras
@@ -1227,6 +1227,15 @@ export function attackWithMinion(slotIdx) {
   const entity = state.playerMinions[slotIdx];
   if (!entity || !entity.canAttack || entity.cardType === 'structure') return;
 
+  // 💞 매혹 — 대상이 강제되면 **고를 것이 없다.** 바로 그 대상을 친다 (DECISIONS #115).
+  //    ⚠️ 이건 편의일 뿐이고 진짜 강제는 resolveAttack이 한다(규칙 49) — 여기만 고치면 봇·PvP가 뚫린다.
+  const forcedUi = resolveForcedTarget(sides[SIDE_PLAYER], sides[SIDE_BOSS], entity);
+  if (forcedUi) {
+    addBattleLog(`<span class="${forcedUi.spec.color}">${forcedUi.spec.icon} [${escapeHtml(entity.name)}]은(는) ${forcedUi.spec.name} 상태 — [${escapeHtml(forcedUi.name)}]만 칠 수 있습니다.</span>`);
+    resolveMinionAttack(slotIdx, forcedUi.key);
+    return;
+  }
+
   const pickable = (state.bossMinions || []).filter(m => m && m.currentHp > 0);
 
   // 🏟️ 전장이 비어 있을 때만 본체를 노릴 수 있다 (directAttack은 예외).
@@ -1283,6 +1292,16 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
   }
   if (!entity.canAttack) return false;
 
+  // 💞 매혹 — **공격 대상이 강제된다** (DECISIONS #115). 해결 지점에서 강제한다(규칙 49) —
+  //    UI 목록만 고치면 봇·PvP 재생 경로가 그대로 뚫린다(도발이 그렇게 뚫렸다 — #80).
+  const forced = resolveForcedTarget(side, foe, entity);
+  if (forced && forced.key !== targetKey) {
+    if (side.key === SIDE_PLAYER) {
+      addBattleLog(`<span class="${forced.spec.color}">${forced.spec.icon} [${escapeHtml(entity.name)}]은(는) ${forced.spec.name} 상태 — [${escapeHtml(forced.name)}]을(를) 쳐야 합니다.</span>`);
+    }
+    targetKey = forced.key;
+  }
+
   // 🏟️ 전장이 비어야 본체 — 양 진영에 강제. 🗑️ 도발 리다이렉트는 없다 (DECISIONS #84).
   if (targetKey === 'face' && !canAttackFace(foe.minions, entity)) {
     const redirect = selectFrontTarget(foe.minions);
@@ -1317,8 +1336,12 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
     dealFaceDamage(foe, finalAtk, { source: entity.name, attacker: side });
   } else {
     const idx = parseInt(String(targetKey).split(':')[1], 10);
+    // 🎯 대상의 **소유 진영**을 키에서 읽는다. `ally:N`은 내 전장이다 (DECISIONS #115).
+    //    🐛 예전엔 무조건 foe.minions에서 찾았다 — 매혹의 아군 공격이 엉뚱한 소환수를 쳤을 것이다.
+    //    아군을 치는 경로는 매혹 계열만 만든다. 일반 공격은 여전히 상대만 노린다.
+    const owner = String(targetKey).startsWith('ally:') ? side : foe;
     // 고른 뒤 함정 등으로 판이 바뀌었을 수 있다 — 없으면 규칙대로 최전방, 그것도 없으면 본체
-    const target = (foe.minions || [])[idx] || selectFrontTarget(foe.minions);
+    const target = (owner.minions || [])[idx] || (owner === foe ? selectFrontTarget(foe.minions) : null);
     if (!target) {
       dealFaceDamage(foe, finalAtk, { source: entity.name, attacker: side });
     } else {
@@ -1329,13 +1352,13 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
       //    🐛 예전엔 공격이 공짜였다 — 고화력 소환수가 매 턴 때려도 아무 손해가 없어 전장에 영원히 남았고,
       //       실측에서 상대 전장 4기 만석·내 전장 0기로 끝났다 (#94).
       const counterAtk = (target.cardType !== 'structure' && target.attack > 0)
-        ? Math.max(0, target.attack + auraAttackBonus(target, foe) - getAttackPenalty(target.statuses)) : 0;
-      const hit = damageEntity(target, finalAtk, { defBonus: auraDefenseBonus(target, foe), chainBoard: foe.minions });
+        ? Math.max(0, target.attack + auraAttackBonus(target, owner) - getAttackPenalty(target.statuses)) : 0;
+      const hit = damageEntity(target, finalAtk, { defBonus: auraDefenseBonus(target, owner), chainBoard: owner.minions });
       const back = counterAtk > 0 ? damageEntity(entity, counterAtk, { defBonus: auraDefenseBonus(entity, side), chainBoard: side.minions }) : null;
       addBattleLog(`<span class="text-amber-300">⚔️ [${escapeHtml(entity.name)}] ➔ [${escapeHtml(target.name)}] 타격! (${hit.dealt} 피해)${describeDamageExtras(hit)}${back ? ` <span class="text-orange-300">· 반격 ${back.dealt}${describeDamageExtras(back)}</span>` : ''}</span>`);
       if (hit.died) {
         addBattleLog(`<span class="text-red-400 font-bold">💥 [${escapeHtml(target.name)}] 처치!</span>`);
-        foe.minions = removeDead(foe.minions);
+        owner.minions = removeDead(owner.minions);
       }
       if (back && back.died) {
         addBattleLog(`<span class="text-red-400 font-bold">💥 [${escapeHtml(entity.name)}] 반격에 쓰러졌습니다!</span>`);
@@ -1651,6 +1674,7 @@ export function tickMinionStatuses(minions, label = '아군', foeMinions = null)
           host: m,
           hostLabel: escapeHtml(m.name),
           foeMinions,
+          hostMinions: minions,   // 🌾 버프 사이클(toHostSide)은 **숙주 편**에 토큰을 세운다 (DECISIONS #116)
           turnCount: state.turnCount,
           statusName: (t) => (STATUS_EFFECTS[t] && STATUS_EFFECTS[t].name) || t,
           log: addBattleLog,
@@ -1687,7 +1711,8 @@ function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, v
   //    지속 피해(화상·맹독)는 bodyStatus 할증을 치르면 본체에 걸 수 있다. 그건 이미 대칭이다.
   // 🚫 사이클(기생·성장)도 본체에 걸리지 않는다 — 단계 진행과 부화는 **소환수를 순회하며** 처리하므로
   //    본체에 걸리면 감쇠만 되고 조용히 아무 일도 일어나지 않는다 (실측: bodyStatus로 본체에 붙었다) → DECISIONS #104
-  const bodyOk = !isEntityOnly(type) || (allowBody && !(spec && spec.blocksTurn) && !isCycleStatus(type));
+  // 🚫 약화(빙결·부식)·강제 대상(매혹)도 본체에서는 조용히 무효다 — 본체엔 공·방이 없고 공격 대상을 고르지 않는다 (DECISIONS #115)
+  const bodyOk = !isEntityOnly(type) || (allowBody && !(spec && spec.blocksTurn) && !isCycleStatus(type) && !isBodyMeaningless(type));
   if (bodyOk) {
     return applyStatus(statuses, type, turns, value);
   }
@@ -2141,4 +2166,47 @@ function makeMirroredGame() {
  */
 export async function playFoeCardPvp(card, slot = null, picked = null) {
   return playCardFor(sides.boss, card, { slot, picked, trusted: true });
+}
+
+/**
+ * 💞 매혹 계열의 강제 대상을 실제 전장에서 찾는다 (DECISIONS #115).
+ *
+ * 모드는 상태이상 표가 정한다 — 팩이 `forcedTarget`을 바꿔도 엔진은 그대로다(규칙 109).
+ *   'source'       매혹을 건 소환수. 죽었거나 못 찾으면 강제가 풀린다(불발이 아니라 자유 공격).
+ *   'oppositeRole' 사이클 역할이 **반대**인 개체. 자기 진영도 대상이 된다 — 그게 이 효과의 맛이다.
+ *
+ * @returns { key, name, spec } 또는 null(강제 없음)
+ */
+function resolveForcedTarget(side, foe, entity) {
+  const rule = getForcedTargetRule(entity && entity.statuses);
+  if (!rule) return null;
+
+  // 진영별 대상 키: 상대 소환수는 foe:N, 내 소환수는 ally:N (공격은 상대만 치는 게 기본이라
+  // 아군 지정은 'oppositeRole'에서만 나온다)
+  const asKey = (owner, idx) => (owner.key === foe.key ? `foe:${idx}` : `ally:${idx}`);
+  const alive = (arr) => (arr || []).map((m, i) => ({ m, i })).filter(x => x.m && x.m.currentHp > 0);
+
+  if (rule.mode === 'source') {
+    for (const owner of [foe, side]) {
+      const hit = alive(owner.minions).find(x => (x.m.instanceId || x.m.id) === rule.sourceId);
+      if (hit) return { key: asKey(owner, hit.i), name: hit.m.name, spec: rule.spec };
+    }
+    return null;   // 시전자가 죽었다 — 강제가 풀린다
+  }
+
+  if (rule.mode === 'oppositeRole') {
+    const mine = readCycleRole(entity);
+    // 자기와 역할이 다른 개체를 노린다. 상대를 우선하고, 없으면 **아군도** 친다.
+    for (const owner of [foe, side]) {
+      const hit = alive(owner.minions).find(x => {
+        if (x.m === entity) return false;
+        if (!isCycleSubject(x.m)) return false;       // 개체가 아니면 성별이 없다
+        return readCycleRole(x.m) !== mine;
+      });
+      if (hit) return { key: asKey(owner, hit.i), name: hit.m.name, spec: rule.spec };
+    }
+    return null;   // 반대 역할이 아무도 없다 — 강제가 풀린다
+  }
+
+  return null;
 }

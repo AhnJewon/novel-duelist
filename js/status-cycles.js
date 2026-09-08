@@ -38,6 +38,30 @@ export const STATUS_CYCLES = {
     nextTurns: 2,
     advanceLog: (host, spec) => `🌱 [${host}] 기생체가 자라 ${spec.name} 단계로 들어갑니다.`
   },
+  // 🌾 공생 → 결실 — **버프 사이클** (DECISIONS #116).
+  //
+  // 기생 사이클은 "적에게 강제로 심는" 디버프다. 이건 그 거울상이다:
+  // **내 소환수가 스스로 받아들이고**, 태어난 것이 **내 편으로 합류한다**.
+  //   · 지속 피해는 그대로 있다 — 공짜 토큰이면 그냥 강한 카드가 된다. 몸을 내주는 대가다.
+  //   · `toHostSide: true`가 핵심이다. #104에서 "한 줄로 뒤집을 수 있게 열어 뒀다"고 적어 둔 그 줄이다.
+  //   · 그래서 대상은 `targetSide: 'ally'`여야 한다 — sanitize의 이로운/해로운 판정에도 등록한다(규칙 31).
+  symbiosis: {
+    next: 'fruition',
+    nextTurns: 2,
+    advanceLog: (host, spec) => `🌾 [${host}]의 공생체가 자라 ${spec.name} 단계로 들어갑니다.`
+  },
+  fruition: {
+    payoff: {
+      tokenName: '공생체',
+      attack: 5, defense: 2, hp: 10,
+      element: 'nature',
+      hostDamage: 4,       // 몸을 내준 대가 — 기생(6)보다 가볍다
+      burstDamage: 6,
+      holdTurns: 1,
+      toHostSide: true,    // ⭐ 태어난 것이 **숙주와 같은 편**에 선다
+      tokenCycleRole: 'host'   // 내 편에 선 공생체는 다시 받아들일 수 있다
+    }
+  },
   gestation: {
     payoff: {
       tokenName: '기생체',
@@ -73,7 +97,7 @@ export function isCycleStatus(type) {
 export function resolveCycleExpiry(type, ctx) {
   const cycle = STATUS_CYCLES[type];
   if (!cycle) return { kind: 'none' };
-  const { host, hostLabel, foeMinions, turnCount = 0, statusName = (t) => t, log = () => {}, damageHost = () => {} } = ctx;
+  const { host, hostLabel, foeMinions, hostMinions = null, turnCount = 0, statusName = (t) => t, log = () => {}, damageHost = () => {} } = ctx;
   if (!host || !host.statuses) return { kind: 'none' };
 
   // ① 다음 단계로
@@ -85,7 +109,10 @@ export function resolveCycleExpiry(type, ctx) {
 
   const p = cycle.payoff;
   if (!p) return { kind: 'none' };
-  const slots = Array.isArray(foeMinions) ? foeMinions : null;
+  // ⭐ toHostSide면 **숙주와 같은 편**에 세운다 (버프 사이클 — DECISIONS #116).
+  //    🐛 #104에서 "한 줄로 뒤집을 수 있다"고 적어 뒀지만 실제로 읽는 코드가 없었다 — 문서만 있었다.
+  const board = p.toHostSide ? hostMinions : foeMinions;
+  const slots = Array.isArray(board) ? board : null;
 
   // ② 자리가 없으면 한 턴 기다린다 — 소환이 이 사이클의 핵심이라 불발로 날리지 않는다
   if (!slots || slots.length >= SLOT_CAP) {

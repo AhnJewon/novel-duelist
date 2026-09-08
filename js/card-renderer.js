@@ -30,13 +30,16 @@ const BADGE_TONES = {
 const STATUS_BADGE_TONES = {
   stun: 'bg-yellow-900/90 text-yellow-200 border-yellow-400',
   freeze: 'bg-cyan-900/90 text-cyan-200 border-cyan-400',
+  charm: 'bg-pink-900/90 text-pink-200 border-pink-400',
   corrosion: 'bg-lime-900/90 text-lime-200 border-lime-400',
   burn: 'bg-orange-950 text-orange-300 border-orange-500',
   shock: 'bg-amber-950 text-amber-200 border-amber-400',
   poison: 'bg-emerald-950 text-emerald-300 border-emerald-500',
   vulnerable: 'bg-purple-950 text-purple-300 border-purple-500',
   parasite: 'bg-lime-950 text-lime-300 border-lime-500',
-  gestation: 'bg-emerald-950 text-emerald-200 border-emerald-400'
+  gestation: 'bg-emerald-950 text-emerald-200 border-emerald-400',
+  symbiosis: 'bg-teal-950 text-teal-200 border-teal-400',
+  fruition: 'bg-amber-950 text-amber-100 border-amber-300'
 };
 
 /**
@@ -84,13 +87,18 @@ const STATUS_BADGE_LABEL = {
   stun: st => `💫 ${st.duration || 1}턴 기절`,
   freeze: st => `❄️ 빙결 -공${st.value || STATUS_EFFECTS.freeze.defaultValue}`,
   corrosion: st => `🧪 부식 -방${st.value || STATUS_EFFECTS.corrosion.defaultValue}`,
+  // 💞 매혹 — 강제 대상이 진짜 payload다. 뱃지에 그걸 먼저 적는다.
+  charm: st => `💞 매혹 -공방${st.value || STATUS_EFFECTS.charm.defaultValue}`,
   burn: st => `🔥 화상 ${st.value || STATUS_EFFECTS.burn.defaultValue}`,
   shock: st => `⚡ 감전 ${st.value || STATUS_EFFECTS.shock.defaultValue}`,
   poison: st => `☣️ 맹독 ${st.value || STATUS_EFFECTS.poison.defaultValue}`,
   vulnerable: () => '💥 받피증 +50%',
   // 🔄 사이클 — 남은 턴을 보여 줘야 언제 부화하는지 읽을 수 있다
   parasite: st => `🦠 기생 ${st.value || 3}`,
-  gestation: st => `🌱 성장 ${st.value || 5}`
+  gestation: st => `🌱 성장 ${st.value || 5}`,
+  // 🌾 버프 사이클 — 이로운 것이라 색이 다르다 (DECISIONS #116)
+  symbiosis: st => `🌾 공생 ${st.value || STATUS_EFFECTS.symbiosis.defaultValue}`,
+  fruition: st => `🍂 결실 ${st.value || STATUS_EFFECTS.fruition.defaultValue}`
 };
 
 function badgeHtml(keywordKey, toneCls, text) {

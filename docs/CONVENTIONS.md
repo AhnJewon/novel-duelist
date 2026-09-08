@@ -319,19 +319,35 @@ export const STATUS_EFFECTS = {
   myStatus: {
     name: '내상태', icon: '🌀', color: 'text-pink-300',
     // 아래 중 필요한 것만 골라 선언
-    blocksTurn: true,              // 턴 행동 봉쇄 (기절/빙결처럼)
+    blocksTurn: true,              // 턴 행동 봉쇄 (기절 전용 — 본체엔 못 걸립니다)
     dot: true, defaultValue: 5,    // 매 턴 지속 피해
     ignoresShield: true,           //   └ 방어막 무시 여부
     bonusOnHit: true,              // 피격 시 추가 피해 (감전처럼)
-    damageTakenMultiplier: 1.5     // 받는 피해 배율 (취약처럼)
+    chains: true,                  // 진영 연쇄 (감전처럼)
+    damageTakenMultiplier: 1.5,    // 받는 피해 배율 (취약처럼)
+    weakensAttack: true,           // 읽는 시점에 공격력 삭감 (빙결처럼)
+    weakensDefense: true,          // 읽는 시점에 수비력 삭감 (부식처럼)
+    forcedTarget: 'source',        // 공격 대상 강제 (매혹처럼: 'source' | 'oppositeRole')
+    beneficial: true,              // 🌾 이로운 상태이상 — 아군에게 걸어도 되는 것 (공생처럼)
+    entityOnly: true               // 소환수 전용
   }
 };
 ```
 
 선언만 하면 부여·틱·감쇠·UI 뱃지가 자동으로 동작합니다.
 
+**함께 고쳐야 하는 세 곳** (순환 import를 피해 복제한 목록입니다 — 규칙 26):
+
+| 필드를 켰다면 | `config.js`에도 |
+|---|---|
+| `entityOnly` | `ENTITY_ONLY_STATUSES` |
+| `weakensAttack`·`weakensDefense`·`forcedTarget` | `BODY_BLOCKED_STATUSES` (본체에서 무효라서) |
+| `beneficial` | `BENEFICIAL_STATUSES` (안 넣으면 `targetSide`가 `foe`로 교정됩니다) |
+
 카드 뱃지 문구를 커스터마이즈하려면 `card-renderer.js`의 `STATUS_BADGE_LABEL`과
-`STATUS_BADGE_TONES`에 항목을 추가하세요.
+`STATUS_BADGE_TONES`에 항목을 추가하고, LLM이 쓸 수 있게 하려면 `card-forge.js`·
+`card-pack.js`의 `statusEffect.type` enum에도 넣으세요 (사이클의 **두 번째** 단계처럼
+코드만 거는 것은 넣지 않습니다).
 
 ---
 

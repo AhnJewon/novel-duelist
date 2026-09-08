@@ -590,7 +590,7 @@ Return ONLY JSON:
   "comboScope": "archetype|element|race|cardType|any",
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",
-  "cycleRole": "비우면 종족 기본값. none|host|vector|both. parasite 계열 statusEffect는 vector·both만 가질 수 있다",
+  "cycleRole": "비우면 종족 기본값. none|host|vector|both. parasite 계열 statusEffect는 vector·both만, symbiosis는 host·both만 가질 수 있다",
   "comboScopeValue": "comboScope가 cardType일 때만: unit|spell|structure|trap",
   "themeComboAction": "search|chainDamage|manaCharge|shieldHeal|freeze|doubleCast|draw|specialSummon|archetypeRally|archetypeSalvage|archetypeGuard|shieldBreak|handDisrupt|sacrificeStrike",
   "themeComboDesc": "TCG 상호 연계 효과 설명",
@@ -622,7 +622,7 @@ Return ONLY JSON:
   "searchDeck": 0-3,
   "summonToken": 0-3,
   "hpTarget": "body|minion",
-  "statusEffect": { "type": "none|stun|freeze|corrosion|burn|shock|poison|vulnerable|parasite${flavorStatusTypes().map(t => '|' + t).join('')}", "duration": 1-3, "value": 0-10 },
+  "statusEffect": { "type": "none|stun|freeze|charm|corrosion|burn|shock|poison|vulnerable|parasite|symbiosis${flavorStatusTypes().map(t => '|' + t).join('')}", "duration": 1-3, "value": 0-10 },
   "passiveEffect": "건축물(structure)일 때만. 아래 🏛️ 규칙 참고. 다른 타입이면 null"
 }
 

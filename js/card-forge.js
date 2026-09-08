@@ -451,7 +451,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "comboScope": "archetype|element|race|cardType|any",
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것. 스스로 고르지 마라"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",
-  "cycleRole": "사이클(기생·성장·부화)에서의 역할. 비우면 종족 기본값. none(무관·기계) | host(걸리기만) | vector(걸기만) | both(둘 다). ⚠️ parasite 계열 statusEffect는 vector·both만 가질 수 있다 — 아니면 효과가 떼인다",
+  "cycleRole": "사이클(기생·성장·부화)에서의 역할. 비우면 종족 기본값. none(무관·기계) | host(걸리기만) | vector(걸기만) | both(둘 다). ⚠️ parasite 계열 statusEffect는 vector·both만, symbiosis(스스로 품는다)는 host·both만 가질 수 있다 — 아니면 효과가 떼인다",
   "comboScopeValue": "comboScope가 cardType일 때만: unit|spell|structure|trap",
   "themeSynergyDesc": "카드군 테마 상호 연계 효과 설명",
   "rarity": "common|rare|epic|legendary",
@@ -480,7 +480,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "targetCount": 1-3,
     "damageTarget": "body|field|any",
     "statusEffect": {
-      "type": "none|stun|freeze|corrosion|burn|shock|poison|vulnerable|parasite${flavorStatusTypes().map(t => '|' + t).join('')}",
+      "type": "none|stun|freeze|charm|corrosion|burn|shock|poison|vulnerable|parasite|symbiosis${flavorStatusTypes().map(t => '|' + t).join('')}",
       "duration": 1-2,
       "value": 0-8
     },

@@ -28,6 +28,17 @@ export const STATUS_EFFECTS = {
     name: '빙결', icon: '❄️', color: 'text-cyan-300',
     defaultValue: 4, weakensAttack: true, entityOnly: true
   },
+  // 💞 매혹 — **공격 대상이 강제된다** + 공격력·방어력 동시 약화 (DECISIONS #115).
+  //    `weakensAttack`/`weakensDefense`를 **둘 다** 켜서 기존 축을 재사용한다 — 새 기계가 필요 없다.
+  //    수치를 4가 아니라 2로 둔 이유: 강제 대상이 진짜 payload이고, 모든 상태이상이
+  //    종류와 무관하게 2.0으로 똑같이 가격이 매겨지므로(실측) 수치로만 균형을 잡아야 한다.
+  //    합계 스탯 삭감 4 = 빙결의 단일축 4와 같게 두고, 두 축으로 쪼개 실효를 낮췄다.
+  //    `forcedTarget: 'source'` — 매혹을 건 소환수를 쳐야 한다. 🎭 팩이 모드를 바꿀 수 있다.
+  charm: {
+    name: '매혹', icon: '💞', color: 'text-pink-300',
+    defaultValue: 2, weakensAttack: true, weakensDefense: true,
+    forcedTarget: 'source', entityOnly: true
+  },
   // 🧪 부식 — **방어력 약화**. 빙결의 짝 (공격 약화 / 방어 약화를 서로 다른 상태이상이 맡는다)
   corrosion: {
     name: '부식', icon: '🧪', color: 'text-lime-400',
@@ -64,8 +75,38 @@ export const STATUS_EFFECTS = {
     name: '성장', icon: '🌱', color: 'text-emerald-300',
     defaultValue: 5, dot: true, ignoresShield: false, entityOnly: true,
     damageTakenMultiplier: 1.25
+  },
+
+  // 🌾 버프 사이클 (공생 → 결실). 기생 사이클의 거울상이다 — 태어난 것이 **내 편**에 선다 (DECISIONS #116).
+  //    지속 피해를 **남긴다**: 몸을 내주는 대가가 없으면 그냥 공짜 토큰이 되어 카드가 아니라 이득이 된다.
+  //    다만 기생(3·5)보다 가볍다 — 스스로 받아들이는 것이라 저항이 없다는 설정이다.
+  //    `beneficial: true`는 `targetSide` 교정이 이걸 아군에게 걸어도 되는 효과로 알아보게 하는 표식이다(규칙 31).
+  symbiosis: {
+    name: '공생', icon: '🌾', color: 'text-teal-300',
+    defaultValue: 2, dot: true, ignoresShield: false, entityOnly: true, beneficial: true
+  },
+  fruition: {
+    name: '결실', icon: '🍂', color: 'text-amber-200',
+    defaultValue: 3, dot: true, ignoresShield: false, entityOnly: true, beneficial: true
   }
 };
+
+/**
+ * 🚫 `bodyStatus` 옵트인으로도 **본체에 걸면 조용히 무효**가 되는 상태이상인가.
+ *
+ * 본체에는 공격력·수비력이 없고, 공격 대상을 고르지도 않는다. 그래서 약화(빙결·부식)와
+ * 강제 대상(매혹)은 본체에 붙어 감쇠만 되고 **아무 일도 하지 않는다** — 카드에 적힌 약속이
+ * 조용히 죽는다. #104에서 사이클을 막은 것과 **같은 종류**의 버그였다 (실측: 매혹이 본체에 붙었다).
+ * 지속 피해(화상·맹독)와 받피증(취약)은 본체에서도 의미가 있으므로 여기 없다.
+ * 행동 봉쇄(기절)는 "무효"가 아니라 **규칙상 금지**라 `blocksTurn`으로 따로 막는다 (규칙 97).
+ *
+ * ⚠️ config.js의 `BODY_BLOCKED_STATUSES`와 결과가 같아야 한다 (순환 import를 피해 복제한 목록 — 규칙 26).
+ */
+export function isBodyMeaningless(type) {
+  const spec = STATUS_EFFECTS[type];
+  if (!spec) return false;
+  return !!(spec.weakensAttack || spec.weakensDefense || spec.forcedTarget);
+}
 
 /** 이 상태이상은 소환수·건축물 전용인가 (본체에 걸 수 없는가) */
 export function isEntityOnly(type) {
@@ -78,7 +119,7 @@ export function createStatusState() {
 }
 
 // 상태이상 부여. 지속턴/수치는 기존 값과 비교해 더 강한 쪽을 남긴다(중첩 폭주 방지).
-export function applyStatus(statuses, type, turns = 1, value = 0) {
+export function applyStatus(statuses, type, turns = 1, value = 0, meta = null) {
   const spec = STATUS_EFFECTS[type];
   if (!statuses || !spec || type === 'none') return null;
   const t = Math.max(1, Math.floor(turns) || 1);
@@ -88,6 +129,13 @@ export function applyStatus(statuses, type, turns = 1, value = 0) {
     turns: cur ? Math.max(cur.turns, t) : t,
     value: cur ? Math.max(cur.value, v) : v
   };
+  // 🎯 강제 대상 상태이상(매혹)은 **누가 걸었는지**를 기억해야 한다 (DECISIONS #115).
+  //    다시 걸리면 최신 시전자로 갱신한다 — 마지막에 매혹한 쪽이 대상이 되는 게 직관적이다.
+  //    ⚠️ `instanceId`만 담는다. 객체를 담으면 죽은 소환수를 붙잡아 두고 PvP 전송도 못 한다.
+  if (meta && meta.sourceId) {
+    statuses[type].sourceId = meta.sourceId;
+    statuses[type].sourceSide = meta.sourceSide || null;
+  }
   return statuses[type];
 }
 
@@ -257,4 +305,29 @@ export function describeStatuses(statuses) {
         label: `${spec.icon} ${spec.name}${st.value ? ` ${st.value}` : ''} (${st.turns}턴)`
       };
     });
+}
+
+// ============================================================
+// 🎯 강제 대상 — 매혹 계열 (DECISIONS #115)
+// ============================================================
+//
+// ⚠️ 규칙 57은 **도발**을 되살리지 말라고 한다. 이건 도발이 아니다:
+//   · 도발은 방어자 카드의 **영구 키워드**였다("나를 쳐라"). 전장 차단 규칙이 그 일을 대신해 제거됐다.
+//   · 매혹은 **공격자에게 걸리는 N턴 상태이상**이고 시전 비용을 치른다. 성격이 다르다.
+// 그래도 같은 함정을 밟지 않도록: 강제 대상은 **해결 지점에서** 강제한다(규칙 49).
+// UI 목록만 고치면 PvP·봇 경로가 그대로 뚫린다.
+
+/** 이 개체에게 걸린 강제 대상 규칙. 없으면 null. */
+export function getForcedTargetRule(statuses) {
+  if (!statuses) return null;
+  for (const [type, st] of Object.entries(statuses)) {
+    const spec = STATUS_EFFECTS[type];
+    if (!spec || !spec.forcedTarget || !st || st.turns <= 0) continue;
+    return { type, mode: spec.forcedTarget, sourceId: st.sourceId || null, sourceSide: st.sourceSide || null, spec };
+  }
+  return null;
+}
+
+export function hasForcedTarget(statuses) {
+  return !!getForcedTargetRule(statuses);
 }
