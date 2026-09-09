@@ -47,6 +47,7 @@ import { buildVisualPromptFromCard } from '/js/dan-tag-gen.js';
 import { damageEntity, selectFrontTarget, applyPlayerSkillEffects, strikeFrontLine } from '/js/skill-effects.js';
 import { EXECUTE_MULT } from '/js/battle-rules.js';
 import { withFlavorDisabled } from '/js/local-flavor.js';
+import * as LFV from '/js/local-flavor.js';                  // 🎭 팩 토글 자체를 검사한다 (규칙 114 — 네임스페이스)
 import { readTargetSpec, needsTargetPick, collectTargetKeys, resolveTargetKey,
          describeTarget, targetCostMultiplier, hasTargetableEffect } from '/js/effect-targets.js';
 import { TRAP_TRIGGERS, checkTraps, normalizeTrapTrigger } from '/js/trap-system.js';
@@ -3412,7 +3413,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['음성 통제', suiteNegativeControl]
@@ -3660,5 +3661,113 @@ function suiteCharmAndBuffCycle() {
   } finally {
     if (hadGain) STATUS_EFFECTS.charm.onHitGain = prevGain;
     else delete STATUS_EFFECTS.charm.onHitGain;
+  }
+}
+
+// ============================================================
+// 9-d. #115~#117에서 새로 열린 경로의 구멍 (DECISIONS #118)
+// ============================================================
+function suiteBeneficialRouting() {
+  const S = '이로운 효과 배선';
+  const pSide = () => (BE.__test.sides ? BE.__test.sides().player : null);
+  const mini = (o = {}) => minion(o);
+
+  // ① 🐛 아군 대상 상태이상인데 **고른 대상이 없으면** 상대에게 걸렸다.
+  //    공생은 숙주 편에 토큰을 낳으므로, 이건 "적에게 아군을 선물하는" 카드가 된다.
+  //    닿는 경로: 함정(대상 선택 UI가 없다) · 내 본체(self-face)를 고른 경우 · 아군 전장이 빈 광역.
+  resetBoard({ playerMinions: [mini({ name: '내소환수' })], bossMinions: [mini({ name: '상대소환수' })] });
+  applyPlayerSkillEffects(
+    { targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } },
+    { card: card({ name: '공생의 씨앗', cardType: 'trap' }), game: state, helpers: BE.__test.helpers('player') },
+    { sourceLabel: '함정', allowAoe: true });
+  check(S, '아군 대상 공생은 지정이 없어도 **내 쪽**에 걸린다 (예전: 상대에게 걸렸다)',
+    !!state.playerMinions[0].statuses.symbiosis && !state.bossMinions[0].statuses.symbiosis,
+    `내=${JSON.stringify(state.playerMinions[0].statuses)} 상대=${JSON.stringify(state.bossMinions[0].statuses)}`);
+
+  // ② 자기 자신(self)도 마찬가지다
+  resetBoard({ playerMinions: [mini({ name: '내소환수' })], bossMinions: [mini({ name: '상대소환수' })] });
+  applyPlayerSkillEffects(
+    { targetSide: 'self', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } },
+    { card: card({ name: '자가 공생', cardType: 'spell' }), game: state, helpers: BE.__test.helpers('player') },
+    { sourceLabel: '효과' });
+  check(S, "targetSide 'self'도 내 쪽에 걸린다",
+    !!state.playerMinions[0].statuses.symbiosis && !state.bossMinions[0].statuses.symbiosis,
+    `내=${JSON.stringify(state.playerMinions[0].statuses)} 상대=${JSON.stringify(state.bossMinions[0].statuses)}`);
+
+  // ③ 음성 통제 — 해로운 효과의 기본 대상은 여전히 상대다
+  resetBoard({ playerMinions: [mini({ name: '내소환수' })], bossMinions: [mini({ name: '상대소환수' })] });
+  applyPlayerSkillEffects(
+    { targetSide: 'foe', statusEffect: { type: 'burn', duration: 2, value: 6 } },
+    { card: card({ name: '불덩이', cardType: 'spell' }), game: state, helpers: BE.__test.helpers('player') },
+    { sourceLabel: '효과' });
+  check(S, '해로운 상태이상은 지정이 없으면 여전히 상대에게 (음성 통제)',
+    !!state.bossMinions[0].statuses.burn && !state.playerMinions[0].statuses.burn,
+    `내=${JSON.stringify(state.playerMinions[0].statuses)} 상대=${JSON.stringify(state.bossMinions[0].statuses)}`);
+
+  // ④ 🐛 피해와 공생을 같이 든 카드는 targetSide가 'foe'로 정해져 **적에게 공생**이 걸렸다.
+  //    대상 진영은 스킬에 하나뿐이므로(규칙 31) 성격이 반대인 둘은 공존할 수 없다 — 설계 시에 뗀다.
+  const mixed = sanitizeAndClampCardData(card({
+    name: '피와 씨앗', cardType: 'spell', rarity: 'rare', cost: 3,
+    skills: [{ targetSide: 'ally', damage: 10, statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
+  }));
+  const mx = mixed.skills && mixed.skills[0];
+  check(S, '해로운 효과와 이로운 상태이상이 섞이면 상태이상을 뗀다 (적에게 선물하지 않는다)',
+    !!mx && !(mx.targetSide === 'foe' && mx.statusEffect && mx.statusEffect.type === 'symbiosis'),
+    `targetSide=${mx && mx.targetSide} st=${JSON.stringify(mx && mx.statusEffect)} desc=${mx && mx.description}`);
+
+  // ⑤ 그 교정은 멱등해야 한다 (규칙 76 — 연성은 기획 때·저장 때 두 번 돈다)
+  const again = sanitizeAndClampCardData(mixed);
+  check(S, '혼합 교정은 멱등하다',
+    JSON.stringify(again.skills[0]) === JSON.stringify(mx),
+    `1회=${JSON.stringify(mx)}\n2회=${JSON.stringify(again.skills[0])}`);
+
+  // ⑥ 🐛 본체를 칠 때는 onHitGain이 돌지 않았다 — "공격에 성공하면"이라는 약속과 어긋난다
+  const had = Object.prototype.hasOwnProperty.call(STATUS_EFFECTS.charm, 'onHitGain');
+  const prev = STATUS_EFFECTS.charm.onHitGain;
+  try {
+    STATUS_EFFECTS.charm.onHitGain = { type: 'poison', chance: 1, turns: 2, value: 8, toSelf: true };
+    resetBoard({ playerMinions: [mini({ name: '가해자', attack: 10, summonedTurn: 0 })], bossMinions: [] });
+    applyStatus(state.playerMinions[0].statuses, 'charm', 3, 2);
+    const s = pSide();
+    if (s) BE.resolveAttack(s, 0, 'face');
+    check(S, 'onHitGain은 **본체를 칠 때도** 돈다 (예전: 소환수를 칠 때만)',
+      !!(state.playerMinions[0] && state.playerMinions[0].statuses.poison),
+      `me=${JSON.stringify(state.playerMinions[0] && state.playerMinions[0].statuses)}`);
+  } finally {
+    if (had) STATUS_EFFECTS.charm.onHitGain = prev; else delete STATUS_EFFECTS.charm.onHitGain;
+  }
+
+  // ⑦ 🐛 팩이 넣은 **약화** 상태이상은 엔진이 본체를 막는데 config의 목록은 몰라서
+  //    지킬 수 없는 bodyStatus 약속에 할증까지 붙었다 (규칙 26 계열 불일치).
+  const key = 'auditWeaken';
+  STATUS_EFFECTS[key] = { name: '검증약화', icon: '🔧', color: 'text-slate-300', defaultValue: 3, weakensAttack: true, entityOnly: true };
+  CFG.ENTITY_ONLY_STATUSES.add(key);
+  try {
+    check(S, '엔진과 config가 "본체 무효" 판정에 동의한다 (팩이 넣은 약화 포함)',
+      SE.isBodyMeaningless(key) === CFG.BODY_BLOCKED_STATUSES.has(key),
+      `engine=${SE.isBodyMeaningless(key)} config=${CFG.BODY_BLOCKED_STATUSES.has(key)}`);
+    const c = sanitizeAndClampCardData(card({
+      name: '팩 약화', cardType: 'spell', rarity: 'rare', cost: 3,
+      skills: [{ targetSide: 'foe', bodyStatus: true, statusEffect: { type: key, duration: 2, value: 3 } }]
+    }));
+    check(S, '팩이 넣은 약화 카드의 bodyStatus 약속도 지워진다',
+      !!c.skills[0] && !c.skills[0].bodyStatus, `bodyStatus=${c.skills[0] && c.skills[0].bodyStatus}`);
+  } finally {
+    delete STATUS_EFFECTS[key];
+    CFG.ENTITY_ONLY_STATUSES.delete(key);
+    CFG.BODY_BLOCKED_STATUSES.delete(key);
+  }
+
+  // ⑧ 🐛 부팅 때 꺼져 있던 팩을 켜면 테이블 참조가 없어 **아무것도 적용되지 않는데**
+  //    isFlavorActive()만 true가 됐다 (이미지 rating·프롬프트 enum이 그 값을 믿는다).
+  //    팩이 없는 환경에서는 이 검사가 자동으로 성립한다 (setFlavorEnabled가 false를 돌려준다).
+  const wasActive = LFV.isFlavorActive();
+  if (!wasActive) {
+    const claimed = LFV.setFlavorEnabled(true);
+    const reallyOn = LFV.isFlavorActive();
+    check(S, '적용할 수 없는 상태에서 팩을 켰다고 보고하지 않는다',
+      !(claimed && !reallyOn) && !(reallyOn && !wasActive),
+      `claimed=${claimed} active=${reallyOn}`);
+    if (reallyOn) LFV.setFlavorEnabled(false);   // 만약 켜졌다면 원상복구
   }
 }

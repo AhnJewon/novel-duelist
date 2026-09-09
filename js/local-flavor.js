@@ -189,13 +189,14 @@ function applyPackToTables() {
 
   // ➕ 팩이 추가하는 **새 상태이상**. STATUS_EFFECTS가 완전히 데이터 주도라(모든 읽는 쪽이 이 테이블을 순회한다)
   //    항목만 넣으면 지속 피해·증폭·봉쇄·감쇠가 그대로 돈다 — 엔진 수정이 없다 (DECISIONS #103).
-  //    ⚠️ entityOnly는 config의 ENTITY_ONLY_STATUSES에도 함께 넣어야 가격이 맞는다 (규칙 26).
+  //    ✅ 분류 목록(소환수 전용·본체 무효·이로움)은 config가 **표에서 유도**하므로 따로 등록할 것이 없다.
+  //       예전엔 ENTITY_ONLY_STATUSES에 손으로 넣어야 했고, 나머지 목록은 빠뜨려서 팩이 넣은 약화가
+  //       지킬 수 없는 bodyStatus 할증을 받았다 (DECISIONS #118).
   for (const [type, spec] of Object.entries(_pack.statusEffects || {})) {
     if (STATUS_EFFECTS[type]) continue;                     // 기본 상태이상은 덮어쓰지 않는다 (이름은 statusNames로)
     const { badge, ...def } = spec;
     STATUS_EFFECTS[type] = def;
     _tables.added.push(type);
-    if (def.entityOnly) ENTITY_ONLY_STATUSES.add(type);
     if (badge) orig.badge[type] = registerStatusBadge(type, badge.tone, badge.label);
   }
 
@@ -285,8 +286,7 @@ function restoreTables() {
   for (const [k, v] of Object.entries(orig.keyword)) Object.assign(KEYWORD_DEFINITIONS[k], v);
   // 팩이 추가한 상태이상은 통째로 걷어낸다 (하네스가 기본 게임을 검증할 수 있게)
   for (const type of added) {
-    delete STATUS_EFFECTS[type];
-    ENTITY_ONLY_STATUSES.delete(type);
+    delete STATUS_EFFECTS[type];   // 분류 목록은 표에서 유도되므로 함께 사라진다 (DECISIONS #118)
     const prev = orig.badge[type];
     registerStatusBadge(type, prev && prev.tone, prev && prev.label);
   }
@@ -303,6 +303,14 @@ function restoreTables() {
  */
 export function setFlavorEnabled(on) {
   if (!_pack) return false;
+  // 🐛 부팅 때 꺼져 있었으면 테이블 참조(_tables)를 잡아 두지 않았다. 그 상태에서 켜면
+  //    applyPackToTables가 조용히 반환해 **이름·상태이상은 기본 게임 그대로인데 isFlavorActive()는 true**가
+  //    되는 반쪽 상태가 됐다 — 그 값을 믿는 이미지 rating·프롬프트 enum이 팩 기준으로 돌아간다.
+  //    켜는 것은 부팅 경로(loadLocalFlavor)의 일이다. 여기서는 거절하고 이유를 남긴다 (DECISIONS #118).
+  if (on && !_tables) {
+    console.warn('[Flavor] 부팅 때 꺼져 있던 팩은 새로고침으로만 켤 수 있습니다 (설정 → 새로고침).');
+    return _enabled;
+  }
   const next = !!on;
   if (next === _enabled) return _enabled;
   _enabled = next;

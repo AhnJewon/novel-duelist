@@ -117,7 +117,7 @@ export function collectOnHitGains(statuses) {
  * 지속 피해(화상·맹독)와 받피증(취약)은 본체에서도 의미가 있으므로 여기 없다.
  * 행동 봉쇄(기절)는 "무효"가 아니라 **규칙상 금지**라 `blocksTurn`으로 따로 막는다 (규칙 97).
  *
- * ⚠️ config.js의 `BODY_BLOCKED_STATUSES`와 결과가 같아야 한다 (순환 import를 피해 복제한 목록 — 규칙 26).
+ * ✅ config.js의 `BODY_BLOCKED_STATUSES`가 **이 함수를 불러** 유도한다 — 복제본이 아니다 (DECISIONS #118).
  */
 export function isBodyMeaningless(type) {
   const spec = STATUS_EFFECTS[type];

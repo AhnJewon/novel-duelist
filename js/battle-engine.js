@@ -1334,6 +1334,9 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
 
   if (targetKey === 'face') {
     dealFaceDamage(foe, finalAtk, { source: entity.name, attacker: side });
+    // 🎲 본체를 친 것도 **공격 성공**이다 (DECISIONS #118).
+    //    🐛 예전엔 소환수를 칠 때만 정산해서, 강제 대상이 풀려 본체를 친 턴에는 아무것도 얻지 못했다.
+    resolveOnHitGains(entity, null, side, foe);
   } else {
     const idx = parseInt(String(targetKey).split(':')[1], 10);
     // 🎯 대상의 **소유 진영**을 키에서 읽는다. `ally:N`은 내 전장이다 (DECISIONS #115).
@@ -2219,6 +2222,8 @@ function resolveForcedTarget(side, foe, entity) {
  * 표의 데이터만 읽으므로 새 조합에 엔진 수정이 없다 — 플레이버 팩도 이 필드만 갈아 끼운다.
  * 무작위는 반드시 `battleRng()`을 거친다 (금지사항 5 — PvP 락스텝).
  * 사이클을 얻는 경우에는 **역할 게이트**(#107)를 통과해야 한다 — 품을 수 없는 몸은 그냥 넘어간다.
+ *
+ * @param target 맞은 소환수. **본체를 쳤으면 null**이다 — 그때 `toSelf: false`는 걸 몸이 없어 넘어간다.
  */
 function resolveOnHitGains(attacker, target, side, owner) {
   const gains = collectOnHitGains(attacker && attacker.statuses);

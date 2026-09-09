@@ -4286,7 +4286,7 @@ LLM 산문을 정규식으로 수리하는 것이 아니다(규칙 81).
 - **`statusEffects`**: `STATUS_EFFECTS`가 완전히 데이터 주도라(`isBlocked`·`collectDamageOverTime`·`getOnHitBonusDamage`·
   `getIncomingDamageMultiplier`·`decayStatuses`·`describeStatuses`가 전부 테이블을 순회한다) **항목만 넣으면 엔진 수정 없이
   돈다.** `dot`+`damageTakenMultiplier`처럼 기본 게임에 없던 조합도 된다. 가격은 기존 `statusEffect`(cost 2)라 예산 축은 그대로.
-  ⚠️ `entityOnly`는 `ENTITY_ONLY_STATUSES`에도 함께 넣어야 가격이 맞는다(규칙 26) — 확장점이 자동으로 처리한다.
+  ✅ 분류 목록은 config가 표에서 유도하므로 따로 등록할 것이 없다 (DECISIONS #118에서 복제를 없앴다).
   뱃지는 `card-renderer.registerStatusBadge()`로 등록한다(등록 안 하면 뱃지만 안 그려지고 게임은 정상).
   프롬프트의 `statusEffect.type` enum도 `flavorStatusTypes()`로 자동으로 넓어진다 — 안 그러면 LLM이 새 타입을 고르지 못한다.
 - **`archetypes`**: `registerNewArchetype`로 시드한다. ⚠️ 카드군은 **유저 데이터**라 팩을 지워도 남는다(카드가 소속돼 있을 수
@@ -5113,3 +5113,96 @@ myStatus: { …, onHitGain: { type: 'parasite', chance: 0.35, turns: 2, value: 3
 ### 검증
 하네스 569 → **573**항목. fail-first 2항목(확률 1 획득 / `toSelf:false`)이 빨간 것을 확인
 (나머지 2항목은 옛 코드에서 자동으로 통과하는 음성 통제다). 573/573 연속 2회.
+
+---
+
+## 118. #115~#117이 연 길에 뚫려 있던 구멍 다섯 (그리고 규칙 26의 근거가 없었다)
+
+"버그나 의도와 다르게 동작하는 것을 찾아 보라"는 요청으로 #115~#117 주변을 전수 확인했다.
+**전부 브라우저에서 재현한 뒤** 고쳤다 — 읽기만으로 판단하지 않았다.
+
+### ① 아군 대상 상태이상이 **상대에게** 걸렸다 (가장 큰 것)
+
+`skill-effects.js`의 상태이상 분기는 이랬다:
+
+```js
+if (St.explicit && St.minions.length > 0) { …지정 대상에게… }
+else { setFoeStatus(…) }        // ← 지정이 없으면 무조건 상대
+```
+
+상태이상이 **전부 해로웠던 시절**에는 `targetSide`가 늘 `foe`라 이 else가 옳았다. #116이
+이로운 상태이상(공생)을 만들면서 `targetSide: 'ally'`가 처음으로 가능해졌고, 그 순간
+이 줄은 **"적에게 아군 토큰을 선물하는"** 경로가 됐다 — 공생은 숙주 **편에** 토큰을 낳으므로,
+적에게 걸면 적이 소환수를 얻는다.
+
+닿는 길이 셋이나 있었다:
+
+| 경로 | 왜 지정이 없나 |
+|---|---|
+| **함정** | 함정에는 대상 선택 UI가 없다 (`allowAoe: true`, `picked` 없음) |
+| **내 본체(self-face)를 고름** | `St.selfFace`만 켜지고 `St.minions`는 비어 else로 떨어진다 |
+| **아군 전장이 빈 광역** | 같은 이유 |
+
+봇은 무사했다 — `chooseTargets`가 `collectTargetKeys`로 아군 키를 만들어 넘긴다. 즉
+**사람과 함정만 당하는** 비대칭이었다.
+
+고침: else를 진영으로 갈랐다. `ally`/`self`면 `setSelfStatus`를 부른다 — 관문이 소환수
+전용이면 품을 수 있는 아군에게 넘겨 준다. 규칙 32("`needsTargetPick`이면 `picked`를 읽어라")를
+회복이 어겼던 것과 **같은 종류**의 버그다.
+
+### ② 피해 + 공생을 같이 든 카드는 적에게 공생을 걸었다
+
+대상 진영은 스킬에 **하나뿐**이다(규칙 31). 둘이 섞이면 `fixTargetSide`가 해로운 쪽을 따라
+`foe`로 정하고, 설명문은 정직하게 *"적 1체에게 10 피해 · 적 1체에게 공생 2"* 라고 적힌다 —
+정직하지만 **의도와 정반대**다. 성격이 반대인 둘은 공존할 수 없으므로 **설계 시에** 이로운
+상태이상을 뗀다(규칙 119). 회복·방어막은 엔진이 무조건 내 쪽에 적용하므로 이 문제가 없다.
+
+### ③ 본체를 칠 때는 `onHitGain`이 돌지 않았다
+
+#117은 "공격에 성공하면 확률로 얻는다"고 약속했는데 정산이 **소환수 분기에만** 있었다.
+강제 대상이 풀려 본체를 친 턴에는 아무것도 얻지 못했다. 본체 분기에도 넣었다
+(맞은 몸이 없으므로 `toSelf: false`는 그때 넘어간다).
+
+### ④ 🔥 규칙 26의 근거가 **처음부터 없었다**
+
+`config.js`에는 상태이상 분류 목록이 네 벌 복제돼 있었고, 주석은 이렇게 말한다:
+
+> *config.js가 status-effects.js를 import하면 순환이 생기므로 여기에 복제했다.*
+
+**그 순환은 존재하지 않는다.** `status-effects.js`는 아무것도 import하지 않고,
+`config.js`는 **이미 3번 줄에서 `STATUS_EFFECTS`를 import하고 있었다.** 근거가 사라진 뒤에도
+복제만 남아 "두 곳을 같이 고치세요"라는 규칙이 됐다.
+
+그 대가를 실제로 치렀다. 팩이 넣은 **약화** 상태이상은
+
+- 엔진: `isBodyMeaningless()`가 true → 본체에 안 걸린다
+- config: `BODY_BLOCKED_STATUSES`는 모른다 → `bodyStatus` **×2.5 할증을 그대로 청구**
+
+즉 **지킬 수 없는 약속에 값을 받았다.** #117이 팩에 상태이상 축을 열어주면서 이 구멍이
+실제로 닿는 곳이 됐다.
+
+이제 네 목록을 전부 **표에서 읽는 시점에 유도한다**:
+
+| 목록 | 유도 조건 |
+|---|---|
+| `BLOCKING_STATUSES` | `blocksTurn` |
+| `ENTITY_ONLY_STATUSES` | `entityOnly` |
+| `CYCLE_STATUSES` | `STATUS_CYCLES`에 키가 있는가 |
+| `BODY_BLOCKED_STATUSES` | 사이클 ∪ `isBodyMeaningless()` |
+| `BENEFICIAL_STATUSES` | `beneficial` |
+
+`.has()`만 쓰이고 있었으므로(`.add`/`.delete`는 팩 등록용 두 줄뿐, 순회·`size`는 없다) 교체는
+국소적이었다. `add`/`delete`는 무동작 메서드로 남겨 옛 호출부를 지킨다. 팩도 이제 등록할 것이
+없다 — 표에 넣으면 분류가 따라온다.
+
+### ⑤ 켤 수 없는 팩을 "켰다"고 보고했다
+
+부팅 때 팩이 꺼져 있으면 테이블 참조(`_tables`)를 잡아 두지 않는다. 그 상태에서
+`setFlavorEnabled(true)`를 부르면 `applyPackToTables`가 조용히 반환하는데 `_enabled`는 true가 되어,
+**이름·상태이상은 기본 게임 그대로인데 `isFlavorActive()`는 true**인 반쪽 상태가 됐다.
+그 값을 믿는 이미지 rating과 프롬프트 enum이 팩 기준으로 돈다. 이제 거절하고 이유를 남긴다 —
+켜는 것은 부팅 경로의 일이다.
+
+### 검증
+하네스 573 → **582**항목. 새 스위트('이로운 효과 배선')의 6항목이 수정 전 코드에서 예측한
+이유로 빨간 것을 확인한 뒤 고쳤다. 582/582 연속 2회.

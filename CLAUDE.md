@@ -145,7 +145,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (573항목):
+전투 로직은 **하네스가 있습니다** (582항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -200,9 +200,14 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     플래그만 읽습니다. 두 번 소모하면 기절이 절반 턴만 갑니다.
     → [DECISIONS #72](docs/DECISIONS.md)
 
-26. **`config.js`의 `ENTITY_ONLY_STATUSES`와 `status-effects.js`의 `entityOnly`를
-    같이 고치세요.** 순환 import를 피해 복제한 목록입니다. 한쪽만 고치면 예산과
-    실제 동작이 어긋납니다. → [DECISIONS #72](docs/DECISIONS.md)
+26. **상태이상 분류 목록을 손으로 복제하지 마세요.** `config.js`의
+    `ENTITY_ONLY_STATUSES`·`BODY_BLOCKED_STATUSES`·`BENEFICIAL_STATUSES`·`BLOCKING_STATUSES`·
+    `CYCLE_STATUSES`는 전부 **표에서 읽는 시점에 유도**됩니다. 분류를 바꾸려면
+    `STATUS_EFFECTS`의 필드를 고치세요.
+    🐛 예전엔 "순환 import를 피해 복제했다"고 적혀 있었지만 **그 순환은 없었습니다** —
+    config.js는 이미 `STATUS_EFFECTS`를 import하고 있었고, 복제 때문에 팩이 넣은 약화
+    상태이상이 지킬 수 없는 `bodyStatus` 할증을 받았습니다.
+    → [DECISIONS #118](docs/DECISIONS.md)
 
 27. **LLM 프롬프트(템플릿 리터럴) 안에서 백틱을 쓰지 마세요.** 리터럴이 조기
     종료돼 `SyntaxError`가 납니다. 큰따옴표를 쓰세요.
@@ -327,7 +332,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (573항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (582항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -740,3 +745,22 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     켜져 표시 문구 검사 12개가 빨개집니다 — 코드 문제로 오판하기 쉽습니다.
     `isFlavorActive()`가 true인 것을 확인하고 돌리세요 (팩이 없으면 해당 없음).
     → [DECISIONS #115](docs/DECISIONS.md)
+
+143. **효과의 기본 대상은 `targetSide`를 따라 갈라야 합니다.** 지정(`picked`)이 없을 때
+    무조건 상대에게 거는 분기를 만들지 마세요 — 상태이상이 전부 해로웠던 시절의 가정입니다.
+    이로운 상태이상이 생긴 뒤 그 줄은 **적에게 아군 토큰을 선물하는** 경로가 됐고,
+    함정·self-face 지정·빈 아군 광역 셋이 거기로 닿았습니다.
+    → [DECISIONS #118](docs/DECISIONS.md)
+
+144. **해로운 효과와 이로운 상태이상을 한 스킬에 담지 마세요.** 대상 진영은 하나뿐이라
+    (규칙 31) 반드시 한쪽이 배신합니다. `sanitize`가 이로운 상태이상을 뗍니다 — 실행 시가
+    아니라 **설계 시**입니다(규칙 119). → [DECISIONS #118](docs/DECISIONS.md)
+
+145. **"공격 성공" 훅은 본체 분기에도 넣으세요.** `onHitGain`이 소환수 분기에만 있어서
+    본체를 친 턴에는 약속이 지켜지지 않았습니다. 소환수 공격과 본체 공격은 `resolveAttack`
+    안에서 갈라집니다 — 새 훅은 **양쪽**에. → [DECISIONS #118](docs/DECISIONS.md)
+
+146. **부팅 때 꺼져 있던 플레이버 팩은 `setFlavorEnabled(true)`로 켤 수 없습니다.**
+    테이블 참조를 안 잡아 둬서 아무것도 적용되지 않는데 `isFlavorActive()`만 true가 되는
+    반쪽 상태가 됩니다. 이제 거절합니다 — 켜기는 새로고침(부팅 경로)입니다.
+    → [DECISIONS #118](docs/DECISIONS.md)

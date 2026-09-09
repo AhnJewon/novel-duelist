@@ -337,13 +337,17 @@ export const STATUS_EFFECTS = {
 
 선언만 하면 부여·틱·감쇠·UI 뱃지가 자동으로 동작합니다.
 
-**함께 고쳐야 하는 세 곳** (순환 import를 피해 복제한 목록입니다 — 규칙 26):
+**분류 목록은 따로 등록할 것이 없습니다** — `config.js`가 이 표에서 유도합니다 (규칙 26):
 
-| 필드를 켰다면 | `config.js`에도 |
+| 필드를 켜면 | 저절로 이렇게 됩니다 |
 |---|---|
-| `entityOnly` | `ENTITY_ONLY_STATUSES` |
-| `weakensAttack`·`weakensDefense`·`forcedTarget` | `BODY_BLOCKED_STATUSES` (본체에서 무효라서) |
-| `beneficial` | `BENEFICIAL_STATUSES` (안 넣으면 `targetSide`가 `foe`로 교정됩니다) |
+| `entityOnly` | 본체에 안 걸린다 · `bodyStatus` 할증 대상이 된다 |
+| `blocksTurn` | 본체에 **절대** 안 걸린다 (할증도 없다) |
+| `weakensAttack`·`weakensDefense`·`forcedTarget` | 본체에서 무효 → `bodyStatus` 약속이 지워진다 |
+| `beneficial` | `targetSide`가 `ally`로 교정된다 · 해로운 효과와 섞이면 떼인다 |
+
+🐛 예전에는 이 목록들을 `config.js`에 손으로 복제해야 했고, 빠뜨리면 **지킬 수 없는 약속에
+값을 받는** 카드가 나왔습니다 ([DECISIONS #118](DECISIONS.md)).
 
 카드 뱃지 문구를 커스터마이즈하려면 `card-renderer.js`의 `STATUS_BADGE_LABEL`과
 `STATUS_BADGE_TONES`에 항목을 추가하고, LLM이 쓸 수 있게 하려면 `card-forge.js`·

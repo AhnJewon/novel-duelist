@@ -535,6 +535,7 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     //    ⚠️ 여기가 두 번째 적용 경로다. 엔진의 applyStatusRespectingScope만 고치면
     //       **지정 대상** 경로가 뚫려 기계에 기생이 붙는다 — 실제로 그럴 뻔했다.
     const isCycle = isCycleStatus(st.type);
+    const stSide = readTargetSpec(skill).side;   // 🎯 지정이 없을 때 **어느 진영**에 걸지 (DECISIONS #118)
     // 시전자 표식 — 는 이 효과를 낸 카드다. 소환수면 전장에서 찾을 수 있다.
     const statusMeta = card ? { sourceId: card.instanceId || card.id, sourceSide: null } : null;
 
@@ -551,6 +552,14 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
         // ⚠️ 카드 텍스트에 엔진 키를 그대로 쓰지 않는다 → CLAUDE.md 금지사항 47
         addBattleLog(`<span class="${spec ? spec.color : 'text-yellow-400'}">${spec ? spec.icon : '⚡'} [${escapeHtml(e.name)}]에게 ${spec ? spec.name : st.type} ${st.duration || 1}턴 부여!</span>`);
       }
+    } else if (stSide === 'ally' || stSide === 'self') {
+      // 🌾 아군·자기 대상이면 **내 진영**에 건다 (DECISIONS #118).
+      //    🐛 예전에는 여기서도 setFoeStatus를 불러 **상대에게** 걸렸다. 상태이상이 전부 해로웠던
+      //       시절에는 대상이 늘 'foe'라 닿지 않는 코드였는데, 이로운 상태이상(공생)이 생기자
+      //       "적에게 아군 토큰을 선물하는" 경로가 됐다. 닿는 길이 셋이나 있었다:
+      //       함정(대상 선택 UI가 없다) · 내 본체(self-face)를 고른 경우 · 아군 전장이 빈 광역.
+      //    관문(applyStatusRespectingScope)이 소환수 전용이면 품을 수 있는 아군에게 넘긴다.
+      helpers.setSelfStatus(st.type, st.duration || 1, st.value || 0, !!skill.bodyStatus);
     } else {
       // 본체를 골랐거나 지정이 없으면 예전대로 상대 본체에 건다
       setFoeStatus(st.type, st.duration || 1, st.value || 0);

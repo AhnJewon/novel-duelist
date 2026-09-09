@@ -1,6 +1,7 @@
 // config.js - 게임 상수 및 설정
 import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
-import { STATUS_EFFECTS } from './status-effects.js';
+import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
+import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
 import { canSeedCycle, canHostCycle, readCycleRole, CYCLE_ROLES, CYCLE_ROLE_KEYS } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 import { targetCostMultiplier, readTargetSpec, MAX_TARGET_COUNT, TARGET_SCOPES, TARGET_SIDES, describeTarget,
@@ -282,45 +283,52 @@ export function scaledEffectCost(key, baseCost, skill) {
 }
 
 /**
- * 행동 봉쇄 상태이상 목록 — 본체에는 **어느 진영도** 걸리지 않는다 (DECISIONS #94).
- * ⚠️ status-effects.js의 `blocksTurn`과 반드시 같아야 한다 (ENTITY_ONLY_STATUSES와 같은 사정).
- * 🐛 빙결은 여기서 빠졌다 — 기절과 코드가 완전히 같은 중복이었다. 이제 **공격력 약화**다 (DECISIONS #105).
+ * 📋 상태이상 분류 목록 — **표에서 읽는 시점에 유도한다.**
+ *
+ * 🐛 예전에는 네 목록을 여기에 **손으로 복제**해 두고 "status-effects.js와 반드시 같아야 한다"는
+ *    주석을 달았다(옛 규칙 26). 근거는 "config가 status-effects를 import하면 순환이 생긴다"였는데
+ *    **그 순환은 존재하지 않는다** — status-effects.js는 아무것도 import하지 않고, config.js는
+ *    이미 3번 줄에서 STATUS_EFFECTS를 import하고 있었다. 근거가 사라진 뒤에도 복제만 남았다.
+ *
+ *    그 대가를 실제로 치렀다: 팩이 넣은 약화 상태이상을 엔진은 본체에서 막는데(`isBodyMeaningless`)
+ *    이 목록은 몰라서, **지킬 수 없는 `bodyStatus` 약속에 ×2.5 할증까지** 붙었다 (DECISIONS #118).
+ *
+ * 이제 표가 유일한 진실이다. 새 상태이상을 추가하거나 팩이 넣어도 목록이 저절로 따라온다.
+ * `add`/`delete`는 옛 호출부를 위해 남긴 무동작 메서드다 — 분류를 바꾸려면 **표의 필드**를 고치세요.
  */
-export const BLOCKING_STATUSES = new Set(['stun']);
+function derivedStatusSet(pred) {
+  return {
+    has: (type) => {
+      const spec = STATUS_EFFECTS[type];
+      return !!spec && !!pred(spec, type);
+    },
+    add() {}, delete() {}
+  };
+}
 
-/**
- * 소환수 전용 상태이상 목록.
- * ⚠️ status-effects.js의 `entityOnly`와 **반드시 같아야 한다.**
- *    config.js가 status-effects.js를 import하면 순환이 생기므로 여기에 복제했다.
- *    한쪽만 고치면 예산과 실제 동작이 어긋난다.
- */
-export const ENTITY_ONLY_STATUSES = new Set(['stun', 'freeze', 'charm', 'corrosion', 'burn', 'poison', 'parasite', 'gestation', 'symbiosis', 'fruition']);
+/** 행동 봉쇄 — 본체에는 **어느 진영도** 걸리지 않는다 (DECISIONS #94). 지금은 기절 하나뿐이다. */
+export const BLOCKING_STATUSES = derivedStatusSet(spec => spec.blocksTurn);
 
-/**
- * bodyStatus 옵트인으로도 **본체에 걸 수 없는** 지속 피해 계열 — 사이클(기생·성장).
- * 단계 진행·부화는 소환수를 순회하며 처리하므로 본체에 걸면 조용히 무효가 된다 (DECISIONS #104).
- * ⚠️ status-cycles.js의 STATUS_CYCLES 키와 같아야 한다 (순환 import를 피해 복제한 목록 — 규칙 26과 같은 사정).
- */
-export const CYCLE_STATUSES = new Set(['parasite', 'gestation', 'symbiosis', 'fruition']);
+/** 소환수·건축물 전용 (본체에 걸 수 없다) */
+export const ENTITY_ONLY_STATUSES = derivedStatusSet(spec => spec.entityOnly);
+
+/** 사이클 단계 — 소멸할 때 다음 단계로 넘어가거나 토큰을 낸다 (status-cycles.js) */
+export const CYCLE_STATUSES = derivedStatusSet((spec, type) => !!STATUS_CYCLES[type]);
 
 /**
  * bodyStatus 옵트인으로도 **본체에 걸 수 없는** 것들. 두 종류가 섞여 있다:
  *   · 사이클 — 단계 진행·부화가 소환수를 순회하며 돌아 본체에서는 무효다 (DECISIONS #104)
  *   · 약화·강제 대상 — 본체엔 공·방이 없고 공격 대상을 고르지도 않는다 (DECISIONS #115)
- * 🐛 빙결·부식은 #105에서 봉쇄를 떼고 약화가 된 뒤로 `bodyStatus`가 붙으면 본체에 **그냥 붙어**
- *    감쇠만 됐다 — 카드에 적힌 약속이 조용히 죽는 상태였다. 이제 sanitize가 `bodyStatus`를 지운다.
- * ⚠️ status-effects.js의 `isBodyMeaningless` + STATUS_CYCLES 키와 결과가 같아야 한다 (규칙 26).
  */
-export const BODY_BLOCKED_STATUSES = new Set([...CYCLE_STATUSES, 'freeze', 'corrosion', 'charm']);
+export const BODY_BLOCKED_STATUSES = derivedStatusSet(
+  (spec, type) => !!STATUS_CYCLES[type] || isBodyMeaningless(type));
 
 /**
  * 🌾 **이로운** 상태이상 — 내 편에 걸어야 값을 하는 것들 (버프 사이클: 공생 → 결실).
- * ⚠️ status-effects.js의 `beneficial`과 반드시 같아야 한다 (ENTITY_ONLY_STATUSES와 같은 사정).
- *
- * 이 목록이 없으면 `fixTargetSide`가 "상태이상 = 해로움"으로 보고 `targetSide`를
+ * 이 판정이 없으면 `fixTargetSide`가 "상태이상 = 해로움"으로 보고 `targetSide`를
  * 'foe'로 되돌려, **적에게 아군 토큰을 선물하는** 카드가 된다 (규칙 31).
  */
-export const BENEFICIAL_STATUSES = new Set(['symbiosis', 'fruition']);
+export const BENEFICIAL_STATUSES = derivedStatusSet(spec => spec.beneficial);
 
 // 스킬 객체에서 실제로 켜져 있는 효과 목록을 뽑는다
 function listActiveEffects(skill = {}) {
@@ -1449,6 +1457,16 @@ function fixTargetSide(skill) {
     || !!skill.silence
     || harmfulStatus;
   const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || beneficialStatus;
+
+  // 🌾 해로운 효과와 **이로운 상태이상**은 공존할 수 없다 — 대상 진영은 스킬에 하나뿐이다(규칙 31).
+  //    🐛 섞이면 `targetSide`가 'foe'로 정해져 "적 1체에게 공생"이 되고, 공생은 숙주 편에 토큰을
+  //       낳으므로 **적에게 소환수를 선물하는** 카드가 됐다 (DECISIONS #118).
+  //    회복·방어막은 엔진이 무조건 내 쪽에 적용하므로 이 문제가 없다 — 상태이상만 뗀다.
+  //    설계 시에 떼는 것이 실행 시에 막는 것보다 낫다(규칙 119). 멱등하다: 한 번 떼면 두 번째엔 없다.
+  if (harmful && beneficialStatus) {
+    skill.statusEffect = { type: 'none', duration: 0, value: 0 };
+    return { reason: `해로운 효과와 함께 든 이로운 상태이상(${stType})을 뗐다 — 적에게 걸리면 상대가 이득을 본다` };
+  }
 
   if (harmful && (skill.targetSide === 'self' || skill.targetSide === 'ally')) {
     const was = skill.targetSide;
