@@ -145,7 +145,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (582항목):
+전투 로직은 **하네스가 있습니다** (590항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -332,7 +332,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (582항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (590항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -764,3 +764,21 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     테이블 참조를 안 잡아 둬서 아무것도 적용되지 않는데 `isFlavorActive()`만 true가 되는
     반쪽 상태가 됩니다. 이제 거절합니다 — 켜기는 새로고침(부팅 경로)입니다.
     → [DECISIONS #118](docs/DECISIONS.md)
+
+147. **뱃지·팝업·규칙 텍스트는 모두 `STATUS_EFFECTS[type].name`을 읽습니다.** 한국어 이름을
+    어디에도 다시 적지 마세요 — 뱃지가 하드코딩 사본이라서 팩이 이름을 바꿨을 때 **같은
+    상태이상이 두 이름으로** 불렸습니다 — 규칙 텍스트는 표를 읽어 새 이름인데, 뱃지·팝업은 옛 이름이었습니다. 새 상태이상을 만들면
+    `KEYWORD_DEFINITIONS`에도 넣으세요 — 없으면 뱃지를 눌러도 **빈 팝업**입니다(하네스가 표를
+    순회해 잡습니다). → [DECISIONS #119](docs/DECISIONS.md)
+
+148. **상태이상의 동작을 바꿨으면 `keyword-service.js`의 설명도 고치세요.** 빙결이 #105에서
+    약화가 된 뒤에도 팝업은 "행동 봉쇄"라고 설명했습니다 — 유저가 읽는 유일한 규칙 설명이
+    실제와 정반대였습니다. → [DECISIONS #119](docs/DECISIONS.md)
+
+149. **키워드 팝업 본문은 평문으로 쓰세요.** `escapeHtml`을 지나므로 `**`나 `<b>`가 화면에
+    그대로 노출됩니다(LLM 문자열이 들어올 수 있어 이스케이프가 맞습니다).
+    → [DECISIONS #119](docs/DECISIONS.md)
+
+150. **팩을 켠 채로도 한 번 조사하세요.** 하네스는 `withFlavorDisabled`로 돌기 때문에
+    **팩이 켜진 화면은 검증 범위 밖**입니다. 표시 계층(뱃지·팝업·프롬프트)의 버그는 거기서만
+    보입니다 — 실제로 다섯 개가 그렇게 나왔습니다. → [DECISIONS #119](docs/DECISIONS.md)

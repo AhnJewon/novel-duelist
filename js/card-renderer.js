@@ -82,23 +82,34 @@ const SKILL_BADGE_SPECS = [
   { key: 'summonToken', tone: 'cyan', when: s => s.summonToken > 0, label: s => `👾 토큰 ${s.summonToken}체` }
 ];
 
-// 상태이상 뱃지 문구는 status-effects의 정의를 따라간다.
+/**
+ * 상태이상 뱃지 문구.
+ *
+ * 🐛 예전에는 여기에 한국어 이름을 **하드코딩**해 두고 주석만 "status-effects의 정의를 따라간다"고
+ *    적어 놨다. 그래서 플레이버 팩이 `statusNames`로 이름을 바꿔도 뱃지는 옛 이름이었다 —
+ *    이름이 '발정'인 카드의 뱃지가 "매혹"이었다. 낱말 치환(`terms`)에 우연히 걸린 것만 맞았다.
+ *    이제 이름·아이콘을 **표에서 읽는다** (규칙 47: 카드 텍스트는 STATUS_EFFECTS를 본다).
+ *    수치 표기 방식(`-공`/`-공방`/턴 수)만 상태이상별로 다르므로 그것만 남겼다.
+ */
+const stName = (type) => (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].name) || type;
+const stIcon = (type) => (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].icon) || '⚡';
+const stValue = (type, st) => st.value || (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].defaultValue) || 0;
 const STATUS_BADGE_LABEL = {
-  stun: st => `💫 ${st.duration || 1}턴 기절`,
-  freeze: st => `❄️ 빙결 -공${st.value || STATUS_EFFECTS.freeze.defaultValue}`,
-  corrosion: st => `🧪 부식 -방${st.value || STATUS_EFFECTS.corrosion.defaultValue}`,
-  // 💞 매혹 — 강제 대상이 진짜 payload다. 뱃지에 그걸 먼저 적는다.
-  charm: st => `💞 매혹 -공방${st.value || STATUS_EFFECTS.charm.defaultValue}`,
-  burn: st => `🔥 화상 ${st.value || STATUS_EFFECTS.burn.defaultValue}`,
-  shock: st => `⚡ 감전 ${st.value || STATUS_EFFECTS.shock.defaultValue}`,
-  poison: st => `☣️ 맹독 ${st.value || STATUS_EFFECTS.poison.defaultValue}`,
-  vulnerable: () => '💥 받피증 +50%',
+  stun: st => `${stIcon('stun')} ${st.duration || 1}턴 ${stName('stun')}`,
+  freeze: st => `${stIcon('freeze')} ${stName('freeze')} -공${stValue('freeze', st)}`,
+  corrosion: st => `${stIcon('corrosion')} ${stName('corrosion')} -방${stValue('corrosion', st)}`,
+  // 💞 매혹 — 강제 대상이 진짜 payload지만 뱃지에는 수치만 적는다 (강제는 상세·로그가 설명한다)
+  charm: st => `${stIcon('charm')} ${stName('charm')} -공방${stValue('charm', st)}`,
+  burn: st => `${stIcon('burn')} ${stName('burn')} ${stValue('burn', st)}`,
+  shock: st => `${stIcon('shock')} ${stName('shock')} ${stValue('shock', st)}`,
+  poison: st => `${stIcon('poison')} ${stName('poison')} ${stValue('poison', st)}`,
+  vulnerable: () => `${stIcon('vulnerable')} ${stName('vulnerable')} +50%`,
   // 🔄 사이클 — 남은 턴을 보여 줘야 언제 부화하는지 읽을 수 있다
-  parasite: st => `🦠 기생 ${st.value || 3}`,
-  gestation: st => `🌱 성장 ${st.value || 5}`,
+  parasite: st => `${stIcon('parasite')} ${stName('parasite')} ${stValue('parasite', st)}`,
+  gestation: st => `${stIcon('gestation')} ${stName('gestation')} ${stValue('gestation', st)}`,
   // 🌾 버프 사이클 — 이로운 것이라 색이 다르다 (DECISIONS #116)
-  symbiosis: st => `🌾 공생 ${st.value || STATUS_EFFECTS.symbiosis.defaultValue}`,
-  fruition: st => `🍂 결실 ${st.value || STATUS_EFFECTS.fruition.defaultValue}`
+  symbiosis: st => `${stIcon('symbiosis')} ${stName('symbiosis')} ${stValue('symbiosis', st)}`,
+  fruition: st => `${stIcon('fruition')} ${stName('fruition')} ${stValue('fruition', st)}`
 };
 
 function badgeHtml(keywordKey, toneCls, text) {

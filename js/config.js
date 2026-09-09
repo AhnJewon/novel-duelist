@@ -1803,6 +1803,11 @@ export function sanitizeAndClampCardData(cardData) {
     if (!(finalSkill.damage > 0)) {
       if (finalSkill.multiHit > 1) finalSkill.multiHit = 1;
       if (finalSkill.damageTarget !== undefined) delete finalSkill.damageTarget;
+    } else if (finalSkill.damageTarget === undefined) {
+      // 💥 반대 경우 — 피해가 **정산 뒤에 생겼다.** 백지 방지가 damage를 채우는 것은 위 정규화보다
+      //    뒤라서, 예전엔 `damageTarget`이 **두 번째 sanitize에서야** 붙어 멱등성이 깨졌다 (규칙 76).
+      //    배수가 ×1.0인 'any'라 수치·문구는 안 바뀌지만, 두 번 돌려 달라지는 것 자체가 위험 신호다.
+      finalSkill.damageTarget = readTargetSpec(finalSkill).damageTarget;
     }
     if (post.reason && !finalSkill.isVanilla) {
       console.log(`[Target] "${cardData.name || '무명'}" (예산 정산 후) ${post.reason}`);

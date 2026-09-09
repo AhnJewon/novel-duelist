@@ -210,8 +210,16 @@ function applyPackToTables() {
     orig.label[k] = EFFECT_COSTS[k].label;
     EFFECT_COSTS[k].label = label;
   }
+  // 🔑 키워드 팝업. 기존 항목은 덮고, **없는 항목은 새로 넣는다**.
+  //    🐛 예전엔 없는 키를 건너뛰어서, 팩이 추가한 상태이상(estrus)은 뱃지를 눌러도 **빈 팝업**이었다.
+  //       팩이 새 상태이상을 넣을 수 있는데(#103) 그 설명을 넣을 수 없던 것은 앞뒤가 맞지 않는다.
+  _tables.addedKeywords = [];
   for (const [k, v] of Object.entries(_pack.keywords || {})) {
-    if (!KEYWORD_DEFINITIONS[k]) continue;
+    if (!KEYWORD_DEFINITIONS[k]) {
+      KEYWORD_DEFINITIONS[k] = { icon: '💫', type: '상태이상', ...v };
+      _tables.addedKeywords.push(k);
+      continue;
+    }
     orig.keyword[k] = { ...KEYWORD_DEFINITIONS[k] };
     Object.assign(KEYWORD_DEFINITIONS[k], v);
   }
@@ -284,6 +292,7 @@ function restoreTables() {
   for (const [type, name] of Object.entries(orig.status)) STATUS_EFFECTS[type].name = name;
   for (const [k, label] of Object.entries(orig.label)) EFFECT_COSTS[k].label = label;
   for (const [k, v] of Object.entries(orig.keyword)) Object.assign(KEYWORD_DEFINITIONS[k], v);
+  for (const k of (_tables.addedKeywords || [])) delete KEYWORD_DEFINITIONS[k];   // 팩이 새로 넣은 팝업
   // 팩이 추가한 상태이상은 통째로 걷어낸다 (하네스가 기본 게임을 검증할 수 있게)
   for (const type of added) {
     delete STATUS_EFFECTS[type];   // 분류 목록은 표에서 유도되므로 함께 사라진다 (DECISIONS #118)

@@ -3170,7 +3170,7 @@ function suiteKeywordDisplay() {
     ['burn', { statusEffect: { type: 'burn', duration: 2, value: 6 } }, '화상'],
     ['poison', { statusEffect: { type: 'poison', duration: 2, value: 8 } }, '맹독'],
     ['shock', { statusEffect: { type: 'shock', duration: 2 } }, '감전'],
-    ['vulnerable', { statusEffect: { type: 'vulnerable', duration: 2 } }, '받피증']
+    ['vulnerable', { statusEffect: { type: 'vulnerable', duration: 2 } }, '취약']   // 🐛 예전엔 뱃지만 '받피증'이라 불러 로그·설명문의 '취약'과 갈라져 있었다 (DECISIONS #118)
   ];
   for (const [key, skill, text] of cases) {
     const html = getSkillBadgesHtml(skill);
@@ -3181,6 +3181,25 @@ function suiteKeywordDisplay() {
   // 뱃지를 누르면 뜨는 설명이 존재하는가 (없으면 빈 팝업이 뜬다)
   const missing = cases.map(([k]) => k).filter(k => !KEYWORD_DEFINITIONS[k]);
   check(S, '모든 뱃지 키워드에 설명이 있다', missing.length === 0, `누락: ${missing.join(',')}`);
+
+  // 🐛 위 검사는 **손으로 적은 목록**만 봤다. 그래서 뱃지는 그려지는데 설명이 없는 상태이상이
+  //    일곱 종이나 쌓여 있었다(부식·기생·성장·매혹·공생·결실 — 눌러도 빈 팝업). #138과 같은 사정:
+  //    검사가 연결부를 보지 않았다. 이제 **표를 순회**한다 — 새 상태이상을 넣으면 저절로 걸린다.
+  const badgedNoDoc = Object.keys(STATUS_EFFECTS).filter(t => {
+    const html = getSkillBadgesHtml({ statusEffect: { type: t, duration: 2, value: 3 } });
+    return html.includes(`'${t}'`) && !KEYWORD_DEFINITIONS[t];
+  });
+  check(S, '표의 모든 상태이상 중 뱃지가 그려지는 것은 설명도 있다 (빈 팝업 금지)',
+    badgedNoDoc.length === 0, `뱃지는 있고 설명은 없음: ${badgedNoDoc.join(',')}`);
+
+  // 🧊 빙결 설명이 #105 이전 문구("행동 봉쇄")로 남아 카드 팝업이 거짓말을 했다.
+  //    봉쇄는 기절 하나뿐이므로(규칙 111) 빙결·부식·매혹 설명에 "봉쇄/불능"이 들어가면 안 된다.
+  const lyingDoc = ['freeze', 'corrosion', 'charm'].filter(t => {
+    const d = KEYWORD_DEFINITIONS[t];
+    return d && /봉쇄|행동\s*불능|스킵/.test(`${d.subtitle || ''} ${d.desc || ''}`);
+  });
+  check(S, '약화 상태이상 설명이 "행동 봉쇄"를 약속하지 않는다 (기절만 봉쇄다)',
+    lyingDoc.length === 0, `봉쇄를 약속하는 설명: ${lyingDoc.join(',')}`);
 
   check(S, 'readDirectAttack 단일 소스',
     readDirectAttack({ directAttack: true }) && readDirectAttack({ skills: [{ directAttack: true }] }) &&
@@ -3760,14 +3779,80 @@ function suiteBeneficialRouting() {
 
   // ⑧ 🐛 부팅 때 꺼져 있던 팩을 켜면 테이블 참조가 없어 **아무것도 적용되지 않는데**
   //    isFlavorActive()만 true가 됐다 (이미지 rating·프롬프트 enum이 그 값을 믿는다).
-  //    팩이 없는 환경에서는 이 검사가 자동으로 성립한다 (setFlavorEnabled가 false를 돌려준다).
+  //    불변식: **켰다고 보고하면 실제로 켜져 있고, 팩이 선언한 상태이상이 표에 들어와 있다.**
+  //    🐛 이 검사를 처음엔 "켜지면 안 된다"로 썼다가 팩이 설치된 환경에서 빨개졌다 —
+  //       적용 가능한 상태에서 켜지는 것은 정상이다. 문제는 "켰다는 보고와 실제가 다른 것"이다.
+  //    ⚠️ 여기서 켜고 못 끄면 **남은 스위트가 팩 문구로 돌아** 표시 검사가 무더기로 깨진다 → finally.
   const wasActive = LFV.isFlavorActive();
-  if (!wasActive) {
-    const claimed = LFV.setFlavorEnabled(true);
-    const reallyOn = LFV.isFlavorActive();
-    check(S, '적용할 수 없는 상태에서 팩을 켰다고 보고하지 않는다',
-      !(claimed && !reallyOn) && !(reallyOn && !wasActive),
-      `claimed=${claimed} active=${reallyOn}`);
-    if (reallyOn) LFV.setFlavorEnabled(false);   // 만약 켜졌다면 원상복구
+  let claimed = null, reallyOn = null, applied = null, packBadgeNoDoc = null, packNameMismatch = null;
+  try {
+    claimed = LFV.setFlavorEnabled(true);
+    reallyOn = LFV.isFlavorActive();
+    applied = LFV.flavorStatusTypes().every(t => !!STATUS_EFFECTS[t]);
+    if (reallyOn) {
+      // 🎭 팩이 켜진 상태에서도 뱃지·팝업·표 이름이 **한 이름**이어야 한다.
+      //    🐛 팩이 추가한 상태이상은 팝업을 넣을 수 없어 빈 팝업이었고(확장점이 새 키를 건너뛰었다),
+      //       기본 상태이상은 팝업만 본체 이름으로 남아 "뱃지는 무방비, 팝업은 취약"이 됐다.
+      const badged = Object.keys(STATUS_EFFECTS).filter(t =>
+        getSkillBadgesHtml({ statusEffect: { type: t, duration: 2, value: 3 } }).includes(`'${t}'`));
+      packBadgeNoDoc = badged.filter(t => !KEYWORD_DEFINITIONS[t]);
+      packNameMismatch = badged.filter(t => {
+        const doc = KEYWORD_DEFINITIONS[t];
+        return doc && doc.name && !String(doc.name).includes(STATUS_EFFECTS[t].name);
+      });
+    }
+  } finally {
+    if (!wasActive && LFV.isFlavorActive()) LFV.setFlavorEnabled(false);
+  }
+  if (packBadgeNoDoc) {
+    check(S, '팩이 켜져도 뱃지가 그려지는 상태이상엔 팝업이 있다',
+      packBadgeNoDoc.length === 0, `빈 팝업: ${packBadgeNoDoc.join(',')}`);
+    check(S, '팩이 켜지면 팝업 이름도 표의 이름을 따른다 (한 상태이상 = 한 이름)',
+      packNameMismatch.length === 0, `이름 불일치: ${packNameMismatch.join(',')}`);
+  }
+  check(S, '팩을 켰다고 보고하면 실제로 켜져 있고 표에도 적용돼 있다',
+    claimed === reallyOn && (!reallyOn || applied),
+    `claimed=${claimed} active=${reallyOn} 선언한상태이상적용=${applied}`);
+  check(S, '검사가 끝난 뒤 팩 상태가 원래대로다 (남은 스위트가 팩 문구로 돌면 안 된다)',
+    LFV.isFlavorActive() === wasActive, `was=${wasActive} now=${LFV.isFlavorActive()}`);
+
+  // ⑨ 🐛 LLM 시드가 없는 **폴백 경로**는 머리 태그를 확장기를 거치지 않고 그냥 앞에 붙여서
+  //    종족·역할·폴백이 각각 넣은 `1girl`이 셋 다 남았다. 최종 전송 프롬프트는 dedup되지만
+  //    **28개 태그 예산**을 중복이 잡아먹어 진짜 태그가 그만큼 밀려난다.
+  const fb = DR2.buildVisualPromptFromCard(
+    { name: '테스트', races: ['human'], cycleRole: 'host', skills: [{ description: '적 1체에게 12 피해' }] },
+    'dark', 'unit');
+  const fbTags = String(fb).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  check(S, '폴백 프롬프트에 중복 태그가 없다 (예산을 중복이 잡아먹지 않는다)',
+    fbTags.length === new Set(fbTags).size,
+    `중복=${fbTags.filter((t, i) => fbTags.indexOf(t) !== i).join(',')} :: ${fb}`);
+
+  // ⑨-b 🐛 사이클 게이트가 유일한 효과를 뗀 주문은 백지가 되지 않도록 `damage`가 채워지는데,
+  //     그 채우기가 `damageTarget` 정규화 **뒤**에 일어나 두 번째 sanitize에서야 필드가 생겼다.
+  //     가격 배수는 ×1.0이라 수치·문구는 안 바뀌지만 **멱등성이 깨진 것**은 그 자체로 위험 신호다(규칙 76).
+  const gated = { id: 'g', name: '기생 살포', cardType: 'spell', element: 'dark', cost: 3, rarity: 'rare',
+    attack: 0, defense: 0, hp: 0, races: ['human'], cycleRole: 'host',
+    skills: [{ targetSide: 'foe', damage: 0, statusEffect: { type: 'parasite', duration: 2, value: 3 } }] };
+  const p1 = sanitizeAndClampCardData(gated);
+  const p2 = sanitizeAndClampCardData(p1);
+  check(S, '사이클 게이트가 효과를 뗀 카드도 sanitize가 멱등하다 (규칙 76)',
+    JSON.stringify(p1.skills[0]) === JSON.stringify(p2.skills[0]),
+    `1회=${JSON.stringify(p1.skills[0])}\n2회=${JSON.stringify(p2.skills[0])}`);
+
+  // ⑩ 🐛 뱃지 문구가 "status-effects의 정의를 따라간다"고 주석에 적혀 있었지만 실제로는
+  //    한국어 이름을 **하드코딩**한 사본이었다. 그래서 팩이 이름을 바꿔도 뱃지는 옛 이름이었다
+  //    (실측: 이름이 '발정'인데 뱃지는 "매혹"). 표를 고치면 뱃지가 따라와야 한다 (규칙 47).
+  const renamed = ['charm', 'symbiosis', 'freeze', 'parasite', 'burn'];
+  const prevNames = {};
+  try {
+    for (const t of renamed) { prevNames[t] = STATUS_EFFECTS[t].name; STATUS_EFFECTS[t].name = `검증${t}`; }
+    const bad = renamed.filter(t => {
+      const html = getSkillBadgesHtml({ statusEffect: { type: t, duration: 2, value: 3 } });
+      return !html.includes(`검증${t}`);
+    });
+    check(S, '상태이상 뱃지 문구는 표의 이름을 읽는다 (하드코딩 사본이 아니다)',
+      bad.length === 0, `표를 따르지 않는 뱃지: ${bad.join(',')}`);
+  } finally {
+    for (const t of renamed) STATUS_EFFECTS[t].name = prevNames[t];
   }
 }

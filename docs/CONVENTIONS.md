@@ -349,10 +349,20 @@ export const STATUS_EFFECTS = {
 🐛 예전에는 이 목록들을 `config.js`에 손으로 복제해야 했고, 빠뜨리면 **지킬 수 없는 약속에
 값을 받는** 카드가 나왔습니다 ([DECISIONS #118](DECISIONS.md)).
 
-카드 뱃지 문구를 커스터마이즈하려면 `card-renderer.js`의 `STATUS_BADGE_LABEL`과
-`STATUS_BADGE_TONES`에 항목을 추가하고, LLM이 쓸 수 있게 하려면 `card-forge.js`·
-`card-pack.js`의 `statusEffect.type` enum에도 넣으세요 (사이클의 **두 번째** 단계처럼
-코드만 거는 것은 넣지 않습니다).
+**표시 계층 세 곳도 함께 챙기세요** (하네스가 표를 순회해 빠뜨림을 잡습니다):
+
+| 넣을 곳 | 무엇을 |
+|---|---|
+| `card-renderer.js`의 `STATUS_BADGE_TONES` | 뱃지 색 (문구는 표의 `name`·`icon`을 읽으니 적지 마세요) |
+| `card-renderer.js`의 `STATUS_BADGE_LABEL` | **수치 표기 방식만** (`-공` / `-공방` / 턴 수) |
+| `keyword-service.js`의 `KEYWORD_DEFINITIONS` | 뱃지를 눌렀을 때 뜨는 설명 — 없으면 **빈 팝업** |
+
+LLM이 쓸 수 있게 하려면 `card-forge.js`·`card-pack.js`의 `statusEffect.type` enum에도 넣으세요
+(사이클의 **두 번째** 단계처럼 코드만 거는 것은 넣지 않습니다).
+
+> ⚠️ 한국어 이름을 뱃지·팝업에 **다시 적지 마세요.** 표가 유일한 이름입니다 — 하드코딩 사본이
+> 있어서 플레이버 팩이 이름을 바꿨을 때 같은 상태이상이 두 이름으로 불렸습니다
+> ([DECISIONS #119](DECISIONS.md)). 팝업 본문은 이스케이프되니 **평문**으로 쓰세요.
 
 ---
 

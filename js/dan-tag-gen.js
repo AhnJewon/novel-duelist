@@ -411,6 +411,18 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
   const count = Math.max(1, parseInt(card.subjectCount) || 1);
   const head = [...raceTags, ...roleTags, ...subjectCountTags(count, roleTags)];
   const withHead = (s) => (head.length > 0 ? head.join(', ') + ', ' + s : s);
+  // 🧹 중복 제거(순서 유지). 종족·역할·폴백이 각각 `1girl`을 넣어 **셋 다 남은** 적이 있다.
+  //    최종 조립(composeImagePrompt)이 어차피 dedup하지만, 여기서 안 걸러내면 **28개 태그 예산**을
+  //    중복이 잡아먹어 진짜 태그가 밀려난다 (DECISIONS #118). 시드 경로는 확장기가 걸러 준다.
+  const dedupTags = (s) => {
+    const seen = new Set();
+    return String(s).split(',').map(t => t.trim()).filter(t => {
+      const k = t.toLowerCase();
+      if (!t || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).join(', ');
+  };
 
   // 1순위: LLM이 준 영어 핵심 키워드
   const seeds = card.visualSeeds || card.visualPrompt || '';
@@ -424,7 +436,7 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
   const koreanParts = [userConcept, card.name, card.title, card.themeName,
                        skill.name, skill.description].filter(Boolean);
   const fallback = extractCoreSeedsFromConcept(koreanParts.join(' '), element, cardType);
-  return withHead(fallback);
+  return dedupTags(withHead(fallback));
 }
 
 /**
