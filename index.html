@@ -1719,6 +1719,13 @@
               <input type="text" id="crop-card-name-input" placeholder="카드 이름" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
               <input type="text" id="crop-card-title-input" placeholder="영문 제목 (선택)" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
               <input type="text" id="crop-card-flavor-input" placeholder="플레이버 한 줄 (효과처럼 읽히면 안 됩니다)" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+              <!-- 🧬 종족·역할 고치기 — LLM이 틀리게 넣는 일이 있어 유저가 바로잡을 수 있게 (DECISIONS #131).
+                   옵션은 card-cropper.js가 테이블에서 채운다(팩이 이름을 바꾸면 화면이 따라가야 한다 — #106). -->
+              <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                <select id="crop-card-race-input" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"></select>
+                <select id="crop-card-role-input" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"></select>
+              </div>
+              <p id="crop-card-race-warn" class="hidden text-[9.5px] text-amber-300 leading-snug"></p>
             </div>
 
             <!-- 📐 리롤 이미지 비율 및 해상도 선택기 -->

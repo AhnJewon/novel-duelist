@@ -8,6 +8,12 @@ import { extractCoreSeedsFromConcept } from './dan-tag-gen.js';
 import { expandTagsDetailed } from './tag-slm.js';
 import { readPromptSpec, recordUsedPrompt, isPromptSpecEmpty } from './image-prompt.js';       // 🖼️ 프롬프트 명세 (DECISIONS #120)
 import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (연성소와 한 벌)
+// 🧬 종족·역할 수정 (DECISIONS #131) — 옵션은 테이블에서 채우고, 사이클 경고는 역할 게이트로 판정한다
+import { RACE_CONFIG, readRaces } from './races.js';
+import { CYCLE_ROLES, canSeedCycle, canHostCycle } from './cycle-roles.js';
+import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData } from './config.js';
+import { STATUS_EFFECTS } from './status-effects.js';
+import { escapeHtml } from './dom-utils.js';
 
 // 🃏 카드 일러스트 프레임 **안쪽**(img 요소 박스) 크기 — 카드 205px − 좌우 여백 2×10 − 테두리 2×1 = 183, 높이 135 − 2 = 133.
 //    🐛 처음엔 205×135로 잡아 세로가 11% 어긋났다(실측 h 0.244 vs 0.274). 미리보기 카드가 있으면 그 DOM에서 직접 잰다.
@@ -114,6 +120,7 @@ export function openCardCropModal(card) {
   setVal('crop-card-name-input', card.name);
   setVal('crop-card-title-input', card.title);
   setVal('crop-card-flavor-input', (card.skill && card.skill.flavorText) || (card.skills && card.skills[0] && card.skills[0].flavorText) || '');
+  fillRaceRoleSelects(card);   // 🧬 종족·역할 (DECISIONS #131)
   const finalBox = document.getElementById('crop-final-prompt');
   if (finalBox) finalBox.classList.add('hidden');
   
@@ -273,16 +280,27 @@ export async function rerollCardPromptAndTags() {
   //    SLM이 없으면 규칙 기반이라 예전처럼 같은 결과가 나온다 (DECISIONS #100).
   const seeds = extractCoreSeedsFromConcept(concept, element, cardType);
   let newPrompt = seeds;
+  let newNegative = '';
   try {
     const d = await expandTagsDetailed(seeds, element, cardType, 16);
     if (d && d.prompt) newPrompt = d.prompt;
+    // 🐛 SLM이 낸 **부정 태그를 버리고 있었다.** SLM은 `monochrome`·`sketch`처럼 이 카드에서
+    //    빼야 할 것을 간헐적으로 내는데(실측: 3회 중 1~2회), 그걸 긍정만 받아 쓰고 흘렸다.
+    if (d && d.negative) newNegative = d.negative;
   } catch (e) { /* 규칙 기반 시드로 폴백 */ }
   activeCroppingCard.prompt = newPrompt;
 
-  // 🎲 "태그 다시 뽑기" — 긍정 칸에 **제안**을 넣어 준다. 유저는 그걸 고치거나 그대로 쓸 수 있다.
-  //    (칸이 곧 실제 프롬프트이므로, 제안도 칸에 들어가야 한다 — DECISIONS #120)
+  // 🎲 "태그 재작성" — 두 칸을 **모두** 채운다. 그리고 모드를 `verbatim`으로 바꾼다:
+  //    🐛 예전에는 재작성으로 16태그를 넣어 놓고 생성 버튼이 그것을 **다시 확장**해(기본 모드가
+  //       augment) 유저가 방금 고른 태그가 또 바뀌었다 — "재작성했는데 생성하면 또 달라진다"(유저 지적).
+  //       재작성의 결과물은 이미 완성된 태그 묶음이므로 **적힌 대로** 보내는 것이 맞다.
+  //       더 확장하고 싶으면 유저가 '기획으로 출력'을 직접 누르면 된다.
   const promptHost = document.getElementById('crop-prompt-editor');
-  if (promptHost) writeUsedPrompt(promptHost, { positive: newPrompt }, 'crop-ipe');
+  if (promptHost) {
+    writeUsedPrompt(promptHost, { positive: newPrompt, negative: newNegative }, 'crop-ipe');
+    const verb = promptHost.querySelector('[data-mode="verbatim"]');
+    if (verb) verb.click();
+  }
 
   audio.playMagic();
 }
@@ -377,6 +395,15 @@ function readCardInfoEdits(card) {
   if (title !== null && title !== (card.title || '')) changes.title = title;
   const curFlavor = (card.skill && card.skill.flavorText) || '';
   if (flavor !== null && flavor !== curFlavor) changes.flavorText = flavor;
+
+  // 🧬 종족·역할 — LLM이 틀리게 넣는 일이 있어 유저가 바로잡을 수 있게 열었다 (DECISIONS #131).
+  //    빈 값은 "지정 없음"이다: 종족 없음 / 역할은 종족 기본값.
+  const race = v('crop-card-race-input');
+  const role = v('crop-card-role-input');
+  const curRace = readRaces(card)[0] || '';
+  if (race !== null && race !== curRace) changes.races = race ? [race] : [];
+  const curRole = card.cycleRole || '';
+  if (role !== null && role !== curRole) changes.cycleRole = role || undefined;
   return changes;
 }
 
@@ -387,6 +414,62 @@ function applyCardInfoEdits(card, changes) {
     if (card.skill) card.skill.flavorText = changes.flavorText;
     if (Array.isArray(card.skills) && card.skills[0]) card.skills[0].flavorText = changes.flavorText;
   }
+  if (changes.races !== undefined) {
+    card.races = changes.races.slice();
+    delete card.race;             // LLM이 쓰던 단수 필드가 남아 있으면 readRaces가 그걸 먼저 본다
+  }
+  if (changes.cycleRole !== undefined) {
+    if (changes.cycleRole) card.cycleRole = changes.cycleRole;
+    else delete card.cycleRole;
+  }
+}
+
+/**
+ * 🧬 종족·역할 셀렉트를 **테이블에서** 채운다 (index.html에 박아 두지 않는다 — 팩이 이름을
+ * 바꾸면 화면이 따라가야 한다, DECISIONS #106). 카드의 현재 값을 골라 둔다.
+ */
+function fillRaceRoleSelects(card) {
+  const fill = (id, head, entries, cur) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = `<option value="">${head}</option>` +
+      entries.map(([k, spec]) => `<option value="${k}">${spec.icon} ${escapeHtml(spec.name)}</option>`).join('');
+    el.value = [...el.options].some(o => o.value === cur) ? cur : '';
+  };
+  fill('crop-card-race-input', '🚫 종족 없음', Object.entries(RACE_CONFIG), readRaces(card)[0] || '');
+  fill('crop-card-role-input', '🎲 종족 기본값', Object.entries(CYCLE_ROLES), card.cycleRole || '');
+  paintRaceRoleWarning(card);
+  ['crop-card-race-input', 'crop-card-role-input'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.dataset.warnBound) {
+      el.dataset.warnBound = '1';
+      el.addEventListener('change', () => paintRaceRoleWarning(activeCroppingCard));
+    }
+  });
+}
+
+/**
+ * ⚠️ 역할을 바꾸면 카드의 사이클 효과가 **정산에서 떼일 수 있다** (규칙 119 — 걸 수 없는 카드는
+ * 효과를 들고 다니지 않는다). 저장 전에 미리 알려 준다 — 조용히 사라지면 원인을 찾기 어렵다.
+ */
+function paintRaceRoleWarning(card) {
+  const box = document.getElementById('crop-card-race-warn');
+  if (!box || !card) return;
+  const skill = (card.skills && card.skills[0]) || card.skill || {};
+  const st = skill.statusEffect;
+  const type = st && st.type && st.type !== 'none' ? st.type : null;
+  if (!type || !CYCLE_STATUSES.has(type)) { box.classList.add('hidden'); return; }
+
+  const roleSel = document.getElementById('crop-card-role-input');
+  const raceSel = document.getElementById('crop-card-race-input');
+  const probe = { ...card, cycleRole: (roleSel && roleSel.value) || undefined,
+                  races: (raceSel && raceSel.value) ? [raceSel.value] : [] };
+  delete probe.race;
+  const ok = BENEFICIAL_STATUSES.has(type) ? canHostCycle(probe) : canSeedCycle(probe);
+  if (ok) { box.classList.add('hidden'); return; }
+  const stName = (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].name) || type;
+  box.textContent = `⚠️ 이 역할로 저장하면 [${stName}] 효과가 정산에서 떼입니다 (그 역할은 이 사이클을 들고 다닐 수 없습니다).`;
+  box.classList.remove('hidden');
 }
 
 // 🖼️ 업데이트된 카드 이미지 적용 및 저장 헬퍼
@@ -491,6 +574,22 @@ export async function saveCardCropSettings() {
     if (activeCroppingCard.prompt) targetCard.prompt = activeCroppingCard.prompt;
     if (activeCroppingCard.promptSpec) targetCard.promptSpec = activeCroppingCard.promptSpec;
     applyCardInfoEdits(targetCard, infoChanges);
+
+    // 🧬 종족·역할은 **게임플레이에 영향이 있다** — 사이클을 걸 수 있는지, 종족 시너지가
+    //    붙는지가 달라진다. 그래서 고쳤으면 **정산을 다시 태운다** (DECISIONS #131).
+    //    🐛 태우지 않으면 "파종체가 아닌데 기생을 들고 있는" 카드가 남아 규칙 119가 깨진다.
+    //       정산은 멱등하므로(규칙 76) 안 바뀐 카드에는 아무 일도 없다.
+    if (infoChanges.races !== undefined || infoChanges.cycleRole !== undefined) {
+      const before = JSON.stringify((targetCard.skills && targetCard.skills[0]) || {});
+      const fixed = sanitizeAndClampCardData(targetCard);
+      Object.assign(targetCard, fixed);
+      Object.assign(activeCroppingCard, fixed);
+      const after = JSON.stringify((targetCard.skills && targetCard.skills[0]) || {});
+      if (before !== after) {
+        console.log('[Race] 종족·역할 변경으로 효과가 정산됐습니다:', { before, after });
+        alert('🧬 종족·역할을 바꿔서 이 카드의 효과가 규칙에 맞게 정산됐습니다.\n(그 역할이 들고 다닐 수 없는 효과는 떼입니다)');
+      }
+    }
   }
 
   // 2. IndexedDB & localStorage 저장
