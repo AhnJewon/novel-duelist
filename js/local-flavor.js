@@ -69,10 +69,22 @@ export function flavorPositiveTags() {
 export function flavorNegativeTags() {
   if (!isFlavorActive()) return [];
   const own = (_pack.image && _pack.image.negative) || [];
+  // 🔒 연령 안전 — **정확한 태그만** 남긴다. 이 항목은 유지되지만 목록은 좁혀야 한다.
+  //
+  // 🐛 예전 목록은 18개였고 절반이 **규칙 15가 금지한 바로 그 유형**이었다: 네거티브에 넣은 낱말이
+  //    겨냥한 것만 밀어내지 않고 **그림체째로** 밀어낸다 (DECISIONS #45).
+  //      · `flat chest child` → `flat chest`를 끌고 간다 (애니 화풍의 흔한 체형이고 성인에게도 쓴다)
+  //      · `petite child`     → `petite`를 끌고 간다
+  //      · `school child` · `elementary` → 교복·학원 이미지를 끌고 간다 (애니의 대표 소재)
+  //      · `kid` · `underage` · `minor` · `young child` · `age regression`
+  //          → Danbooru 태그가 아니다. 모델이 모르는 낱말은 정확히 겨냥하지 못하면서
+  //            네거티브의 주의(attention)만 잡아먹어 결과를 흐린다. `minor`는 뜻도 모호하다.
+  //    실측: 성인 모드에서 애니 화풍이 무너지고 서양·실사 쪽으로 끌려갔다 (유저 지적).
+  //
+  // 남긴 것은 **실재하는 Danbooru 태그**이고 겨냥이 정확하다. 화풍과 겹치는 낱말이 없다.
   const ageSafety = flavorRating() === 'safe' ? [] : [
-    'child', 'children', 'kid', 'toddler', 'infant', 'baby',
-    'loli', 'lolicon', 'shota', 'shotacon', 'petite child', 'young child',
-    'underage', 'minor', 'school child', 'elementary', 'flat chest child', 'age regression'
+    'loli', 'lolicon', 'shota', 'shotacon',
+    'child', 'children', 'toddler', 'infant', 'baby'
   ];
   return [...own, ...ageSafety];
 }

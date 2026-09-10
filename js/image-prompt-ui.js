@@ -41,8 +41,14 @@ export function renderPromptEditor(host, spec, opts = {}) {
         </div>
 
         <div>
-          <label class="text-[10px] text-rose-300 font-bold">부정 프롬프트 <span class="text-slate-500 font-normal">— 기본·연령 안전 항목은 코드가 항상 붙입니다</span></label>
-          <textarea id="${p}-negative" rows="2" class="${FIELD_CLS}" placeholder="빼고 싶은 것 (선택)"></textarea>
+          <label class="text-[10px] text-rose-300 font-bold">부정 프롬프트</label>
+          <textarea id="${p}-negative" rows="2" class="${FIELD_CLS}" placeholder="빼고 싶은 것 (선택). 생성 뒤 실제로 보낸 것이 여기 적힙니다."></textarea>
+          <!-- 🔒 코드가 항상 붙이는 몫 — 읽기 전용으로 **보여만** 준다 (DECISIONS #122).
+               지울 수 없는 것을 지울 수 있는 칸에 넣지 않는다. -->
+          <div id="${p}-neg-forced-box" class="hidden mt-1">
+            <p class="text-[9.5px] text-slate-500">🔒 여기에 <b>코드가 항상 더하는 것</b> (지워도 다시 붙습니다)</p>
+            <pre id="${p}-neg-forced" class="text-[9.5px] font-mono leading-snug whitespace-pre-wrap text-slate-400 bg-black/50 p-1.5 rounded-lg border border-slate-700/60 max-h-16 overflow-y-auto"></pre>
+          </div>
         </div>
 
         <div class="space-y-1.5">
@@ -157,16 +163,37 @@ export function readPromptEditor(host, idPrefix = 'ipe') {
 
 /**
  * 🖼️ **진짜 보낸 프롬프트**를 칸에 되쓴다 — 칸이 시드가 아니라 기록이 되는 지점 (DECISIONS #120).
- * 부정 칸은 건드리지 않는다 (최종 네거티브에는 코드가 강제하는 항목이 섞여 있다).
+ *
+ * 부정은 두 몫으로 나눠 쓴다 (DECISIONS #122):
+ *   · `used.negative`       → 편집 가능한 칸 (유저가 적은 것 + SLM이 이 카드에서 걸러낸 것)
+ *   · `used.negativeForced` → 읽기 전용 안내 (기본 품질·팩·연령 안전 — 코드가 항상 붙인다)
+ * 🐛 예전엔 부정을 아예 안 보여 줬다. "지울 수 있다고 착각한다"는 이유였지만, 그러면 실제로
+ *    무엇이 나갔는지 알 수 없어 "칸은 기록이다"라는 약속이 절반만 지켜졌다 (유저 지적).
  */
 export function writeUsedPrompt(host, used, idPrefix = 'ipe') {
   if (!host || !used) return;
   const p = idPrefix;
+  const flash = (el) => {
+    if (!el) return;
+    el.classList.add('ring-2', 'ring-emerald-400');
+    setTimeout(() => el.classList.remove('ring-2', 'ring-emerald-400'), 800);
+  };
   const pos = host.querySelector(`#${p}-positive`);
   if (pos && used.positive) {
     pos.value = used.positive;
-    pos.classList.add('ring-2', 'ring-emerald-400');
-    setTimeout(() => pos.classList.remove('ring-2', 'ring-emerald-400'), 800);
+    flash(pos);
+  }
+  const neg = host.querySelector(`#${p}-negative`);
+  if (neg && used.negative !== undefined) {
+    neg.value = used.negative;
+    flash(neg);
+  }
+  // 🔒 코드가 붙인 몫 — 보여만 준다
+  const forcedBox = host.querySelector(`#${p}-neg-forced-box`);
+  const forcedPre = host.querySelector(`#${p}-neg-forced`);
+  if (forcedBox && forcedPre && used.negativeForced) {
+    forcedPre.textContent = used.negativeForced;
+    forcedBox.classList.remove('hidden');
   }
   if (Array.isArray(used.characters)) {
     const box = host.querySelector(`#${p}-chars`);

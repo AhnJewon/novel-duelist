@@ -526,8 +526,14 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
   // (SLM이 뱉은 `monochrome`, `sketch` 같은 건 기본 네거티브에 없다)
   // 🔒 `verbatim`("적힌 대로")이어도 기본·연령 안전 네거티브는 **빠지지 않는다** — 코드가 강제하는
   //    항목이라 유저 입력으로 끌 수 없다 (DECISIONS #103·#120).
-  const finalNegative = [defaultNegative, resolved.negative, negativePrompt, flavorNegativeTags().join(', ')]
-    .filter(Boolean).join(', ').replace(/_/g, ' ');
+  // 🖼️ 네거티브를 **두 몫으로 나눠 둔다** (DECISIONS #122):
+  //    · own    — 유저가 적은 것 + 태그 SLM이 이 카드에서 걸러낸 것 → 편집 가능한 칸에 되쓴다
+  //    · forced — 기본 품질 + 팩·연령 안전 → 코드가 항상 붙이므로 **읽기 전용으로 보여만** 준다
+  //    🐛 예전엔 "지울 수 있다고 착각한다"는 이유로 부정 프롬프트를 아예 안 보여 줬다. 그러면
+  //       실제로 무엇이 나갔는지 알 수 없어 #120의 취지("칸은 기록이다")와 어긋난다.
+  const negativeOwn = [resolved.negative, negativePrompt].filter(Boolean).join(', ').replace(/_/g, ' ');
+  const negativeForced = [defaultNegative, flavorNegativeTags().join(', ')].filter(Boolean).join(', ').replace(/_/g, ' ');
+  const finalNegative = [negativeForced, negativeOwn].filter(Boolean).join(', ');
 
   const modelId = state.settings.model || 'nai-diffusion-4-5-full';
   const isV4orAbove = modelId.includes('4') || modelId.includes('5');
@@ -600,12 +606,17 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
     seed: params.seed, width, height, model: modelId, at: Date.now()
   };
   // 🖼️ **진짜 보낸 것**을 호출부에 돌려준다 — 화면의 칸이 시드가 아니라 기록이 되는 지점 (DECISIONS #120)
-  //    ⚠️ 부정 칸은 **덮지 않는다.** 최종 네거티브에는 코드가 강제하는 기본·연령 안전 항목이 섞여 있어서,
-  //       그걸 칸에 써 넣으면 유저가 지울 수 있다고 착각하게 된다(지워도 코드가 다시 붙인다).
-  //       완전한 네거티브는 아래 "실제 전송본" 패널이 읽기 전용으로 보여 준다.
+  //    부정은 두 몫으로 나눠 준다: `negative`는 편집 가능한 칸에, `negativeForced`는 읽기 전용
+  //    안내에. 유저가 지울 수 없는 것을 지울 수 있는 칸에 넣지 않는다 (DECISIONS #122).
   if (typeof onResolved === 'function') {
     try {
-      onResolved({ positive: inputPrompt, characters: charList.map(c => ({ ...c })), mode: resolved.mode });
+      onResolved({
+        positive: inputPrompt,
+        negative: negativeOwn,
+        negativeForced,
+        characters: charList.map(c => ({ ...c })),
+        mode: resolved.mode
+      });
     } catch (e) { console.warn('[Image] onResolved 콜백 실패:', e); }
   }
 

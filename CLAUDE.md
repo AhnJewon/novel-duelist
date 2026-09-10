@@ -807,3 +807,13 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     고쳤으면 **실기로 한 번 눌러 보세요.** 🐛 `completeForgedCard`가 없는 변수(`data`)를 읽어
     AI 연성이 #108 이후 **한 장도** 만들어지지 않았는데, 하네스는 600항목 전부 초록이었습니다.
     → [DECISIONS #121](docs/DECISIONS.md)
+
+155. **네거티브는 적게, 그리고 정확하게.** 넣은 낱말은 겨냥한 것만 밀어내지 않고 **그림체째로**
+    밀어냅니다(규칙 15). 특히 `flat chest`·`childish face`·`chibi`처럼 **체형·화풍** 낱말을
+    연령 안전 목적으로 쓰지 마세요 — 애니 화풍 자체가 밀려납니다. Danbooru에 없는 낱말
+    (`underage`·`minor`·`age regression`)도 넣지 마세요: 정확히 겨냥하지 못하면서 주의만
+    잡아먹습니다. → [DECISIONS #123](docs/DECISIONS.md)
+
+156. **연령 안전 네거티브는 제거 대상이 아닙니다.** `rating`이 safe가 아닐 때 코드가 붙이는
+    `loli`/`shota`/`child` 계열은 유지하세요. 화풍이 나빠지면 **목록을 정확히** 하는 것으로
+    해결하고(규칙 155), 장치를 끄지 마세요. → [DECISIONS #123](docs/DECISIONS.md)

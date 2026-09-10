@@ -111,6 +111,10 @@ export async function resolveImagePrompt(spec, opts = {}) {
  * 생성이 끝난 뒤 **진짜 보낸 프롬프트**를 명세에 되쓴다.
  * 이게 "칸이 시드가 아니라 기록"이 되는 지점이다 (DECISIONS #120).
  * 모드는 유저가 고른 것을 유지한다 — 되쓰기가 모드를 바꾸면 다음 클릭이 딴 일을 한다.
+ *
+ * 부정은 **유저 몫만** 담는다(`used.negative`). 코드가 항상 붙이는 몫(`negativeForced`)은
+ * 명세에 넣지 않는다 — 명세는 "다음에 이대로 다시 보낼 것"이고, 강제 항목은 그때 코드가
+ * 다시 붙이므로 여기 담으면 이중으로 들어간다 (DECISIONS #122).
  */
 export function recordUsedPrompt(spec, used) {
   const s = normalizePromptSpec(spec);
