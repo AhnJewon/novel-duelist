@@ -33,23 +33,24 @@ export const DEFAULT_PROMPT_MODE = 'augment';
 export const DEFAULT_NEGATIVE = 'lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name';
 
 /**
- * 🔒 **긍정 프롬프트에서** 금지 태그를 잘라낸다 (DECISIONS #125).
+ * 🏷️ 쉼표로 끊긴 태그 목록에서 주어진 낱말이 든 태그를 **낱말 경계로** 제거한다.
  *
- * 네거티브에 넣는 것보다 이쪽이 강하고 싸다:
- *   · 강하다 — 긍정에 없는 태그는 모델을 그쪽으로 **끌지 않는다.** 네거티브는 확률적 억제일 뿐이다.
- *   · 싸다   — 네거티브에 넣은 낱말은 그림체째로 밀어내는 대가를 치른다 (규칙 15 / #45).
- *   · 정확하다 — 이 파이프라인의 프롬프트는 **쉼표로 끊긴 단부루 태그**다. 산문이 아니므로
- *               토큰 경계가 분명해서 "지우려던 것만" 지운다.
+ * 범용 유틸이다 — 무엇을 왜 거를지는 **호출부가 정한다.** 프롬프트를 다듬는 데 쓴다
+ * (중복 개념 정리, 원하지 않는 소재 제외, 플레이버 팩의 자체 필터 등).
  *
  * @param prompt  쉼표로 끊긴 태그 문자열
- * @param blocked 금지 낱말 목록 (태그 전체가 아니라 **낱말** 단위로 본다)
+ * @param terms   제거할 낱말 목록 (태그 전체가 아니라 **낱말** 단위로 본다)
  * @returns { prompt, removed[] }
  *
- * ⚠️ 낱말 경계(`\b`)로 본다. `child`가 `childish`를 지우지 않고, `1girl`은 살아남는다.
- *    가중치 문법(`{tag}`·`[tag]`)과 언더스코어도 정규화해서 비교한다 — 우회를 막는다.
+ * ⚠️ 낱말 경계로 본다: `cat`이 `cattle`을 지우지 않는다. 가중치 문법(`{tag}`·`[tag]`)과
+ *    언더스코어도 정규화해서 비교하므로 표기가 달라도 같은 태그로 본다.
  */
-export function stripUnsafeTags(prompt, blocked = []) {
-  const terms = (blocked || []).map(t => String(t || '').trim().toLowerCase()).filter(Boolean);
+export function filterTags(prompt, termList = []) {
+  // 🐛 낱말 쪽도 언더스코어를 공백으로 정규화한다. 안 하면 목록에 `blue_hair`라 적었을 때
+  //    프롬프트의 `blue hair`를 놓친다 — 표기 하나로 필터가 새는 비대칭이었다 (하네스가 잡았다).
+  const terms = (termList || [])
+    .map(t => String(t || '').trim().toLowerCase().replace(/_/g, ' '))
+    .filter(Boolean);
   if (!prompt || terms.length === 0) return { prompt: String(prompt || ''), removed: [] };
 
   const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

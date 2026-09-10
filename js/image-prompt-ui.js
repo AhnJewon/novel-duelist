@@ -105,7 +105,7 @@ export function renderPromptEditor(host, spec, opts = {}) {
 
 /**
  * 🔒 "코드가 항상 더하는 것"을 계산해서 보여 준다 — **생성 전에도** 보인다 (DECISIONS #122·#125).
- * 기본 네거티브는 image-prompt.js의 상수, 팩·연령 몫은 local-flavor에서 읽는다.
+ * 기본 네거티브는 image-prompt.js의 상수, 팩이 더한 몫은 local-flavor에서 읽는다.
  */
 function paintForcedNegative(host, p) {
   const pre = host.querySelector(`#${p}-neg-forced`);
@@ -185,7 +185,7 @@ export function readPromptEditor(host, idPrefix = 'ipe') {
  *
  * 부정은 두 몫으로 나눠 쓴다 (DECISIONS #122):
  *   · `used.negative`       → 편집 가능한 칸 (유저가 적은 것 + SLM이 이 카드에서 걸러낸 것)
- *   · `used.negativeForced` → 읽기 전용 안내 (기본 품질·팩·연령 안전 — 코드가 항상 붙인다)
+ *   · `used.negativeForced` → 읽기 전용 안내 (기본 품질 + 팩이 더한 몫 — 코드가 항상 붙인다)
  * 🐛 예전엔 부정을 아예 안 보여 줬다. "지울 수 있다고 착각한다"는 이유였지만, 그러면 실제로
  *    무엇이 나갔는지 알 수 없어 "칸은 기록이다"라는 약속이 절반만 지켜졌다 (유저 지적).
  */

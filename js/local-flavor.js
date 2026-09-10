@@ -50,27 +50,25 @@ export function flavorRewrite(text) {
 
 // ── 🖼️ 이미지 생성 ────────────────────────────────────────────
 /**
- * TIPO 프롬프트의 rating 값. 기본은 `safe`이고, **팩만** 올릴 수 있다.
+ * TIPO 프롬프트의 `rating` 값. 기본은 `safe`이고, **팩만** 올릴 수 있다.
  *
- * 🔒 그런데 올리는 데 **전제 조건**이 있다: 팩이 `image.unsafePositive`(긍정 필터 목록)를
- *    비어 있지 않게 선언해야 한다. 선언이 없으면 등급 요청을 무시하고 `safe`로 돌린다.
+ * 📜 확장점 계약 (DECISIONS #128): `safe`보다 높은 등급을 요청하는 팩은 **자기 콘텐츠 필터를
+ *    함께 제공해야 한다** (`image.filterPrompt(prompt)`). 없으면 요청을 무시하고 `safe`를 준다.
  *
- * 왜 이렇게 하는가 (DECISIONS #127):
- *   · 기본 게임은 성인 생성을 하지 않는다. 그래서 공개 코드에 금지어 목록을 **두지 않는다** —
- *     둘 이유도 없고, 두면 그것 자체가 고칠 수 있는 표면이 된다 (유저 지적).
- *   · 대신 "필터 없는 성인 생성"이라는 조합을 **도달 불가능**하게 만든다. 목록을 지우면
- *     등급이 safe로 떨어져 성인 생성이 아예 안 된다 — 우회의 대가가 기능 상실이다.
- *   · 폴백 목록보다 강하다. 폴백은 고치면 사라지지만, 이 전제는 고쳐서 얻을 것이 없다.
+ *    기본 게임은 등급이 `safe`로 고정이라 이 경로가 아예 돌지 않는다. 그래서 저장소에는
+ *    **무엇을 어떻게 거를지에 대한 내용이 없다** — 목록도, 규칙도, 예시도 없다.
+ *    필터의 내용과 구현은 전부 팩 안에 있고, 팩은 배포 시 암호화할 수 있다.
+ *
+ *    ⚠️ 이 전제는 풀지 마세요. 이것이 "필터 없이 높은 등급"이라는 조합을 도달 불가능하게 합니다.
  */
 export function flavorRating() {
   if (!isFlavorActive() || !_pack.image) return 'safe';
   const asked = _pack.image.rating || 'safe';
   if (asked === 'safe') return 'safe';
-  const list = _pack.image.unsafePositive;
-  if (!Array.isArray(list) || list.length === 0) {
+  if (typeof _pack.image.filterPrompt !== 'function') {
     if (!_ratingWarned) {
       _ratingWarned = true;
-      console.warn(`[Flavor] 팩이 rating '${asked}'를 요청했지만 image.unsafePositive 목록이 없어 'safe'로 돌립니다.`);
+      console.warn(`[Flavor] 팩이 rating '${asked}'를 요청했지만 image.filterPrompt()가 없어 'safe'로 돌립니다.`);
     }
     return 'safe';
   }
@@ -84,42 +82,33 @@ export function flavorPositiveTags() {
   return (_pack.image.positive || []).slice();
 }
 
-/**
- * 네거티브 프롬프트 추가분 — **전부 팩이 소유한다** (DECISIONS #127).
- */
+/** 네거티브 프롬프트 추가분 — 내용은 전부 팩이 갖는다 */
 export function flavorNegativeTags() {
   if (!isFlavorActive()) return [];
-  // 🔒 **공개 코드에는 금지어가 없다** (DECISIONS #127). 네거티브도 전부 팩이 소유한다 —
-  //    기본 게임은 성인 생성을 하지 않으니 여기 둘 이유가 없고, 두면 고칠 수 있는 표면이 된다.
-  //    등급을 올리려면 팩이 긍정 필터 목록을 선언해야 하므로(`flavorRating`), 방어 없는
-  //    성인 생성이라는 조합은 애초에 도달하지 못한다.
-  //
-  // ⚠️ 네거티브는 **적게** 두세요 (규칙 155). 넣은 낱말은 겨냥한 것만 밀어내지 않고 그림체째로
-  //    밀어냅니다 — 연령 방어는 네거티브가 아니라 **긍정 필터**가 합니다 (#125).
   return (_pack.image && _pack.image.negative) || [];
 }
-/**
- * 팩이 선언한 목록을 정규화해서 돌려준다. **공개 코드에는 금지어가 하나도 없다** (DECISIONS #127).
- *
- * 기본 게임은 성인 생성을 하지 않으므로 여기에 목록을 둘 이유가 없고, 두면 그것 자체가
- * 고칠 수 있는 표면이 된다. 대신 `flavorRating()`이 **목록 없이는 등급을 올려 주지 않는다** —
- * 목록을 지우면 성인 생성 자체가 안 되므로 우회할 동기가 없다.
- */
-export function resolveUnsafeTags(packList) {
-  const seen = new Set();
-  return (Array.isArray(packList) ? packList : [])
-    .map(t => String(t || '').trim())
-    .filter(t => {
-      const k = t.toLowerCase();
-      if (!t || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-}
 
-export function unsafePositiveTags() {
-  if (flavorRating() === 'safe') return [];
-  return resolveUnsafeTags(_pack && _pack.image && _pack.image.unsafePositive);
+/**
+ * 🔌 팩의 콘텐츠 필터를 적용한다. **저장소는 무엇이 걸러지는지 알지 않는다** (DECISIONS #128).
+ *
+ * 등급이 `safe`면(기본 게임) 아무 일도 하지 않는다. 등급이 올라간 경우에만 팩이 제공한
+ * `image.filterPrompt(prompt)`를 부르고, 그 결과를 그대로 쓴다.
+ *
+ * @returns { prompt, removed[] } — 팩이 이상한 값을 돌려주면 원문을 그대로 둔다
+ */
+export function flavorFilterPrompt(prompt) {
+  const text = String(prompt || '');
+  if (flavorRating() === 'safe') return { prompt: text, removed: [] };
+  try {
+    const out = _pack.image.filterPrompt(text);
+    if (out && typeof out.prompt === 'string') {
+      return { prompt: out.prompt, removed: Array.isArray(out.removed) ? out.removed : [] };
+    }
+    if (typeof out === 'string') return { prompt: out, removed: [] };
+  } catch (e) {
+    console.warn('[Flavor] 팩 필터가 예외를 냈습니다 — 프롬프트를 그대로 둡니다:', e.message);
+  }
+  return { prompt: text, removed: [] };
 }
 
 /**
@@ -135,15 +124,9 @@ export function flavorStatusTypes() {
 export function flavorConceptDirective() {
   if (!isFlavorActive() || !_pack.llm) return '';
   const d = _pack.llm.conceptDirective || '';
-  // 🔒 여기에는 **검열 지시를 넣지 않는다** (DECISIONS #125).
-  //
-  // 🐛 예전에는 금지어를 나열했고("…소녀/소년, 교복, 로리 등은 쓰지 않는다"), 그 다음엔 한 절로
-  //    줄였다("등장 인물은 성인이다"). 둘 다 **모델의 지능을 깎는 방향**이었다: 부정문은 작은
-  //    모델이 잘 못 따르고, 금지어를 적는 것 자체가 그 낱말을 프라이밍하며, 프롬프트가 무거워지면
-  //    이 4B 모델은 지시를 흘린다 (규칙 44 / #78 / #124).
-  //
-  // 대신 **결과물에서** 막는다: `unsafePositiveTags()`를 `stripUnsafeTags()`로 긍정 프롬프트에서
-  // 잘라낸다. 모델은 자유롭게 쓰고, 파이프라인 끝에서 정확히 걸러진다 — 지능 대가가 0이다.
+  // ⚠️ 여기에 제약 문구를 덧붙이지 마세요 (DECISIONS #124). 부정문은 작은 모델이 잘 못 따르고,
+  //    낱말을 적는 것 자체가 그 낱말을 프라이밍하며, 프롬프트가 무거워지면 이 4B 모델은 지시를
+  //    흘린다 (규칙 44 / #78). 지시문은 팩이 쓴 것만 그대로 전달한다.
   return d ? `\n\n${d}` : '';
 }
 

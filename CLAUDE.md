@@ -809,14 +809,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     → [DECISIONS #121](docs/DECISIONS.md)
 
 155. **네거티브는 적게, 그리고 정확하게.** 넣은 낱말은 겨냥한 것만 밀어내지 않고 **그림체째로**
-    밀어냅니다(규칙 15). 특히 `flat chest`·`childish face`·`chibi`처럼 **체형·화풍** 낱말을
+    밀어냅니다(규칙 15). 특히 **체형·얼굴 인상·화풍**을 가리키는 낱말을
     연령 안전 목적으로 쓰지 마세요 — 애니 화풍 자체가 밀려납니다. Danbooru에 없는 낱말
-    (`underage`·`minor`·`age regression`)도 넣지 마세요: 정확히 겨냥하지 못하면서 주의만
+    도 넣지 마세요: 정확히 겨냥하지 못하면서 주의만
     잡아먹습니다. → [DECISIONS #123](docs/DECISIONS.md)
 
-156. **공개 코드에는 금지어 목록을 두지 마세요.** 기본 게임은 `rating`이 `safe`로 고정이라
-    그 경로가 아예 돌지 않습니다 — 돌지도 않는 목록은 두면 표면만 됩니다. 어휘는 전부
-    팩이 소유합니다(`pack.image.unsafePositive` · `pack.image.negative`).
+156. **저장소에는 콘텐츠 필터의 내용을 두지 마세요.** 기본 게임은 `rating`이 `safe`로 고정이라
+    그 경로가 아예 돌지 않습니다 — 내용을 두면 돌지도 않으면서 단서만 됩니다. 목록·규칙·구현은
+    전부 팩이 갖고(`image.filterPrompt`), 저장소는 **계약과 호출 자리**만 갖습니다.
+    → [DECISIONS #128](docs/DECISIONS.md)
     → [DECISIONS #127](docs/DECISIONS.md)
 
 157. **4B 모델에 금지어를 나열하지 마세요.** 부정문("~쓰지 않는다")은 잘 안 따르고, 금지어를
@@ -824,15 +825,13 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     통째로 왜곡됩니다. **긍정문 한 절**로 줄이세요 — 규칙 44와 같은 사정입니다.
     → [DECISIONS #124](docs/DECISIONS.md)
 
-158. **연령 안전은 긍정 프롬프트 필터가 주 방어입니다** (`unsafePositiveTags` + `stripUnsafeTags`).
-    LLM·SLM 지시문에 검열을 넣지 마세요 — 작은 모델의 지능만 깎습니다(#124). 네거티브에도
-    최소만 두세요 — 화풍을 끌고 갑니다(규칙 155). **긍정에 없는 태그는 모델을 끌지 않으므로**
+158. **콘텐츠 필터는 긍정 프롬프트에서 거릅니다** (팩의 `image.filterPrompt`). 네거티브로
+    거르려 하지 마세요 — 확률적 억제일 뿐이고 화풍을 끌고 갑니다(규칙 155). LLM·SLM 지시문에도
+    넣지 마세요 — 작은 모델의 지능만 깎습니다(#124). **긍정에 없는 태그는 모델을 끌지 않으므로**
     이쪽이 확실하고 대가가 없습니다. 캐릭터 프롬프트도 **같은 필터를 지나야** 합니다(우회 방지).
-    잘라낸 태그는 화면에 알리세요 — 조용히 지우지 마세요.
-    → [DECISIONS #125](docs/DECISIONS.md)
-
-159. **성인 등급에는 전제 조건이 있습니다.** `flavorRating()`은 팩이 `image.unsafePositive`를
-    비어 있지 않게 선언했을 때만 `rating`을 올려 줍니다 — 목록을 지우면 `safe`로 떨어져
-    성인 생성 자체가 안 됩니다. 폴백 목록보다 강합니다: 폴백은 고치면 사라지지만 이 전제는
-    **고쳐서 얻을 것이 없습니다**(우회의 대가가 기능 상실). 이 조건을 풀지 마세요.
-    → [DECISIONS #127](docs/DECISIONS.md)
+    제거된 태그는 화면에 알리세요 — 조용히 지우지 마세요.
+    → [DECISIONS #128](docs/DECISIONS.md)
+159. **높은 등급에는 전제 조건이 있습니다.** `flavorRating()`은 팩이 `image.filterPrompt()`를
+    제공했을 때만 `rating`을 올려 줍니다 — 없으면 `safe`로 되돌립니다. 이것이 "필터 없이 높은
+    등급"을 도달 불가능하게 만듭니다(우회의 대가가 기능 상실). **이 조건을 풀지 마세요.**
+    → [DECISIONS #128](docs/DECISIONS.md)

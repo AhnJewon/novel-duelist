@@ -3930,50 +3930,43 @@ async function suiteImagePromptSpec() {
   const noExpand = await IPS.resolveImagePrompt({ positive: 'abc' }, { fallbackSeed: 'zzz' });
   check(S, '확장기가 없으면 적힌 것을 그대로 쓴다', noExpand.positive === 'abc', noExpand.positive);
 
-  // ⑩ 🔒 긍정 프롬프트 필터 (DECISIONS #125) — 연령 안전의 **주 방어**다.
-  //    네거티브가 아니라 긍정에서 잘라내므로 화풍 대가가 없고 차단은 더 확실하다.
-  const BLOCK = ['loli', 'shota', 'child', 'baby', 'young child', 'flat chest child'];
-  const strip = (s) => IPS.stripUnsafeTags(s, BLOCK);
+  // ⑩ 🏷️ 태그 필터 유틸 — 무엇을 거를지는 **호출부가 정한다** (DECISIONS #128).
+  //    저장소는 어떤 낱말도 알지 않는다. 검사도 중립적인 낱말로 계약만 확인한다.
+  const TERMS = ['cat', 'red dress', 'blue_hair'];
+  const f = (s) => IPS.filterTags(s, TERMS);
 
-  check(S, '금지 태그를 잘라낸다',
-    strip('1girl, loli, red dress').prompt === '1girl, red dress', JSON.stringify(strip('1girl, loli, red dress')));
-  check(S, '무엇을 잘랐는지 알려준다 (조용히 지우지 않는다)',
-    strip('1girl, loli, red dress').removed.join() === 'loli', '');
-  check(S, '언더스코어 표기도 잡는다 (우회 금지)',
-    strip('1girl, flat_chest_child').prompt === '1girl', JSON.stringify(strip('1girl, flat_chest_child')));
+  check(S, '주어진 낱말이 든 태그를 제거한다',
+    f('1girl, cat, castle').prompt === '1girl, castle', JSON.stringify(f('1girl, cat, castle')));
+  check(S, '무엇을 제거했는지 알려준다 (조용히 지우지 않는다)',
+    f('1girl, cat, castle').removed.join() === 'cat', '');
+  check(S, '언더스코어 표기도 같은 태그로 본다',
+    f('1girl, blue hair').prompt === '1girl', JSON.stringify(f('1girl, blue hair')));
   check(S, '가중치 문법으로 감싸도 잡는다',
-    strip('1girl, {loli}').prompt === '1girl', JSON.stringify(strip('1girl, {loli}')));
-  check(S, '여러 낱말 태그도 잡는다',
-    strip('1girl, young child, castle').prompt === '1girl, castle', JSON.stringify(strip('1girl, young child, castle')));
+    f('1girl, {cat}').prompt === '1girl', JSON.stringify(f('1girl, {cat}')));
+  check(S, '여러 낱말로 된 태그도 잡는다',
+    f('1girl, red dress, castle').prompt === '1girl, castle', JSON.stringify(f('1girl, red dress, castle')));
 
   // ⚠️ 오탐이 가장 위험하다 — 정상 태그를 지우면 그림이 망가지고 원인을 찾기 어렵다
-  const keep = '1girl, childish face, child_of_light, babydoll, shotacon_free, adult, mature female, flat chest';
-  const kept = strip(keep);
-  check(S, "낱말 경계를 지킨다 — `childish`·`babydoll`은 남는다 (오탐 금지)",
-    kept.prompt.includes('childish face') && kept.prompt.includes('babydoll'),
+  const keep = '1girl, cattle, catalog, redhead, dress, bluebird, mature female';
+  const kept = f(keep);
+  check(S, '낱말 경계를 지킨다 — `cattle`·`catalog`·`bluebird`는 남는다 (오탐 금지)',
+    ['cattle', 'catalog', 'bluebird', 'redhead', 'dress', 'mature female'].every(t => kept.prompt.includes(t)),
     `남은=${kept.prompt}\n지운=${kept.removed.join(', ')}`);
-  check(S, '`1girl`·`adult`·`mature female`·`flat chest`는 건드리지 않는다',
-    ['1girl', 'adult', 'mature female', 'flat chest'].every(t => kept.prompt.includes(t)), kept.prompt);
-  check(S, '목록이 비면(safe 등급) 아무것도 지우지 않는다',
-    IPS.stripUnsafeTags('1girl, loli', []).prompt === '1girl, loli', '');
+  check(S, '목록이 비면 아무것도 지우지 않는다',
+    IPS.filterTags('1girl, cat', []).prompt === '1girl, cat', '');
 
-  // ⑪ 🔒 금지 목록은 **전부 팩이 소유한다. 공개 코드에는 금지어가 하나도 없다** (DECISIONS #127).
-  //    기본 게임은 성인 생성을 하지 않으므로(rating이 늘 safe) 코드에 목록을 둘 이유가 없고,
-  //    두면 그것 자체가 고칠 수 있는 표면이 된다 (유저 지적).
-  //    대신 **등급을 올리려면 팩이 필터 목록을 선언해야 한다** — "필터 없는 성인 생성"은 도달 불가능하다.
-  const resolve = (l) => (typeof LFV.resolveUnsafeTags === 'function' ? LFV.resolveUnsafeTags(l) : []);
-  check(S, '팩이 선언한 목록을 그대로 쓴다 (팩이 주인이다)',
-    resolve(['zzzpacktag']).join() === 'zzzpacktag', JSON.stringify(resolve(['zzzpacktag'])));
-  check(S, '코드에는 금지어가 없다 — 선언이 없으면 빈 목록이다',
-    resolve(undefined).length === 0 && resolve([]).length === 0 && !LFV.UNSAFE_FALLBACK,
-    `undefined=${resolve(undefined).length} empty=${resolve([]).length} fallback=${!!LFV.UNSAFE_FALLBACK}`);
-  check(S, '중복은 한 번만 (대소문자 무시)',
-    resolve(['loli', 'loli', 'LOLI']).length === 1, JSON.stringify(resolve(['loli', 'loli', 'LOLI'])));
-  // 🔒 핵심 계약: 목록을 지우면 **성인 등급 자체를 못 받는다** — 우회의 대가가 기능 상실이다.
-  //    (팩이 없는 환경에서는 rating이 이미 safe라 이 검사가 자동으로 성립한다)
-  check(S, '필터 목록 없이는 성인 등급이 나오지 않는다 (우회하면 기능을 잃는다)',
-    LFV.flavorRating() === 'safe' || (LFV.unsafePositiveTags().length > 0),
-    `rating=${LFV.flavorRating()} 목록=${LFV.unsafePositiveTags().length}`);
+  // ⑪ 🔌 확장점 계약: **높은 등급을 요청하는 팩은 자기 필터를 제공해야 한다** (DECISIONS #128).
+  //    저장소에는 필터의 내용이 없다 — 목록도 규칙도 팩 안에 있다.
+  //    기본 게임은 rating이 safe로 고정이라 이 경로가 아예 돌지 않는다.
+  check(S, '필터가 없으면 높은 등급이 나오지 않는다 (우회하면 기능을 잃는다)',
+    LFV.flavorRating() === 'safe' || typeof LFV.flavorFilterPrompt === 'function',
+    `rating=${LFV.flavorRating()}`);
+  check(S, 'safe 등급에서는 필터가 프롬프트를 건드리지 않는다',
+    (() => { const t = 'anything, at, all'; const o = LFV.flavorFilterPrompt(t);
+             return LFV.flavorRating() !== 'safe' || (o.prompt === t && o.removed.length === 0); })(),
+    JSON.stringify(LFV.flavorFilterPrompt('anything, at, all')));
+  check(S, '저장소에 금지어 목록이 남아 있지 않다 (옛 API 제거 확인)',
+    !LFV.UNSAFE_FALLBACK && !LFV.unsafePositiveTags && !IPS.stripUnsafeTags, '');
 
   // ⑨ 아무 모양이나 넣어도 안전한 명세로 떨어진다 (규칙 138 — 함수가 스스로 방어)
   const junk = IPS.normalizePromptSpec({ mode: '없는모드', positive: 42, characters: 'nope' });
