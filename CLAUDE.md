@@ -870,3 +870,13 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     한국어의 끝없는 낱말 중 목록에 없는 것이 전부 교정됩니다 — `"…역습 결계"`·`"…결정 화살"`
     같은 멀쩡한 이름이 갈아치워졌습니다. 잡으려는 것은 **타입 혼동**이고 그건 `forbidden`이
     표현합니다. → [DECISIONS #133](docs/DECISIONS.md)
+
+166. **정규화 사전이 원문을 대체하게 하지 마세요 — 보강만 하세요.** 🐛 `canonical.length ? canonical : 원문`
+    이라 낱말 하나만 맞아도 LLM 문장이 통째로 버려졌습니다. 사전은 주체·속성만 알아서 **행위가
+    사라집니다**("seals a demon" → `monster`). 원문 구절을 함께 넘기고, 확장기에서도 두 낱말
+    이상인 구절은 태그로 남기세요 — NovelAI·TIPO 모두 구를 이해합니다.
+    → [DECISIONS #134](docs/DECISIONS.md)
+
+167. **SLM(TIPO)은 상황을 만들지 못합니다 — 태그를 늘릴 뿐입니다.** 장면은 **LLM의 `visualSeeds`**와
+    **타입 표의 `pose`**에서 와야 합니다. 그림이 심심하면 SLM을 의심하기 전에 그 둘이 실제로
+    전달되는지 보세요. → [DECISIONS #134](docs/DECISIONS.md)

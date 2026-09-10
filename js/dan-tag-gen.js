@@ -247,6 +247,16 @@ export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType =
   (typeRules.quality || []).slice(0, 3).forEach(t => finalTags.add(t));
 
   // 3단계: 자연어 문장 ➔ 순수 단부루 태그 변환 추출
+  //
+  // 🔑 원문 구절도 **함께 남긴다** (DECISIONS #134). 사전은 주체·속성 몇 낱말만 아는 작은 표라
+  //    "무엇을 하는가"(행위)를 담지 못한다 — 사전에 맡기면 행위가 사라진다:
+  //      "priestess seals a demon with a glowing sigil" → 1girl, monster   ← seals·sigil 소멸
+  //    NovelAI·TIPO 모두 여러 낱말 구를 이해하므로 구절을 그대로 두는 편이 낫다.
+  //    ⚠️ 사전 태그보다 **먼저** 넣는다 — 길이를 맞추며 자를 때 살아남아야 하는 쪽이다.
+  String(seedPrompt || '').split(',')
+    .map(s => s.trim())
+    .filter(s => s && s.split(/\s+/).length >= 2)   // 한 낱말은 사전이 이미 잡는다
+    .forEach(s => finalTags.add(s));
   const parsedSeedTags = parseNaturalLanguageToDanbooru(seedPrompt);
   parsedSeedTags.forEach(t => finalTags.add(t));
   // 👥 자연어 패턴도 `1girl`·`1boy`와 함께 `solo`를 붙인다 — 다인 구도면 여기서도 뺀다.

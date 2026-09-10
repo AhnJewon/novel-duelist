@@ -35,6 +35,7 @@ import { STATUS_EFFECTS, applyStatus, createStatusState, isEntityOnly,
 import * as SE from '/js/status-effects.js';
 import * as RC from '/js/races.js';                       // 🧬 종족 (DECISIONS #106)
 import * as DR2 from '/js/dan-tag-gen.js';                   // 🏷️ 태그 조립·인원
+import * as CTR from '/js/card-type-rules.js';                // 🖼️ 타입별 규칙·그림 지시 (DECISIONS #134)
 import * as CN from '/js/card-naming.js';                    // 🏷️ 작명 규칙·속성 정합
 import * as ARS from '/js/archetype-service.js';              // ⚜️ 카드군 미리 고르기
 import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 프롬프트 조립
@@ -1991,6 +1992,30 @@ function suiteRoleAndCount() {
     POSES.some(p => spellPrompt.includes(p)), spellPrompt.slice(0, 160));
   check(S, '주문 프롬프트가 인물을 배제하지 않는다 (다인이면 no humans가 없다)',
     !/\bno humans\b/.test(spellPrompt), spellPrompt.slice(0, 160));
+
+  // 🔑 LLM이 쓴 **상황 문장이 SLM까지 살아 가는가** (DECISIONS #134).
+  //    🐛 정규화 사전이 낱말 하나라도 맞히면 원문을 통째로 버렸다 — "priestess seals a demon"이
+  //       `1girl, solo, monster`가 되어 행위가 사라졌다. 부분 매칭이 전체를 버리는 구조였다.
+  //    ⚠️ SLM(TIPO) 호출은 오프라인일 수 있으므로 **정규화 단계만** 검사한다.
+  //    ⚠️ 쉼표가 없는 **한 구절**이 특히 심했다 — 사전이 그걸 통째로 갈아치웠다.
+  const situ = 'priestess seals a demon with a glowing sigil';
+  const canon = DR2.parseNaturalLanguageToDanbooru(situ).map(t => t.replace(/_/g, ' '));
+  check(S, '정규화 사전은 상황 문장의 행위를 담지 못한다 (전제 — 그래서 원문이 필요하다)',
+    !canon.join(' ').includes('sigil'), JSON.stringify(canon));
+  // tag-slm이 하는 것과 같은 방식(원문 + 정규화)으로 시드를 만들면 원문이 살아남아야 한다
+  const withRaw = DR2.expandDanbooruTags([situ, ...canon].join(', '), 'holy', 'spell', 30);
+  check(S, 'LLM이 쓴 상황 문장이 확장 뒤에도 남는다 (행위가 사라지지 않는다)',
+    /sigil/.test(withRaw) && /seals/.test(withRaw), withRaw.slice(0, 200));
+
+  // 🖼️ 타입별 그림 지시가 실제로 다르다 — 마법·함정은 "장면", 소환수는 "초상"
+  check(S, '타입별 그림 지시가 갈라져 있다 (마법·함정은 장면을 요구한다)',
+    /장면|사건/.test(CTR.cardTypeVisualRule('spell'))
+    && /순간|걸려드는/.test(CTR.cardTypeVisualRule('trap'))
+    && /초상/.test(CTR.cardTypeVisualRule('unit'))
+    && /장소|건조물/.test(CTR.cardTypeVisualRule('structure')), '');
+  // 👥 인원 0도 LLM에게 말해 준다 — 안 그러면 LLM은 인물을 묘사하고 태그는 no_humans를 세운다
+  check(S, '인원 0이면 "인물 없음"을 LLM에게 지시한다',
+    /인물이 등장하지 않는다/.test(DR.subjectCountDirective(0)), DR.subjectCountDirective(0).slice(0, 60));
 
   // 0인이면 반대로 인물 태그가 하나도 없어야 한다 (모순 프롬프트 금지)
   const zeroPrompt = DR2.buildVisualPromptFromCard(

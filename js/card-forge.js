@@ -16,7 +16,7 @@ import { buildNamingRule, nameMatchesType, fixCardName, retuneNameToElement } fr
 import { validateCardPlan, buildRetryDirective, validateRequestedEffects } from './card-validator.js';
 import { applyLlmDescription } from './card-describe.js';
 import { proposeArchetype } from './archetype-proposal.js';
-import { cardTypeRules, cardTypeStatRule } from './card-type-rules.js';
+import { cardTypeRules, cardTypeStatRule, cardTypeVisualRule } from './card-type-rules.js';
 import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides } from './custom-overrides.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective } from './card-design-roll.js';
@@ -242,7 +242,8 @@ export async function generatePromptWithLLM(isRandom = false) {
     : rollCardCost(6);
 
   // 🎯 이 타입 규칙만 싣는다 — 네 타입을 다 보내면 LLM이 특징을 섞는다
-  const typeRules = cardTypeRules(targetType);
+  //    🖼️ 그림 지시도 타입별이다 (DECISIONS #134) — 소환수는 초상, 마법·함정은 장면, 건축물은 장소.
+  const typeRules = `${cardTypeRules(targetType)}\n\n${cardTypeVisualRule(targetType)}`;
   const systemPrompt = `You are a creative, imaginative Anime TCG Card Designer (inspired by Yu-Gi-Oh!, Hearthstone, Shadowverse, Magic: The Gathering).
 Design an authentic, natural, original fantasy TCG card of type: "${targetType}".
 
@@ -443,7 +444,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "trapTrigger": "cardType이 trap일 때만: foePlaysUnit|foePlaysSpell|foePlaysElement|foePlaysArchetype|foePlaysKeyword|foeAttacks|selfLowHp",
   "condition": { "element": "또는 archetype 또는 keyword — trapTrigger가 요구할 때만" },
   "element": "fire|water|lightning|holy|dark|nature",
-  "visualSeeds": "이 카드의 그림을 묘사하는 영어 핵심 키워드 3~6개, 쉼표 구분. 완성된 태그 목록이 아니라 핵심만. 예: crimson knight, flaming katana, fire sparks",
+  "visualSeeds": "이 카드의 그림을 묘사하는 영어 구절. 완성된 태그 목록이 아니라 핵심만 (아래 그림 지시를 따를 것)",
   "themeId": "기존 카드군이면 위 목록의 id를 그대로 복사. 완전히 새로운 카드군일 때만 null",
   "themeName": "카드군 테마명 (기존 카드군이면 목록의 이름을 한 글자도 바꾸지 말 것)",
   "themeKeyword": "카드군 핵심 키워드 (2~4글자 한국어)",

@@ -639,11 +639,23 @@ export async function expandWithSlm(seeds, { element = 'fire', cardType = 'unit'
  *   negative는 이 카드 **전용** 추가분이다. 호출부가 기본 네거티브에 덧붙인다.
  */
 export async function expandTagsDetailed(seeds, element = 'fire', cardType = 'unit', targetLength = 28) {
-  // 1) SLM이 알아듣는 어휘로 변환
+  // 1) SLM이 알아듣는 어휘로 **보강**한다 — 원문을 **버리지 않는다** (DECISIONS #134).
+  //
+  // 🐛 예전에는 `canonical.length ? canonical : 원문`이었다. 즉 사전이 낱말 **하나라도** 맞히면
+  //    LLM이 쓴 문장을 통째로 버렸다. 사전은 주체·속성 몇 낱말만 아는 작은 정규식 표라서,
+  //    "상황"을 쓴 문장이 특히 심하게 깎였다 (실측):
+  //      "priestess seals a demon with a glowing sigil" → 1girl, solo, monster   ← 행위·sigil 소멸
+  //      "assassin ambushes a knight from the shadows"  → 1boy, solo             ← 두 명이 한 명으로
+  //      "meteor crashes into a ruined city"            → (전부 소멸)
+  //    부분 매칭이 전체를 버리는 구조였다 — 매칭이 **하나도** 안 될 때가 오히려 나았다.
+  //
+  // 이제 **원문 + 정규화 태그**를 함께 넘긴다. 원문은 이미 영어 단부루풍 키워드이고
+  // NovelAI·TIPO 모두 여러 낱말 구를 이해한다. 중복은 뒷단(composeImagePrompt)이 정리한다.
   const canonical = parseNaturalLanguageToDanbooru(seeds)
     .map(t => t.replace(/_/g, ' '))
     .filter(Boolean);
-  const seedText = canonical.length ? canonical.join(', ') : String(seeds || '').trim();
+  const raw = String(seeds || '').trim();
+  const seedText = [raw, ...canonical].filter(Boolean).join(', ');
 
   // 2) 규칙 기반 뼈대 — 속성/타입 정체성은 여기서 확정된다
   const coreLen = Math.min(18, Math.max(10, Math.round(targetLength * 0.6)));

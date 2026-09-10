@@ -95,6 +95,39 @@ export function cardTypeRules(cardType = 'unit') {
   return `${TYPE_IDENTITY[t]}\n\n${TYPE_DETAIL[t]}`;
 }
 
+/**
+ * 🖼️ 타입별 **그림 지시** — `visualSeeds`를 무엇으로 채울지 (DECISIONS #134).
+ *
+ * 🐛 예전에는 `visualSeeds` 설명이 타입 무관이었고 예시가 둘 다 **인물 초상**이었다
+ *    ("crimson knight, flaming katana"). 그래서 마법·함정도 "물건·인물"을 묘사했고,
+ *    유희왕식 **상황 일러스트**가 나올 수 없었다 (유저 지적).
+ *
+ * 소환수는 초상, 마법·함정은 **장면**, 건축물은 **장소**다. 이 구분을 LLM에게 직접 말한다 —
+ * 태그 쪽(#132)만 고쳐도 LLM이 초상을 묘사해 오면 장면이 되지 않는다.
+ */
+const TYPE_VISUAL = {
+  unit: `🖼️ 그림(visualSeeds): 이 **개체의 초상**이다. 생김새·복장·무기·분위기를 담아라.
+   예: "crimson knight, flaming katana, scarred face, ember sparks"`,
+
+  spell: `🖼️ 그림(visualSeeds): **무슨 일이 벌어지는 장면**이다 — 물건이 아니라 **사건**을 써라.
+   누가 무엇을 하고 무엇이 그 결과인지 담아라. 동사를 써라.
+   예: "priestess raises a glowing sigil, demon recoiling, shockwave through the hall"
+   ❌ "magic circle, blue light" 처럼 효과만 나열하면 그림에 아무 일도 일어나지 않는다.`,
+
+  trap: `🖼️ 그림(visualSeeds): **함정이 발동하는 순간**이다 — 걸려드는 쪽과 걸어 둔 쪽을 함께 담아라.
+   예: "knight lunging into chains erupting from the floor, assassin watching from shadow"
+   ❌ "trap, dark aura" 처럼 사물만 쓰면 상황이 되지 않는다.`,
+
+  structure: `🖼️ 그림(visualSeeds): **장소·건조물**이다. 인물을 넣지 마라 — 그 건조물이 주인공이다.
+   규모·재질·주변 풍경을 담아라.
+   예: "obsidian spire wreathed in storm clouds, cracked stone steps, distant ruins"`
+};
+
+/** 타입별 그림 지시 — 스키마의 visualSeeds 줄 옆에 붙인다 */
+export function cardTypeVisualRule(cardType = 'unit') {
+  return TYPE_VISUAL[cardType] || TYPE_VISUAL.unit;
+}
+
 /** 타입별 스탯 지침 (프롬프트 스키마 옆에 붙인다) */
 export function cardTypeStatRule(cardType = 'unit') {
   if (cardType === 'spell' || cardType === 'trap') {

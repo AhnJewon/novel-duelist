@@ -17,7 +17,7 @@ import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneN
 import { battleRng, seedBattleRng } from './rng.js';
 import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD_COPIES } from './card-copies.js';
 import { applyLlmDescription } from './card-describe.js';
-import { cardTypeRules } from './card-type-rules.js';
+import { cardTypeRules, cardTypeVisualRule } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective } from './card-design-roll.js';
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
@@ -457,7 +457,8 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
 
       // 🎯 이 타입에만 해당하는 규칙만 싣는다. 네 타입 규칙을 다 보내면
       //    LLM이 타입 특징을 섞는다 (소환수에 함정식 효과, 함정에 소환수 문구 등).
-      const typeRules = cardTypeRules(cardType);
+      //    🖼️ 그림 지시도 타입별이다 (DECISIONS #134) — 소환수는 초상, 마법·함정은 장면, 건축물은 장소.
+      const typeRules = `${cardTypeRules(cardType)}\n\n${cardTypeVisualRule(cardType)}`;
       // 🔴/🆕 카드군 규칙. 기본은 **재사용**(난립 방지)이고, 이 팩의 창작 슬롯만 뒤집는다.
       //    같은 프롬프트에 둘을 다 실으면 4B 모델은 늘 재사용을 고른다 — 하나만 보낸다.
       const archetypeRule = newArchetype
@@ -596,7 +597,7 @@ Return ONLY JSON:
   "comboScopeValue": "comboScope가 cardType일 때만: unit|spell|structure|trap",
   "themeComboAction": "search|chainDamage|manaCharge|shieldHeal|freeze|doubleCast|draw|specialSummon|archetypeRally|archetypeSalvage|archetypeGuard|shieldBreak|handDisrupt|sacrificeStrike",
   "themeComboDesc": "TCG 상호 연계 효과 설명",
-  "visualSeeds": "이 카드의 그림을 묘사하는 영어 핵심 키워드 3~6개, 쉼표 구분. 완성된 태그 목록이 아니라 핵심만. 예: frost sorceress, ice crystal staff, snowfall",
+  "visualSeeds": "이 카드의 그림을 묘사하는 영어 구절. 완성된 태그 목록이 아니라 핵심만 (위 그림 지시를 따를 것)",
   "skillName": "독창적인 스킬명",
   "isVanilla": "효과 없는 바닐라로 만들 때만 true (그러면 효과 수치는 전부 0)",
   "flavorText": "카드의 분위기 한 줄 (40자 이내). ⚠️ 효과·수치를 쓰지 마라 — 규칙 텍스트는 시스템이 데이터에서 만든다.",
