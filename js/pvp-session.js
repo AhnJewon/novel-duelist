@@ -42,8 +42,14 @@ function slimCard(card) {
   };
 }
 
-/** 연계 실행에 필요한 카드군 정의만 (상대 DB 없이도 돌아간다) */
-function slimTheme(theme) {
+/**
+ * 연계 실행에 필요한 카드군 정의만 (상대 DB 없이도 돌아간다).
+ *
+ * ⚠️ 연계 축을 추가하면 **여기에도** 실으세요. 빠지면 내 화면의 거울이 기본값으로 돌아
+ *    상대는 감전을 걸었는데 내 화면에서는 다른 것이 걸립니다 — 락스텝이 조용히 어긋납니다.
+ *    (하네스가 축마다 이 함수를 지납니다)
+ */
+export function slimTheme(theme) {
   return {
     id: theme.id,
     name: theme.name,
@@ -55,7 +61,8 @@ function slimTheme(theme) {
     comboTrigger: theme.comboTrigger,
     comboScaling: theme.comboScaling,
     comboScope: theme.comboScope,
-    comboScopeValue: theme.comboScopeValue
+    comboScopeValue: theme.comboScopeValue,
+    comboStatus: theme.comboStatus        // 💫 상태이상 축 (DECISIONS #136)
   };
 }
 

@@ -899,3 +899,20 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     나옵니다 — ㄹ받침 뒤에는 `로`입니다(칼날로·서울로·물로). 플레이버 팩이 낱말을 바꾼 뒤
     이 교정기를 태우므로 팩을 켠 **모든** 문장이 영향을 받습니다.
     → [DECISIONS #135](docs/DECISIONS.md)
+
+171. **연계의 네 번째 축은 `comboStatus`입니다.** 상태이상을 거는 연계를 새로 만들지 말고
+    이 축을 읽으세요 (`inflict`·`spread`·`harvest`). 선택지·설명·프롬프트·셀렉트는 전부
+    `STATUS_EFFECTS`에서 **읽는 시점에** 유도되므로 팩이 넣은 상태이상도 자동으로 나옵니다.
+    🚫 행동 봉쇄(기절)는 선택지에서 제외합니다 — 매 턴 터지는 연계에 한 턴 박탈은 과합니다.
+    → [DECISIONS #136](docs/DECISIONS.md)
+
+172. **연계 축을 추가하면 `pvp-session.js`의 `slimTheme`에도 실으세요.** 빠지면 내 화면의
+    거울이 기본값으로 돌아 상대는 감전을 걸었는데 내 화면에서는 다른 것이 걸립니다 —
+    락스텝이 조용히 어긋나고 아무 오류도 안 납니다. 저장된 카드군에는 `repairArchetypeRecords`가
+    값을 채워야 합니다(비워 두면 동작은 기본값인데 설명문에는 아무것도 안 적힙니다).
+    → [DECISIONS #136](docs/DECISIONS.md)
+
+173. **상태이상을 **어디에** 거는지는 연계가 말하지 마세요.** 본체·최전방·숙주 가능한 뒤쪽 중
+    무엇이 될지는 관문(`applyStatusRespectingScope`)이 고르고 스스로 로그를 찍습니다.
+    🐛 "바알에게 수정 2턴"이라 적고 실제로는 소환수에 걸린 로그가 나왔습니다 — 연계가 확실히
+    아는 것은 **어느 진영인가**까지입니다. → [DECISIONS #136](docs/DECISIONS.md)

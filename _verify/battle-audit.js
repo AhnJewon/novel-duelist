@@ -41,6 +41,7 @@ import * as ARS from '/js/archetype-service.js';              // ⚜️ 카드�
 import * as AC from '/js/archetype-combos.js';                // ⚡ 연계 액션 표·프롬프트 파생 (DECISIONS #135)
 import * as AI from '/js/archetype-identity.js';              // 🎭 플레이스타일 추론
 import * as KG from '/js/korean-grammar.js';                  // 🇰🇷 조사 교정 (로/으로)
+import * as PSS from '/js/pvp-session.js';                    // 🌐 전송 형태 (카드군 축이 실리는가)
 import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 프롬프트 조립
 import * as CFG from '/js/config.js';                        // 예산·정산 (기본 카드 검사)
 import { DEFAULT_STARTER_CARDS as STARTERS } from '/js/data.js';
@@ -85,7 +86,10 @@ function snapshot() {
     pmin: (state.playerMinions || []).map(m => `${m.name}:${m.currentHp}/${m.attack}/${m.defense}/${!!m.taunt}/${JSON.stringify(m.statuses || {})}`),
     bhp: state.currentBoss && state.currentBoss.currentHp, bsh: state.currentBoss && state.currentBoss.shield,
     bhand: (state.bossHand || []).length, bdeck: (state.bossDeck || []).length,
-    bmin: (state.bossMinions || []).map(m => `${m.name}:${m.currentHp}/${m.attack}/${m.defense}/${!!m.taunt}/${JSON.stringify(m.statuses || {})}`)
+    bmin: (state.bossMinions || []).map(m => `${m.name}:${m.currentHp}/${m.attack}/${m.defense}/${!!m.taunt}/${JSON.stringify(m.statuses || {})}`),
+    // 🐛 본체 상태이상이 빠져 있었다. 본체에만 거는 연계(감전·취약)는 "아무 일도 안 했다"로
+    //    보인다 — 실제로 inflict를 만들다 밟았다 (DECISIONS #136).
+    pst: JSON.stringify(BE.__test.statuses().player), bst: JSON.stringify(BE.__test.statuses().boss)
   });
 }
 
@@ -919,12 +923,16 @@ async function suiteCombos() {
   for (const action of actions) {
     for (const side of ['player', 'boss']) {
       // 전제를 모두 갖춘 판 (② 함정 회피)
-      const themed = (n) => minion({ name: n, themeId: 'th-test', themeName: '검증군' });
+      // ⚠️ 상태이상을 쓰는 액션(spread·harvest·cleanse)은 **이미 걸린 것**이 전제다.
+      //    걸린 자리를 **뒤쪽**으로 둔다 — 앞에 두면 inflict가 같은 것을 다시 걸어
+      //    (applyStatus는 Math.max) 상태가 변하지 않고 "무동작"으로 보인다.
+      const themed = (n, afflicted) => minion({ name: n, themeId: 'th-test', themeName: '검증군',
+        statuses: afflicted ? { shock: { turns: 2, value: 4 } } : {} });
       resetBoard({
         boss: { maxHp: 300, currentHp: 200, shield: 40 },
         playerMaxShield: 40, playerMana: 2, playerHp: 20, turnCount: 4,
-        playerMinions: [themed('아A'), themed('아B')],
-        bossMinions: [themed('적A'), themed('적B')],
+        playerMinions: [themed('아A'), themed('아B', true)],
+        bossMinions: [themed('적A'), themed('적B', true)],
         playerHand: [card(), card(), card(), card(), card()],
         playerDeck: [card({ themeId: 'th-test', themeName: '검증군' }), card()],
         bossHand: [card(), card()],
@@ -1195,6 +1203,137 @@ async function suiteCombos() {
   state.playerMaxMana = 5;
   check(S, 'pact: 마나가 꽉 찼으면 불발 (공짜 취약을 사지 않는다)', fireCombo('pact') === null);
 
+  // ── 🆕 상태이상 축 (DECISIONS #136) ─────────────────────────
+  // 연계의 네 번째 축: 무엇을 × 언제 × 얼마나 × **무슨 상태이상**.
+  // 예전엔 상태이상을 거는 연계가 freeze **하나**였고 빙결만 걸 수 있었다.
+  const fireStatus = (action, status, side = 'player', over = {}) =>
+    fireCombo(action, side, Object.assign({ comboStatus: status }, over));
+
+  // ① inflict — 카드군이 고른 상태이상을 건다
+  resetBoard({ bossMinions: [themedM('적A'), themedM('적B')], playerMinions: [themedM('아A')] });
+  const infOut = fireStatus('inflict', 'corrosion');
+  check(S, 'inflict: 카드군의 comboStatus를 상대 최전방에 건다',
+    !!infOut && !!state.bossMinions[0].statuses.corrosion && !state.bossMinions[1].statuses.corrosion,
+    JSON.stringify(state.bossMinions.map(m => Object.keys(m.statuses || {}))));
+
+  // 본체에 걸리는 상태이상(감전·취약)은 본체로 간다 — 관문이 정한다
+  resetBoard({ playerMinions: [themedM('아A')] });
+  fireStatus('inflict', 'shock');
+  check(S, 'inflict: 본체 허용 상태이상은 상대 본체에',
+    !!BE.__test.statuses().boss.shock, JSON.stringify(BE.__test.statuses().boss));
+
+  // 이로운 상태이상은 **내 쪽**에 건다 (규칙 141 — 적에게 아군 토큰을 선물하면 안 된다)
+  resetBoard({ playerMinions: [themedM('아A')], bossMinions: [themedM('적A')] });
+  fireStatus('inflict', 'symbiosis');
+  check(S, 'inflict: 이로운 상태이상(공생)은 내 소환수에게',
+    !!state.playerMinions[0].statuses.symbiosis && !state.bossMinions[0].statuses.symbiosis,
+    `아=${Object.keys(state.playerMinions[0].statuses)} 적=${Object.keys(state.bossMinions[0].statuses)}`);
+
+  // 행동 봉쇄는 고를 수 없다 — 매 턴 터지는 연계에 한 턴 박탈은 과하다 (파일 설계 원칙)
+  check(S, 'comboStatus 선택지에 행동 봉쇄(기절)는 없다',
+    typeof AI.comboStatusList === "function" && !AI.comboStatusList().includes('stun'),
+    typeof AI.comboStatusList === "function" ? AI.comboStatusList().join(',') : '목록 없음');
+  // 컨셉에서 추론한다 — 전부 기본값으로 밀면 "산란의 모체"가 감전을 다룬다
+  check(S, 'comboStatus 추론: 카드군 컨셉을 읽는다',
+    typeof AI.inferComboStatusFromText === 'function' &&
+    AI.inferComboStatusFromText('산란의 모체') === 'parasite' &&
+    AI.inferComboStatusFromText('맹독의 늪지대') === 'poison' &&
+    AI.inferComboStatusFromText('뇌전 검사단') === 'shock' &&
+    AI.inferComboStatusFromText('세계수의 수호자') === 'symbiosis',
+    typeof AI.inferComboStatusFromText === 'function'
+      ? ['산란의 모체', '맹독의 늪지대', '뇌전 검사단', '세계수의 수호자']
+          .map(n => `${n}=${AI.inferComboStatusFromText(n)}`).join(' ') : '함수 없음');
+  // 한 글자 낱말을 넣지 않았는가 (규칙 133 — "독수리"를 맹독으로 읽으면 안 된다)
+  check(S, 'comboStatus 추론: 무관한 이름을 오탐하지 않는다',
+    typeof AI.inferComboStatusFromText === 'function' &&
+    // 🐛 '충'을 넣었을 때 "마력 충전"이 기생으로 읽혔다 (실측: 보옥수 카드군)
+    ['독수리 기사단', '불멸의 방벽', '물결의 노래', '방랑하는 용병', '마력 충전의 결사']
+      .every(n => AI.inferComboStatusFromText(n) === AI.normalizeComboStatus(null)),
+    typeof AI.inferComboStatusFromText === 'function'
+      ? ['독수리 기사단', '불멸의 방벽', '물결의 노래', '방랑하는 용병', '마력 충전의 결사']
+          .map(n => `${n}=${AI.inferComboStatusFromText(n)}`).join(' ') : '함수 없음');
+  check(S, 'comboStatus 정규화: 모르는 값·봉쇄는 기본값으로',
+    typeof AI.normalizeComboStatus === 'function' &&
+    AI.comboStatusList().includes(AI.normalizeComboStatus('없는것')) &&
+    AI.normalizeComboStatus('stun') !== 'stun',
+    typeof AI.normalizeComboStatus === 'function'
+      ? `${AI.normalizeComboStatus('없는것')} / ${AI.normalizeComboStatus('stun')}` : '함수 없음');
+
+  // 사이클(기생)은 **씨를 뿌릴 수 있는** 카드만 건다 (규칙 118·119)
+  resetBoard({ bossMinions: [themedM('적A')], playerMinions: [themedM('아A')] });
+  const hostOnly = card({ name: '숙주카드', themeId: 'th-test', themeName: '검증군',
+    instanceId: 'src#h', cycleRole: 'host' });
+  const seedBlocked = runArchetypeCombo(themeOf({ comboAction: 'inflict', comboStatus: 'parasite' }),
+    hostOnly, state, BE.__test.helpers('player'));
+  check(S, 'inflict: 사이클을 못 거는 카드(host)면 불발',
+    seedBlocked === null && !state.bossMinions[0].statuses.parasite,
+    JSON.stringify(state.bossMinions[0].statuses));
+
+  // ② spread — 이미 걸린 것을 전장 전체로 퍼뜨린다 (확산축)
+  resetBoard({ playerMinions: [themedM('아A')],
+    bossMinions: [themedM('적A', { statuses: { corrosion: { turns: 3, value: 4 } } }),
+                  themedM('적B'), themedM('적C')] });
+  const sprOut = fireStatus('spread', 'corrosion');
+  check(S, 'spread: 상대 전장 전체로 퍼진다',
+    !!sprOut && state.bossMinions.every(m => !!m.statuses.corrosion),
+    JSON.stringify(state.bossMinions.map(m => Object.keys(m.statuses || {}))));
+  resetBoard({ playerMinions: [themedM('아A')], bossMinions: [themedM('적A'), themedM('적B')] });
+  check(S, 'spread: 아무도 안 걸렸으면 불발', fireStatus('spread', 'corrosion') === null);
+  // 사이클은 **숙주가 될 수 있는** 소환수에만 퍼진다 (기계에 기생충이 자라지 않는다)
+  resetBoard({ playerMinions: [themedM('아A')],
+    bossMinions: [themedM('적A', { statuses: { parasite: { turns: 3, value: 3 } } }),
+                  themedM('기계', { cycleRole: 'vector' })] });
+  fireStatus('spread', 'parasite');
+  check(S, 'spread: 숙주가 될 수 없는 소환수에는 사이클이 퍼지지 않는다',
+    !state.bossMinions[1].statuses.parasite, JSON.stringify(state.bossMinions[1].statuses));
+
+  // ③ harvest — 걸린 수에 비례해 회수한다 (회수축)
+  const harvestDmg = (n) => {
+    const foes = ['적A', '적B', '적C'].map((nm, i) =>
+      themedM(nm, i < n ? { statuses: { poison: { turns: 2, value: 8 } } } : {}));
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 },
+      playerMinions: [themedM('아A')], bossMinions: foes });
+    fireStatus('harvest', 'poison');
+    return 999 - state.currentBoss.currentHp;
+  };
+  const h1 = harvestDmg(1), h3 = harvestDmg(3);
+  check(S, `harvest: 걸린 수에 비례 (1체 ${h1} → 3체 ${h3})`, h1 > 0 && h3 > h1, `${h1} vs ${h3}`);
+  check(S, 'harvest: 걸린 적이 없으면 불발', harvestDmg(0) === 0);
+
+  // ④ cleanse — 해로운 것만 걷어낸다 (해제축: 게임에 해제 수단이 하나도 없었다)
+  resetBoard({ playerMaxShield: 0,
+    playerMinions: [themedM('아A', { statuses: { burn: { turns: 3, value: 6 }, symbiosis: { turns: 3, value: 2 } } })] });
+  applyStatus(BE.__test.statuses().player, 'vulnerable', 3);
+  const clOut = fireCombo('cleanse');
+  check(S, 'cleanse: 해로운 것은 걷고 이로운 것(공생)은 남긴다',
+    !!clOut && !state.playerMinions[0].statuses.burn &&
+    !!state.playerMinions[0].statuses.symbiosis && !BE.__test.statuses().player.vulnerable &&
+    state.playerMaxShield > 0,
+    `아A=${Object.keys(state.playerMinions[0].statuses)} 본체=${Object.keys(BE.__test.statuses().player)} 방어막=${state.playerMaxShield}`);
+  resetBoard({ playerMinions: [themedM('아A')] });
+  check(S, 'cleanse: 걷어낼 것이 없으면 불발', fireCombo('cleanse') === null);
+
+  // ⑤ fusion — 둘을 하나로 (합체축)
+  resetBoard({ playerMinions: [
+    themedM('아A', { attack: 10, defense: 2, maxHp: 30, currentHp: 25 }),
+    themedM('아B', { attack: 7, defense: 3, maxHp: 20, currentHp: 20 }),
+    minion({ name: '무관' })] });
+  const fuOut = fireCombo('fusion');
+  const fused = state.playerMinions[0];
+  check(S, 'fusion: 같은 카드군 둘이 하나로 합쳐지고 스탯이 합산된다',
+    !!fuOut && state.playerMinions.length === 2 &&
+    fused.attack === 17 && fused.defense === 5 && fused.currentHp === 45 && fused.maxHp === 50,
+    `${state.playerMinions.length}체 / ${fused.attack}/${fused.defense}/${fused.currentHp}/${fused.maxHp}`);
+  resetBoard({ playerMinions: [themedM('아A')] });
+  check(S, 'fusion: 같은 카드군이 2체 미만이면 불발', fireCombo('fusion') === null);
+
+  // ── PvP: 상태이상 축도 상대에게 전달돼야 한다 (안 실으면 거울이 다른 것을 건다)
+  const wired = typeof PSS.slimTheme === 'function'
+    ? PSS.slimTheme(themeOf({ comboAction: 'inflict', comboStatus: 'poison' }))
+    : null;
+  check(S, 'PvP 전송 카드군에 comboStatus가 실린다',
+    !!wired && wired.comboStatus === 'poison', wired ? JSON.stringify(wired) : 'slimTheme 미노출');
+
   // ── 프롬프트는 액션 표에서 **파생**된다 (손으로 베낀 목록이 드리프트했다) ──
   // 🐛 실측: card-pack.js의 두 목록이 서로 달랐다 — 한쪽은 8개, 다른 쪽은 14개.
   const allActions = Object.keys(ARCHETYPE_COMBO_ACTIONS).sort();
@@ -1205,6 +1344,11 @@ async function suiteCombos() {
     typeof AC.comboActionEnum === 'function' &&
     AC.comboActionEnum().split('|').sort().join(',') === allActions.join(','),
     typeof AC.comboActionEnum === 'function' ? AC.comboActionEnum() : '함수 없음');
+  check(S, 'comboStatusGuide()에 선택지가 전부 등장 (팩이 넣은 상태이상 포함)',
+    typeof AI.comboStatusGuide === 'function' &&
+    AI.comboStatusList().every(t => AI.comboStatusGuide().includes(t)),
+    typeof AI.comboStatusGuide === 'function'
+      ? AI.comboStatusList().filter(t => !AI.comboStatusGuide().includes(t)).join(',') : '함수 없음');
   check(S, 'comboActionGuide()에 모든 액션이 등장',
     typeof AC.comboActionGuide === 'function' &&
     allActions.every(a => AC.comboActionGuide().includes(a)),

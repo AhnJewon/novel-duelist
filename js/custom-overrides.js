@@ -4,6 +4,8 @@
 // 비워둔 항목만 LLM이 정한다. 지정한 값도 파워 예산 검증은 그대로 거친다.
 
 import { ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
+import { comboStatusList, describeStatusAxis } from './archetype-identity.js';
+import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
 
 /**
@@ -51,6 +53,7 @@ export function readCustomOverrides() {
     comboAction: v('custom-combo-action'),
     comboTrigger: v('custom-combo-trigger'),
     comboScaling: v('custom-combo-scaling'),
+    comboStatus: v('custom-combo-status'),      // 💫 상태이상 축 (DECISIONS #136)
     trapTrigger: v('custom-trap-trigger'),
     trapCondition: v('custom-trap-condition'),
     effectDesc: v('custom-effect-desc'),
@@ -90,6 +93,7 @@ export function customOverridesToPrompt(o) {
   if (o.comboAction) lines.push(`- 카드군 연계 액션(themeComboAction)은 "${o.comboAction}"로 할 것`);
   if (o.comboTrigger) lines.push(`- 연계 발동조건(comboTrigger)은 "${o.comboTrigger}"로 할 것`);
   if (o.comboScaling) lines.push(`- 연계 증가방식(comboScaling)은 "${o.comboScaling}"로 할 것`);
+  if (o.comboStatus) lines.push(`- 이 카드군이 다루는 상태이상(comboStatus)은 "${o.comboStatus}"로 할 것`);
   if (o.trapTrigger) lines.push(`- 함정 발동조건(trapTrigger)은 "${o.trapTrigger}"로 할 것`);
   if (o.trapCondition) lines.push(`- 함정 조건값(condition)은 "${o.trapCondition}"으로 할 것`);
   if (o.effectDesc) lines.push(`- 카드 효과는 이 요구를 **반드시 구현**할 것 (설명문이 아니라 skill의 효과 필드에 수치로): "${o.effectDesc}". 여러 효과를 적었으면 전부 넣는다 — 예산은 시스템이 마나로 정산한다.`);
@@ -137,6 +141,7 @@ export function applyCustomOverrides(data, o) {
   if (o.comboAction) out.themeComboAction = o.comboAction;
   if (o.comboTrigger) out.comboTrigger = o.comboTrigger;
   if (o.comboScaling) out.comboScaling = o.comboScaling;
+  if (o.comboStatus) out.comboStatus = o.comboStatus;
   if (o.trapTrigger) {
     out.trapTrigger = o.trapTrigger;
     out.cardType = 'trap';
@@ -183,6 +188,17 @@ export function refreshComboActionOptions() {
   sel.innerHTML = `<option value="">액션: AI 결정</option>` +
     [1, 2, 3, 4].map(t => byTier[t].join('')).join('');
   if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+
+  // 💫 상태이상 축도 같은 시점에. 목록은 STATUS_EFFECTS에서 유도하므로 팩이 넣은 것도 뜬다.
+  const stSel = document.getElementById('custom-combo-status');
+  if (!stSel) return;
+  const keepSt = stSel.value;
+  stSel.innerHTML = `<option value="">상태이상: AI 결정</option>` +
+    comboStatusList().map(t => {
+      const s = STATUS_EFFECTS[t];
+      return `<option value="${t}">${s.icon} ${escapeHtml(s.name)} — ${escapeHtml(describeStatusAxis(t))}</option>`;
+    }).join('');
+  if (keepSt && [...stSel.options].some(o => o.value === keepSt)) stSel.value = keepSt;
 }
 
 export function refreshCustomThemeOptions(archetypes = []) {

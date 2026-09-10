@@ -214,6 +214,106 @@ export const COMBO_TRIGGERS = {
   }
 };
 
+// ============================================================
+// 💫 상태이상 축 — 연계의 네 번째 축 (DECISIONS #136)
+// ------------------------------------------------------------
+// 예전에는 상태이상을 거는 연계가 `freeze` **하나**였고, 그래서 카드군이 무엇을 하든
+// 걸 수 있는 것은 빙결뿐이었다. "역병" 카드군도 "뇌전" 카드군도 빙결을 걸었다.
+//
+// 이제 카드군이 **무슨 상태이상을 다루는가**를 고른다. 액션(inflict·spread·harvest)이
+// 그 값을 읽으므로, 같은 액션이라도 카드군마다 완전히 다르게 느껴진다.
+//
+// 🎭 목록은 `STATUS_EFFECTS`를 **읽는 시점에** 유도한다 — 플레이버 팩이 추가한 상태이상도
+//    그대로 선택지가 된다 (규칙 26·109). 손으로 복제하지 마세요.
+// ============================================================
+
+import { STATUS_EFFECTS } from './status-effects.js';
+
+/** 연계가 걸 수 없는 것: 행동 봉쇄. 매 턴 터지는 연계에 한 턴 박탈은 과하다 (규칙 57·#84와 같은 사정). */
+function comboStatusAllowed(spec) {
+  return !!spec && !spec.blocksTurn;
+}
+
+/** 지금 고를 수 있는 상태이상 목록 (팩 포함). **읽는 시점에** 만든다. */
+export function comboStatusList() {
+  return Object.keys(STATUS_EFFECTS).filter(t => comboStatusAllowed(STATUS_EFFECTS[t]));
+}
+
+export const DEFAULT_COMBO_STATUS = 'shock';
+
+export function normalizeComboStatus(s) {
+  const list = comboStatusList();
+  if (list.includes(s)) return s;
+  return list.includes(DEFAULT_COMBO_STATUS) ? DEFAULT_COMBO_STATUS : list[0];
+}
+
+/**
+ * 이 상태이상이 하는 일 한 줄. **표의 플래그에서** 유도하므로 팩이 넣은 것도 설명이 나온다.
+ * 🐛 여기 문장을 손으로 적으면 #119(빙결이 약화가 된 뒤에도 팝업은 "행동 봉쇄"였다)가 재발한다.
+ */
+export function describeStatusAxis(type) {
+  const s = STATUS_EFFECTS[type];
+  if (!s) return '';
+  const axes = [];
+  if (s.dot) axes.push(s.ignoresShield ? '지속 피해(방어막 무시)' : '지속 피해');
+  if (s.weakensAttack) axes.push('공격력 약화');
+  if (s.weakensDefense) axes.push('방어력 약화');
+  if (s.chains) axes.push('진영 연쇄');
+  else if (s.bonusOnHit) axes.push('피격 시 추가 피해');
+  if (s.damageTakenMultiplier) axes.push(`받는 피해 ×${s.damageTakenMultiplier}`);
+  if (s.forcedTarget) axes.push('공격 대상 강제');
+  if (s.entityOnly) axes.push('소환수 전용');
+  return axes.join(' · ') || '특수';
+}
+
+/**
+ * 카드군 이름·설명에서 다루는 상태이상을 **추론한다.**
+ *
+ * 왜 필요한가: 이 축은 나중에 생겼다. 기존 카드군을 전부 기본값으로 밀면 "산란의 모체"가
+ * 감전을 다루게 된다 — 유저가 요청한 "카드군 컨셉에 맞게"의 정반대다.
+ * (`inferComboActionFromText`·`inferPlaystyle`과 같은 자리다)
+ *
+ * ⚠️ 한 글자 낱말은 넣지 마세요 (규칙 133) — "독"은 "독수리"·"고독"을 잡고,
+ *    "알"은 거의 모든 문장을 잡습니다. 두 글자 이상만.
+ */
+const STATUS_KEYWORD_HINTS = [
+  ['poison', ['맹독', '역병', '독액', '독초', '부패', '오염', '창궐']],
+  ['burn', ['화염', '홍련', '작열', '화상', '불꽃', '염화', '용암', '재앙의 불']],
+  ['shock', ['뇌전', '번개', '감전', '전격', '벼락', '천둥']],
+  ['freeze', ['빙결', '서리', '얼음', '한기', '동결', '설원']],
+  ['corrosion', ['부식', '산성', '침식', '녹슨', '삭아']],
+  ['charm', ['매혹', '유혹', '매료', '요염', '색욕']],
+  // 🐛 여기 '충'을 넣었더니 "보옥수" 카드군이 설명의 **"충전"** 때문에 기생이 됐다 (실측).
+  //    규칙 133이 말하는 그 함정이다 — 두 글자 이상만.
+  ['parasite', ['기생', '산란', '포자', '군체', '숙주', '벌레', '촉수', '유충']],
+  ['symbiosis', ['공생', '수태', '씨앗', '세계수', '개화', '결실', '풍요']],
+  ['vulnerable', ['저주', '취약', '파열', '균열', '나락', '심연']]
+];
+
+export function inferComboStatusFromText(text = '') {
+  const t = String(text || '');
+  const list = comboStatusList();
+  for (const [type, hints] of STATUS_KEYWORD_HINTS) {
+    if (!list.includes(type)) continue;      // 팩이 표를 갈아치웠을 수도 있다
+    if (hints.some(h => t.includes(h))) return type;
+  }
+  return normalizeComboStatus(null);
+}
+
+/** JSON 스키마에 넣을 enum 문자열 */
+export function comboStatusEnum() {
+  return comboStatusList().join('|');
+}
+
+/** LLM 프롬프트에 실을 상태이상 선택지 */
+export function comboStatusGuide() {
+  return comboStatusList().map(t => {
+    const s = STATUS_EFFECTS[t];
+    const where = s.beneficial ? ' ⚠️ 이로운 효과라 **아군에게** 걸린다' : '';
+    return `  * "${t}" ${s.icon} ${s.name} — ${describeStatusAxis(t)}${where}`;
+  }).join('\n');
+}
+
 export const COMBO_SCALINGS = {
   flat: {
     label: '고정',
@@ -263,7 +363,11 @@ export function describeCombo(theme, actionLabel = '연계') {
   const scale = COMBO_SCALINGS[normalizeScaling(theme.comboScaling)];
   const cond = trig.label === '항상' ? '카드를 낼 때' : `${trig.label}일 때`;
   const amount = scale.label === '고정' ? '' : ` (${scale.label})`;
-  return `${cond} ${actionLabel} 발동${amount}`;
+  // 💫 상태이상 축을 쓰는 카드군이면 무엇을 다루는지 함께 말한다 — 안 그러면 키워드 팝업이
+  //    "상태 부여 발동"이라고만 적어 유저가 무슨 상태이상인지 알 수 없다 (규칙 148).
+  const st = theme.comboStatus && STATUS_EFFECTS[theme.comboStatus];
+  const statusPart = st ? ` [${st.icon} ${st.name}]` : '';
+  return `${cond} ${actionLabel}${statusPart} 발동${amount}`;
 }
 // ============================================================
 // 🎯 연계 대상 범위 (Combo Scope)
@@ -498,7 +602,13 @@ export const PLAYSTYLE_BY_ACTION = {
   vanguard: 'turtle',        // 전열을 돌려 버틴다
   shieldToBlade: 'turtle',   // 벽으로 시작해 벽을 칼로 바꾼다
   plunder: 'toolbox',        // 상대 자원을 가로채는 대응형
-  pact: 'control'            // 미래를 담보로 무거운 카드를 빨리 꺼낸다
+  pact: 'control',           // 미래를 담보로 무거운 카드를 빨리 꺼낸다
+  // 💫 상태이상 축 (DECISIONS #136)
+  inflict: 'toolbox',        // 디버프를 깔아 판을 다스린다
+  spread: 'control',         // 판 전체를 물들인다
+  harvest: 'burn',           // 깔아 둔 디버프를 본체 피해로 회수한다
+  cleanse: 'turtle',         // 걷어내고 버틴다
+  fusion: 'ace'              // 둘을 합쳐 하나의 에이스로
 };
 
 export function normalizePlaystyle(p) {

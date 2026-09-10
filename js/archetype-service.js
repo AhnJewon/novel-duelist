@@ -7,7 +7,8 @@ import { evaluateCardPower, sanitizeAndClampCardData } from './config.js';
 import { nameMatchesType, fixCardName, forceTypeHead } from './card-naming.js';
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed,
-         normalizeComboScope, describeScope,
+         normalizeComboScope, describeScope, normalizeComboStatus,
+         inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag } from './archetype-identity.js';
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
@@ -418,6 +419,10 @@ export async function registerNewArchetype(themeData) {
     comboTrigger: normalizeTrigger(themeData.comboTrigger),
     comboScaling: normalizeScaling(themeData.comboScaling),
     comboScope: normalizeComboScope(themeData.comboScope),
+    // 💫 이 카드군이 다루는 상태이상 (inflict·spread·harvest가 읽는다) — DECISIONS #136
+    comboStatus: themeData.comboStatus || themeData.themeComboStatus
+      ? normalizeComboStatus(themeData.comboStatus || themeData.themeComboStatus)
+      : inferComboStatusFromText(`${trimmedName} ${trimmedKeyword} ${themeData.description || themeData.themeComboDesc || ''}`),
     comboScopeValue: themeData.comboScopeValue || 'unit',
     comboValue: themeData.comboValue || 8,
 
@@ -839,7 +844,7 @@ export function enforceKeywordInName(cardName = '', theme = null, cardType = 'un
 //    사용자가 쌓은 정보(별칭·시드·생성시각)는 보존한다.
 const DEFINITION_FIELDS = ['name', 'title', 'keyword', 'icon', 'badge', 'description',
                            'element', 'elements', 'elementPolicy', 'races',
-                           'comboAction', 'comboTrigger', 'comboScaling', 'synergy'];
+                           'comboAction', 'comboTrigger', 'comboScaling', 'comboStatus', 'synergy'];
 
 function syncDefaultArchetypeDefinitions() {
   const changes = [];
@@ -900,10 +905,20 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       || normalizeComboAction(arc.synergy && arc.synergy.type)
       || inferComboActionFromText(arc.description || '');
 
+    // 💫 상태이상 축은 나중에 생겼다(DECISIONS #136). 비워 두면 연계는 읽는 시점에 기본값을
+    //    쓰는데 **설명문에는 아무것도 안 적혀** "적힌 것과 다르게 동작"한다 — 명시적으로 채운다.
+    //    ⚠️ 비었거나 **기본값 그대로**일 때만 컨셉에서 다시 추론한다. 전부 기본값으로 밀면
+    //       "산란의 모체"가 감전을 다루게 된다 — 유저 요청("컨셉에 맞게")의 정반대다.
+    //       추론 결과가 값과 같아지면 멱등해진다.
+    const fixedStatus = (arc.comboStatus && arc.comboStatus !== DEFAULT_COMBO_STATUS)
+      ? normalizeComboStatus(arc.comboStatus)
+      : inferComboStatusFromText(`${arc.name || ''} ${arc.keyword || ''} ${arc.description || ''}`);
+
     const changes = [];
     if (fixedName !== arc.name) changes.push(`이름 "${arc.name}" → "${fixedName}"`);
     if (fixedKeyword !== arc.keyword) changes.push(`키워드 "${arc.keyword}" → "${fixedKeyword}"`);
     if (fixedAction !== arc.comboAction) changes.push(`콤보 "${arc.comboAction}" → "${fixedAction}"`);
+    if (fixedStatus !== arc.comboStatus) changes.push(`상태이상 축 "${arc.comboStatus || '없음'}" → "${fixedStatus}"`);
 
     if (changes.length === 0) continue;
 
@@ -911,6 +926,7 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       arc.name = fixedName;
       arc.keyword = fixedKeyword;
       arc.comboAction = fixedAction;
+      arc.comboStatus = fixedStatus;
       if (arc.synergy) arc.synergy.type = fixedAction;
     }
     log.push({ 카드군: before.name, 수정: changes.join(' / ') });

@@ -13,6 +13,7 @@ import { escapeHtml } from './dom-utils.js';
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
+import { comboStatusGuide, comboStatusEnum } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, describeCycleRole } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement } from './card-naming.js';
@@ -541,6 +542,10 @@ ${comboActionGuide()}
   * "any"       아무 아군 카드나 반응 (위력 60%) — **범용 카드 중심 덱**이 성립
   💡 범위가 넓을수록 위력이 낮아진다. 조건이 쉬운 만큼 값을 치르는 것이다.
   💡 element / cardType / any를 쓰면 범용 카드도 연계에 기여하므로 덱 구성이 다양해진다.
+- "comboStatus" (무슨 상태이상) — inflict·spread·harvest 액션이 읽는다. 카드군 컨셉에 맞게 고르라:
+${comboStatusGuide()}
+  💡 "역병" 카드군이면 poison, "뇌전"이면 shock, "부패"면 corrosion, "기생충"이면 parasite처럼
+     이름·설정과 이어지는 것을 고르라. 상태이상 축을 안 쓰는 액션이면 아무 값이나 무해하다.
 - "comboScaling" (얼마나):
   * "flat"    — 고정 위력
   * "perAlly" — 같은 카드군을 많이 깔수록 강해짐
@@ -587,6 +592,7 @@ Return ONLY JSON:
   "comboTrigger": "always|archetypePair|lowHp|bossShielded|handRich|lateGame|earlyGame",
   "comboScaling": "flat|perAlly|perTurn|perHand",
   "comboScope": "archetype|element|race|cardType|any",
+  "comboStatus": "${comboStatusEnum()}",
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",
   "cycleRole": "비우면 종족 기본값. none|host|vector|both. parasite 계열 statusEffect는 vector·both만, symbiosis는 host·both만 가질 수 있다",

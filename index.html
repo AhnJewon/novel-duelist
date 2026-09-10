@@ -697,6 +697,11 @@
                       <option value="perTurn">턴 수 비례</option>
                       <option value="perHand">손패 수 비례</option>
                     </select>
+                    <select id="custom-combo-status" class="bg-[#191d33] border border-brand-border rounded-lg px-2 py-1.5 text-[10.5px] text-white outline-none col-span-3">
+                      <!-- 💫 옵션은 refreshComboActionOptions()가 STATUS_EFFECTS에서 채운다 (팩 상태이상 포함).
+                           여기 손으로 적지 마세요 (DECISIONS #136) -->
+                      <option value="">상태이상: AI 결정</option>
+                    </select>
                   </div>
                 </div>
 

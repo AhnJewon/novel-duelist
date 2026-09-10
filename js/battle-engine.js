@@ -186,6 +186,10 @@ function helpersFor(side) {
       applyStatusRespectingScope(other.statuses, other.minions, labelOf(other), type, turns, value, allowBody),
     setSelfStatus: (type, turns, value, allowBody = false) =>
       applyStatusRespectingScope(side.statuses, side.minions, labelOf(side), type, turns, value, allowBody),
+    // 💫 본체 상태이상을 **읽고 지우는** 통로. 정화(cleanse) 연계가 쓴다.
+    //    쓰기는 위 setter로만 — 여기로 직접 적용하면 관문(applyStatusRespectingScope)을 우회한다.
+    selfStatuses: () => side.statuses,
+    foeStatuses: () => other.statuses,
     setSelfBuff: (type, val) => { side.buffs[type] = val; },
     // 로그는 늘 **내 화면** 기준이다 — 상대 카드가 "적"을 치면 그건 나다.
     //    selfLabel은 연계 배지에 "누구의 연계인가"를 붙인다 (내 것이면 비운다).

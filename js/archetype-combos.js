@@ -20,10 +20,14 @@
 //    키워드를 얹으면 밸런스를 잡을 수 없고 카드군의 정체성도 흐려진다.
 //    위력 조절은 '전개 수 비례'로만 한다 (chainDamage 참고).
 
-import { applyStatus } from './status-effects.js';
+import { applyStatus, clearStatus, STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
-import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope } from './archetype-identity.js';
+import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope,
+         normalizeComboStatus } from './archetype-identity.js';
 import { SLOT_CAP, HAND_CAP } from './battle-rules.js';
+// 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
+import { isCycleStatus } from './status-cycles.js';
+import { canSeedCycle, canReceiveCycleStatus } from './cycle-roles.js';
 
 // 기본 테마가 쓰던 예전 액션명 -> 정규 액션명
 export const COMBO_ACTION_ALIASES = {
@@ -85,6 +89,30 @@ export function belongsToTheme(card, theme) {
   return matchesScope(card, theme);
 }
 
+// ============================================================
+// 💫 상태이상 축을 쓰는 액션의 공용 부품 (DECISIONS #136)
+// ------------------------------------------------------------
+// 상태이상 자체의 규칙(어디에 걸리나·누가 걸 수 있나)은 status-effects·cycle-roles가
+// 이미 정한다. 여기서는 **어느 진영에** 거는가만 정한다.
+// ============================================================
+
+/** 이 카드군이 다루는 상태이상. 없거나 못 쓰는 값이면 정규화가 기본값을 준다. */
+function themeStatus(theme) {
+  return normalizeComboStatus(theme && theme.comboStatus);
+}
+
+/**
+ * 이로운 상태이상은 **내 쪽**에 건다 (규칙 141·143).
+ * 🐛 이걸 빠뜨리면 공생 카드군이 "적에게 아군 토큰을 선물하는" 카드가 된다.
+ */
+function statusGoesToSelf(type) {
+  const spec = STATUS_EFFECTS[type];
+  return !!(spec && spec.beneficial);
+}
+
+/** 상태이상 지속 턴. 봉쇄는 애초에 선택지에 없으므로(archetype-identity) 한 값이다. */
+const COMBO_STATUS_TURNS = 2;
+
 // ⚡ 새 축 액션의 상수. 액션 정의보다 **앞에** 둔다 — 뒤에 두면 TDZ를 밟기 쉽다.
 /** overload가 방출되기까지 필요한 발동 횟수 */
 export const OVERLOAD_THRESHOLD = 3;
@@ -140,19 +168,14 @@ export const ARCHETYPE_COMBO_ACTIONS = {
     }
   },
 
-  // 결빙 — 행동 봉쇄만. 드로우는 draw 카드군의 몫이다.
-  // 상태이상 관문이 상대 **최전방 소환수**에 건다 (본체는 행동 봉쇄 면역). 상대 전장이 비면 불발.
+  // 결빙 — 공격력 약화(#105). 상태이상 관문이 상대 **최전방 소환수**에 건다. 전장이 비면 불발.
+  //
+  // 📜 유산: 이제 이건 `inflict` + `comboStatus:'freeze'`의 특수한 경우다(DECISIONS #136).
+  //    키는 저장 호환 때문에 남기고 **구현은 공유한다** — 두 벌로 두면 반드시 갈라진다(#94).
+  //    새 카드군은 `inflict`를 쓰라. 재기준선: 1턴 → 2턴(일반 규칙과 같게).
   freeze: {
     label: '결빙', tier: 3,
-    run({ theme, helpers }) {
-      const { addBattleLog, audio, setFoeStatus } = helpers;
-      const applied = setFoeStatus('freeze', 1);
-      if (!applied) return null;
-      audio.playMagic();
-      addBattleLog(comboLog('blue', `❄️ [${escapeHtml(who(theme, helpers))} 결빙]`,
-        `${foeLabel(helpers)} 최전방 소환수를 1턴간 동결시켰습니다.`));
-      return { name: `${theme.name} 결빙`, triggered: true };
-    }
+    run(ctx) { return inflictStatus(ctx, 'freeze'); }
   },
 
   // 더블캐스트 예약 — 그것만 한다. (감전 부여 제거)
@@ -474,8 +497,172 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         `마나 +${gain}. 대가로 ${PACT_TURNS}턴간 받는 피해가 늘어납니다.`));
       return { name: `${theme.name} 대가의 계약`, triggered: true };
     }
+  },
+
+  // ── 💫 상태이상 축을 쓰는 연계 (DECISIONS #136) ───────────────
+  //
+  // 예전에는 상태이상을 다루는 연계가 `freeze` **하나**였다. 그래서 "역병" 카드군도
+  // "뇌전" 카드군도 걸 수 있는 것은 빙결뿐이었고, 상태이상 12종이 카드 효과에서만 쓰였다.
+  // 아래 넷은 카드군의 `comboStatus`를 읽으므로 **같은 액션이 카드군마다 다르게** 동작한다.
+
+  // 💫 부여 — 카드군이 다루는 상태이상을 건다. `freeze` 액션의 일반화다.
+  //    어디에 걸리는가(본체/최전방)는 엔진 관문이 정한다 — 여기서 다시 판단하지 않는다.
+  inflict: {
+    label: '상태 부여', tier: 2, usesStatus: true,
+    hint: '상태: 카드군의 comboStatus를 건다 (감전·기생·부식… 컨셉에 맞게 고르라)',
+    run(ctx) { return inflictStatus(ctx, themeStatus(ctx.theme)); }
+  },
+
+  // 🌊 전염 — 이미 걸린 것을 전장 **전체**로 퍼뜨린다.
+  //    상태이상을 결과가 아니라 **소재**로 쓰는 첫 액션이다. inflict와 짝이 되어
+  //    "하나 걸고 → 퍼뜨린다"는 2단 전개를 만든다. 아무도 안 걸렸으면 불발한다.
+  spread: {
+    label: '전염', tier: 3, usesStatus: true,
+    hint: '확산: 이미 걸린 comboStatus를 전장 전체로 퍼뜨린다 (하나도 없으면 불발)',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const type = themeStatus(theme);
+      const spec = STATUS_EFFECTS[type];
+      if (!spec) return null;
+      // 이로운 것은 내 전장에서, 해로운 것은 상대 전장에서 퍼진다
+      const board = (statusGoesToSelf(type) ? game.playerMinions : game.bossMinions) || [];
+      const src = board.find(m => m && m.statuses && m.statuses[type]);
+      if (!src) return null;
+      const cycle = isCycleStatus(type);
+      const seed = src.statuses[type];
+      let spreadTo = 0;
+      for (const m of board) {
+        if (m === src || !m || m.currentHp <= 0) continue;
+        // 🧬 기계에 기생충이 자라지 않는다 — 받을 수 없는 쪽은 건너뛴다 (규칙 118)
+        if (!canReceiveCycleStatus(m, cycle)) continue;
+        if (!m.statuses) m.statuses = {};
+        if (m.statuses[type]) continue;          // 이미 있으면 바꾸는 것이 없다
+        applyStatus(m.statuses, type, seed.turns, seed.value);
+        spreadTo++;
+      }
+      if (spreadTo === 0) return null;
+      audio.playMagic();
+      addBattleLog(comboLog('emerald', `🌊 [${escapeHtml(who(theme, helpers))} 전염]`,
+        `[${escapeHtml(src.name)}]의 ${spec.icon} ${spec.name}이(가) ${spreadTo}체에게 번졌습니다.`));
+      return { name: `${theme.name} 전염`, triggered: true };
+    }
+  },
+
+  // 🌾 수확 — 깔아 둔 상태이상을 **본체 피해로 회수한다.**
+  //    디버프에 값을 매기는 축이다. 걸린 수가 곧 위력이라 inflict·spread가 준비 동작이 된다.
+  harvest: {
+    label: '역병 수확', tier: 2, usesStatus: true,
+    hint: '회수: comboStatus에 걸린 수에 비례해 상대 본체를 친다 (아무도 없으면 불발)',
+    run({ theme, game, helpers, scale }) {
+      const { addBattleLog, audio, dealDamageToFoe } = helpers;
+      const type = themeStatus(theme);
+      const spec = STATUS_EFFECTS[type];
+      if (!spec) return null;
+      const board = (statusGoesToSelf(type) ? game.playerMinions : game.bossMinions) || [];
+      const afflicted = board.filter(m => m && m.statuses && m.statuses[type]).length;
+      if (afflicted === 0) return null;
+      // 로그에는 **실제로 들어간 값**을 찍는다 (규칙 30)
+      const dealt = dealDamageToFoe(scale(5 * afflicted), `${theme.name} 역병 수확`);
+      audio.playSlash();
+      addBattleLog(comboLog('red', `🌾 [${escapeHtml(who(theme, helpers))} 역병 수확]`,
+        dealt > 0
+          ? `${spec.icon} ${spec.name} ${afflicted}체를 거둬 ${foeLabel(helpers)}에게 ${dealt} 피해.`
+          : `${spec.icon} ${spec.name} ${afflicted}체를 거뒀지만 ${foeLabel(helpers)}의 방어가 받아냈습니다.`));
+      return { name: `${theme.name} 역병 수확`, triggered: true };
+    }
+  },
+
+  // 🕊️ 정화 — 내 본체·전장의 **해로운** 상태이상을 걷어내고 그만큼 방어막을 얻는다.
+  //    🐛 이 게임에는 상태이상 해제 수단이 **하나도 없었다** — `clearStatus`는 아무도 부르지
+  //       않는 죽은 코드였다(규칙 92와 같은 사정). 기생 사이클처럼 시간이 갈수록 나빠지는
+  //       것에 대응할 방법이 없었다는 뜻이다.
+  //    이로운 것(공생·결실)은 남긴다 — 그걸 걷으면 자기 카드군을 해체하는 셈이다.
+  cleanse: {
+    label: '정화', tier: 2,
+    hint: '해제: 내 본체·전장의 해로운 상태이상을 걷고 그 수만큼 방어막 (이로운 것은 남긴다)',
+    run({ theme, game, helpers, scale }) {
+      const { addBattleLog, audio, selfStatuses } = helpers;
+      const removed = [];
+      const purge = (statuses) => {
+        for (const t of Object.keys(statuses || {})) {
+          const spec = STATUS_EFFECTS[t];
+          if (!spec || spec.beneficial) continue;
+          clearStatus(statuses, t);
+          removed.push(spec.name);
+        }
+      };
+      if (typeof selfStatuses === 'function') purge(selfStatuses());
+      (game.playerMinions || []).forEach(m => purge(m && m.statuses));
+      if (removed.length === 0) return null;
+      const shield = scale(3 * removed.length);
+      game.playerMaxShield += shield;
+      audio.playShield();
+      addBattleLog(comboLog('cyan', `🕊️ [${escapeHtml(who(theme, helpers))} 정화]`,
+        `${removed.length}건(${escapeHtml([...new Set(removed)].join(', '))})을 걷어내고 방어막 +${shield}.`));
+      return { name: `${theme.name} 정화`, triggered: true };
+    }
+  },
+
+  // 🧬 융합 — 같은 카드군 소환수 둘을 합쳐 하나로. 슬롯을 비우고 몸을 키운다.
+  //    카드 둘을 하나로 바꾸는 축(합체)은 지금까지 없었다. 제물 강타와 달리 **잃지 않는다** —
+  //    스탯이 합쳐지므로 손해가 아니라 형태 변경이고, 대신 광역·다중 대상에 약해진다.
+  fusion: {
+    label: '융합', tier: 4,
+    hint: '합체: 같은 카드군 소환수 둘을 하나로 합친다 (스탯 합산, 슬롯 하나가 빈다)',
+    run({ theme, card, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const keyOf = (c) => c.instanceId || c.id || c.name;
+      const pool = (game.playerMinions || [])
+        .filter(m => m && m.currentHp > 0 && keyOf(m) !== keyOf(card) && belongsToTheme(m, theme));
+      if (pool.length < 2) return null;
+      const [base, fodder] = pool;
+      base.attack = (base.attack || 0) + (fodder.attack || 0);
+      base.defense = (base.defense || 0) + (fodder.defense || 0);
+      base.maxHp = (base.maxHp || 0) + (fodder.maxHp || 0);
+      base.currentHp = (base.currentHp || 0) + (fodder.currentHp || 0);
+      game.playerMinions = game.playerMinions.filter(m => m !== fodder);
+      audio.playSummon();
+      addBattleLog(comboLog('emerald', `🧬 [${escapeHtml(who(theme, helpers))} 융합]`,
+        `[${escapeHtml(fodder.name)}]이(가) [${escapeHtml(base.name)}]에 융합 — ` +
+        `${base.attack}/${base.defense}/${base.currentHp}.`));
+      return { name: `${theme.name} 융합`, triggered: true };
+    }
   }
 };
+
+/**
+ * 상태이상 하나를 건다. `inflict`와 (유산인) `freeze`가 공유한다.
+ *
+ * 어디에 걸리는가(본체 / 최전방 / 숙주 가능한 뒤쪽)는 **엔진 관문**이 정한다 —
+ * 여기서 다시 판단하면 규칙이 두 벌이 된다 (규칙 120).
+ */
+function inflictStatus({ theme, card, helpers }, type) {
+  const { addBattleLog, audio, setFoeStatus, setSelfStatus } = helpers;
+  const spec = STATUS_EFFECTS[type];
+  if (!spec) return null;
+
+  // 🧬 사이클은 **씨를 뿌릴 수 있는** 카드만 건다 (규칙 118·119).
+  //    조용히 불발하면 "연계가 고장났다"로 보이므로 이유를 남긴다.
+  if (isCycleStatus(type) && !statusGoesToSelf(type) && !canSeedCycle(card)) {
+    addBattleLog(`<div class="p-1 rounded-lg bg-slate-900/80 border border-slate-700 text-[10.5px] text-slate-400 my-0.5">` +
+      `${spec.icon} [${escapeHtml(who(theme, helpers))}] ${escapeHtml(spec.name)}은(는) 파종체만 걸 수 있습니다 — 불발.</div>`);
+    return null;
+  }
+
+  const toSelf = statusGoesToSelf(type);
+  const applied = toSelf
+    ? setSelfStatus(type, COMBO_STATUS_TURNS)
+    : setFoeStatus(type, COMBO_STATUS_TURNS);
+  if (!applied) return null;
+
+  audio.playMagic();
+  // ⚠️ **누구에게** 걸렸는지는 여기서 말하지 않는다 — 관문이 본체·최전방·숙주 가능한 뒤쪽 중
+  //    하나를 고르고 그 줄을 스스로 찍는다. 🐛 "바알에게 수정 2턴"이라 적고 실제로는 소환수
+  //    [적A]에게 걸린 로그가 나왔다(실기). 확실한 것은 **어느 진영인가**까지다 (규칙 30과 같은 사정).
+  addBattleLog(comboLog(toSelf ? 'emerald' : 'blue', `${spec.icon} [${escapeHtml(who(theme, helpers))} ${escapeHtml(spec.name)}]`,
+    `${toSelf ? '아군' : escapeHtml(foeLabel(helpers))} 쪽에 ${escapeHtml(spec.name)} ${COMBO_STATUS_TURNS}턴.`));
+  return { name: `${theme.name} ${spec.name}`, triggered: true };
+}
 
 // ============================================================
 // 🏅 연계 액션 등급 — 좋은 액션이 한쪽에 몰리지 않게
