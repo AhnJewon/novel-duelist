@@ -830,8 +830,9 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     잘라낸 태그는 화면에 알리세요 — 조용히 지우지 마세요.
     → [DECISIONS #125](docs/DECISIONS.md)
 
-159. **팩은 금지 목록에 더하기만 할 수 있습니다** (`pack.image.unsafePositive` → `mergeUnsafeTags`).
-    코드 바닥(`UNSAFE_CORE`)은 팩이 무엇을 주든 남습니다 — 팩 파일은 `.gitignore`로 빠지는
-    로컬 파일이라, 거기서 끌 수 있으면 장치가 아닙니다(#103과 같은 원칙). 어휘를 늘리고 싶으면
-    팩 쪽에 넣으세요 — 긍정 필터는 낱말이 많아도 화풍 대가가 없습니다.
+159. **금지 태그 목록의 주인은 팩입니다** (`pack.image.unsafePositive`). 기본 게임은 성인
+    생성을 하지 않으므로(rating이 늘 safe) 이 방어는 팩이 등급을 올렸을 때만 돕니다 —
+    어휘도 팩 소재에 걸리니 거기가 맞습니다. 코드에는 **필터 기계**(`stripUnsafeTags`)와,
+    팩이 목록을 **잊었을 때의 폴백**(`UNSAFE_FALLBACK`)만 둡니다. 빈 배열 선언은 "의도적으로
+    비웠다"로 존중하고, 선언 자체가 없으면 폴백이 뜹니다.
     → [DECISIONS #126](docs/DECISIONS.md)

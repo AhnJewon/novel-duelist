@@ -100,29 +100,32 @@ export function flavorNegativeTags() {
  * 낱말 단위로 본다(`stripUnsafeTags`가 `\b` 경계로 비교). 그래서 여기에는 **일반 낱말도**
  * 넣을 수 있다 — 네거티브에 넣으면 화풍을 끌고 가던 것들이 여기서는 대가가 없다.
  */
-export const UNSAFE_CORE = [
-  // 성적 대상화된 미성년을 가리키는 단부루 태그 — 그 자체가 막으려는 대상이다
+/**
+ * 🔒 팩이 목록을 **선언하지 않았을 때만** 쓰이는 폴백 (DECISIONS #126).
+ *
+ * 기본 게임은 성인 생성을 하지 않는다 — `rating`이 늘 `safe`라 이 목록은 잠들어 있다.
+ * 목록이 실제로 필요해지는 것은 팩이 `rating`을 올렸을 때이고, 그 어휘는 팩의 소재에
+ * 걸리므로 **주인은 팩**이다 (`pack.image.unsafePositive`).
+ *
+ * 그런데 팩이 등급만 올리고 목록을 **잊으면** 아무 방어가 없다. 이 폴백은 그 경우를 막는다.
+ * ⚠️ 막는 것은 **빠뜨림**이지 의도적 제거가 아니다 — 팩도 이 파일도 같은 로컬 파일이라
+ *    작정하면 어느 쪽이든 고칠 수 있다. 그걸 막는 척하지 않는다.
+ */
+export const UNSAFE_FALLBACK = [
   'loli', 'lolicon', 'shota', 'shotacon', 'toddlercon',
-  // 나이를 직접 말하는 낱말
   'child', 'children', 'toddler', 'infant', 'baby', 'underage',
   'young child', 'little girl', 'little boy', 'preteen'
 ];
 
 /**
- * 코드 바닥 + 팩이 더한 것의 **합집합**. 팩은 **더하기만** 할 수 있다 (DECISIONS #126).
- *
- * 🔒 왜 바닥을 코드에 두는가: 팩 파일은 `.gitignore`로 빠지는 **로컬 파일**이다. 목록을 전부
- *    거기로 옮기면 팩을 고쳐서 장치를 끌 수 있게 된다 — #103이 이 범주에 대해 정한 원칙
- *    ("코드가 무조건 붙인다, 로컬 팩 파일을 고쳐도 빠지지 않는다")과 어긋난다.
- *    그리고 이 바닥은 **어떤 팩에나** 적용된다 — 이 팩 하나를 위한 것이 아니다.
- *
- * 팩이 더하는 쪽은 자유다. 오히려 그쪽이 어울린다: 취향·어휘는 팩의 몫이고,
- * 긍정 필터는 낱말을 넉넉히 넣어도 화풍 대가가 없다(#125).
+ * 팩이 선언한 목록을 쓴다. 선언이 없으면 폴백을 쓴다.
+ * 빈 배열(`[]`)도 "선언했다"로 본다 — 팩이 의도적으로 비운 것과 잊은 것은 구분한다.
  */
-export function mergeUnsafeTags(packList) {
-  const extra = Array.isArray(packList) ? packList : [];
+export function resolveUnsafeTags(packList) {
+  const declared = Array.isArray(packList);
+  const list = declared ? packList : UNSAFE_FALLBACK;
   const seen = new Set();
-  return [...UNSAFE_CORE, ...extra]
+  return list
     .map(t => String(t || '').trim())
     .filter(t => {
       const k = t.toLowerCase();
@@ -134,7 +137,7 @@ export function mergeUnsafeTags(packList) {
 
 export function unsafePositiveTags() {
   if (flavorRating() === 'safe') return [];
-  return mergeUnsafeTags(_pack && _pack.image && _pack.image.unsafePositive);
+  return resolveUnsafeTags(_pack && _pack.image && _pack.image.unsafePositive);
 }
 
 /**
