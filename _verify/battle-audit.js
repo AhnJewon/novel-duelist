@@ -3920,11 +3920,11 @@ async function suiteImagePromptSpec() {
   // 🖼️ 부정도 **되쓴다** — 유저 몫만. 코드가 항상 붙이는 몫(negativeForced)은 명세에 넣지 않는다:
   //    명세는 "다음에 이대로 다시 보낼 것"이고 강제 항목은 그때 코드가 다시 붙이므로 이중이 된다.
   const recNeg = IPS.recordUsedPrompt({ mode: 'augment', positive: 'a', negative: 'hat' },
-    { positive: 'a, extra', negative: 'hat, monochrome', negativeForced: 'lowres, child' });
+    { positive: 'a, extra', negative: 'hat, monochrome', negativeForced: 'lowres, jpeg artifacts' });
   check(S, '되쓰기가 부정 칸에 **유저 몫**을 적는다 (SLM이 걸러낸 것 포함)',
     recNeg.negative === 'hat, monochrome', JSON.stringify(recNeg));
   check(S, '코드가 강제하는 부정은 명세에 들어가지 않는다 (이중 적용 방지)',
-    !/lowres|child/.test(recNeg.negative), JSON.stringify(recNeg));
+    !/lowres|jpeg/.test(recNeg.negative), JSON.stringify(recNeg));
 
   // ⑧ 확장기가 없으면(오프라인·목업) 적힌 것을 그대로 쓴다 — 불발보다 낫다
   const noExpand = await IPS.resolveImagePrompt({ positive: 'abc' }, { fallbackSeed: 'zzz' });
