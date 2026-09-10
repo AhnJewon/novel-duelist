@@ -3979,6 +3979,44 @@ async function suiteImagePromptSpec() {
     rf({ rating: 'explicit' }) === 'safe' && rf({}) === 'safe' && rf(null) === 'safe', '');
   check(S, 'safe를 요청하면 무엇이 있든 safe다',
     rf({ rating: 'safe', filterPrompt: fn, unsafePositive: ['a'] }) === 'safe', '');
+
+  // 🔒 필터가 **실제로 동작했는지**를 본다 — 실패하면 막는다(fail-closed) (DECISIONS #130).
+  //    🐛 예전엔 예외·잘못된 반환값이면 원문을 그대로 통과시켰다(fail-open). 등급은 높은 채로
+  //       안 걸러진 프롬프트가 전송됐다 — 선언이 아니라 동작을 봐야 한다(실측).
+  //    팩이 없는 환경에서는 등급이 safe라 이 경로를 타지 않으므로 검사가 자동으로 성립한다.
+  //    팩 파일이 없는 환경(공개 저장소 그대로)에서는 import가 실패한다 — 그때는 검사를 건너뛴다.
+  let packImg = null;
+  try {
+    const pm = await import('/js/flavor.local.js');
+    const pk = pm && (pm.default || pm.pack);
+    packImg = (pk && pk.image) || null;
+  } catch (e) { /* 팩 없음 */ }
+  const packImage = () => packImg;
+  const packLoaded = LFV.flavorRating() !== 'safe' && !!packImg;
+  const throwsOn = (patch) => {
+    if (!packLoaded) return true;   // 팩 없음 — 검사 대상 아님
+    let threw = false;
+    const undo = patch();
+    try { LFV.flavorFilterPrompt('zzzprobe'); } catch (e) { threw = true; } finally { undo(); }
+    return threw;
+  };
+  // 진짜 팩 객체를 잠시 갈아 끼우고 **반드시** 되돌린다 (규칙 122·134)
+  const swap = (fnNew) => {
+    const img = packImage();
+    if (!img) return () => {};
+    const keep = img.filterPrompt;
+    img.filterPrompt = fnNew;
+    return () => { img.filterPrompt = keep; };
+  };
+  check(S, '필터가 예외를 던지면 생성을 막는다 (조용히 통과시키지 않는다)',
+    throwsOn(() => swap(() => { throw new Error('probe'); })), '');
+  check(S, '필터가 규격에 맞지 않는 값을 돌려주면 생성을 막는다',
+    throwsOn(() => swap(() => 42)), '');
+  check(S, '규격에 맞으면 통과한다 (막기만 하는 것이 아니다)',
+    !packLoaded || (() => {
+      const undo = swap((p) => ({ prompt: p, removed: [] }));
+      try { return LFV.flavorFilterPrompt('zzzprobe').prompt === 'zzzprobe'; } finally { undo(); }
+    })(), '');
   check(S, 'safe 등급에서는 필터가 프롬프트를 건드리지 않는다',
     (() => { const t = 'anything, at, all'; const o = LFV.flavorFilterPrompt(t);
              return LFV.flavorRating() !== 'safe' || (o.prompt === t && o.removed.length === 0); })(),

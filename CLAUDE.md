@@ -838,3 +838,9 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     불가능하게 만듭니다(우회의 대가가 기능 상실). **이 조건을 풀지 마세요.**
     판정은 순수 함수 `ratingFor(image)`이므로 하네스가 임의 입력으로 검사합니다.
     → [DECISIONS #129](docs/DECISIONS.md)
+
+160. **등급이 올라간 경로에서 필터가 실패하면 막으세요** (fail-closed). 🐛 `try/catch`로 감싸
+    원문을 통과시키던 때는 등급은 높은 채 안 걸러진 프롬프트가 전송됐습니다 — `catch`가
+    "안전하게 넘어가기"처럼 보이지만 **이 경로에서 안전한 쪽은 중단**입니다. 상위 호출부가
+    이미 "생성 실패 → 목업 대체"를 처리하므로 결과는 그림이 안 나오는 것뿐입니다.
+    → [DECISIONS #130](docs/DECISIONS.md)

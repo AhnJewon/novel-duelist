@@ -118,16 +118,23 @@ export function flavorNegativeTags() {
 export function flavorFilterPrompt(prompt) {
   const text = String(prompt || '');
   if (flavorRating() === 'safe') return { prompt: text, removed: [] };
+
+  // 🔒 여기서부터는 등급이 올라간 경로다. 필터가 제 일을 못 하면 **막는다**(fail-closed).
+  //    🐛 예전에는 예외·잘못된 반환값이면 원문을 그대로 돌려줬다(fail-open). 그러면 등급은
+  //       `explicit`인데 프롬프트는 안 걸러진 채 전송된다 — #129와 같은 계열의 구멍이었다(실측).
+  //       "선언이 있는가"가 아니라 "실제로 동작했는가"를 봐야 한다.
+  let out;
   try {
-    const out = _pack.image.filterPrompt(text);
-    if (out && typeof out.prompt === 'string') {
-      return { prompt: out.prompt, removed: Array.isArray(out.removed) ? out.removed : [] };
-    }
-    if (typeof out === 'string') return { prompt: out, removed: [] };
+    out = _pack.image.filterPrompt(text);
   } catch (e) {
-    console.warn('[Flavor] 팩 필터가 예외를 냈습니다 — 프롬프트를 그대로 둡니다:', e.message);
+    throw new Error(`팩의 콘텐츠 필터가 실패해 이미지 생성을 중단했습니다: ${e.message}`);
   }
-  return { prompt: text, removed: [] };
+  if (out && typeof out.prompt === 'string') {
+    return { prompt: out.prompt, removed: Array.isArray(out.removed) ? out.removed : [] };
+  }
+  if (typeof out === 'string') return { prompt: out, removed: [] };
+  throw new Error('팩의 콘텐츠 필터가 규격에 맞지 않는 값을 돌려줘 이미지 생성을 중단했습니다.'
+    + ' ({ prompt, removed } 또는 문자열을 돌려주세요)');
 }
 
 /**
