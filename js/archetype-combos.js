@@ -85,6 +85,13 @@ export function belongsToTheme(card, theme) {
   return matchesScope(card, theme);
 }
 
+// ⚡ 새 축 액션의 상수. 액션 정의보다 **앞에** 둔다 — 뒤에 두면 TDZ를 밟기 쉽다.
+/** overload가 방출되기까지 필요한 발동 횟수 */
+export const OVERLOAD_THRESHOLD = 3;
+/** pact가 사는 마나와 치르는 취약 턴 */
+export const PACT_MANA = 2;
+export const PACT_TURNS = 2;
+
 // 액션 1개 = 구현 1개(run). ctx = { theme, card, game, helpers, allies, scale }
 export const ARCHETYPE_COMBO_ACTIONS = {
   // 덱에서 같은 카드군 카드를 패로 서치 — 그것만 한다.
@@ -337,6 +344,136 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         `[${escapeHtml(fodder.name)}]을(를) 제물로 바쳐 ${dmg} 피해!`));
       return { name: `${theme.name} 제물 강타`, triggered: true };
     }
+  },
+
+  // ── 🆕 없던 축을 여는 연계 (DECISIONS #135) ──────────────────
+  //
+  // 위 14개는 형태는 달라도 전부 **그 순간 끝나는 단발 효과**였다. 피해·방어막·드로우·
+  // 소환·파기 — 값만 다른 같은 문법이다. 그래서 카드군이 14가지가 아니라 "센 것 / 약한 것"
+  // 두 가지로 느껴졌다. 아래 다섯은 값이 아니라 **축**을 더한다.
+  //
+  //   축적 overload      — 유일하게 턴을 넘어 상태가 쌓인다
+  //   위치 vanguard      — 유일하게 최전방(=피격 대상)을 조작한다
+  //   전환 shieldToBlade — 유일하게 자기 방어막을 **소비**한다
+  //   탈취 plunder       — 유일하게 상대 자원을 내 것으로 만든다
+  //   지연 pact          — 유일하게 미래를 담보로 현재를 산다
+
+  // ⚡ 축적 — 발동마다 충전이 쌓이고 임계치에서만 방출한다.
+  //    "매 턴 조금"이 아니라 "세 번 참고 한 번 크게"다. 상대에게 세는 재미를,
+  //    쓰는 쪽에 치사 타이밍을 만든다.
+  overload: {
+    label: '과부하 충전', tier: 3,
+    hint: '축적: 발동할 때마다 충전되고 3번째에 한 번에 터진다',
+    run({ theme, helpers, scale }) {
+      const { addBattleLog, audio, dealDamageToFoe, charge } = helpers;
+      if (!charge) return null;   // 충전을 저장할 곳이 없으면 조용히 불발
+      const next = charge.get(theme.id) + 1;
+      if (next < OVERLOAD_THRESHOLD) {
+        charge.set(theme.id, next);
+        audio.playShield();
+        addBattleLog(comboLog('yellow', `⚡ [${escapeHtml(who(theme, helpers))} 과부하]`,
+          `충전 <b>${next}/${OVERLOAD_THRESHOLD}</b> — 아직 방출되지 않습니다.`));
+        return { name: `${theme.name} 과부하 충전`, triggered: true };
+      }
+      charge.set(theme.id, 0);
+      // ⚠️ 로그에는 **실제로 들어간 값**을 찍는다(규칙 30). 요청값을 찍으면 방어막·경감이
+      //    붙는 순간 로그가 거짓이 된다 — 실측으로 "21 피해"라 적고 14가 들어갔다.
+      const dealt = dealDamageToFoe(scale(30), `${theme.name} 과부하 방출`);
+      audio.playCrit();
+      addBattleLog(comboLog('red', `💥 [${escapeHtml(who(theme, helpers))} 과부하 방출]`,
+        dealt > 0
+          ? `충전 ${OVERLOAD_THRESHOLD}단계 완충 — ${foeLabel(helpers)}에게 <b>${dealt}</b> 피해!`
+          : `충전 ${OVERLOAD_THRESHOLD}단계 완충 — 그러나 ${foeLabel(helpers)}의 방어가 모두 받아냈습니다.`));
+      return { name: `${theme.name} 과부하 방출`, triggered: true };
+    }
+  },
+
+  // 🔄 위치 — 내 전열을 회전시켜 맨 뒤를 최전방으로 보낸다.
+  //    이 게임에서 최전방은 곧 **맞는 자리**다(대상 미지정 공격은 최전방을 친다).
+  //    그런데 그 자리를 바꾸는 수단이 지금까지 하나도 없었다 — 소환 순서가 곧 운명이었다.
+  //    ⚠️ 봇의 공격 단계는 슬롯 인덱스 스냅샷으로 돈다. 그 사이 회전이 일어나면 봇은
+  //       다른 소환수를 때린다 — 엔진이 canAttack을 다시 확인하므로 안전하고, 이건 버그가
+  //       아니라 이 기믹의 값이다.
+  vanguard: {
+    label: '선봉 교대', tier: 2,
+    hint: '위치: 내 전열을 회전시켜 맨 뒤를 최전방으로 (최전방 = 맞는 자리)',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const field = game.playerMinions || [];
+      if (field.length < 2) return null;
+      const wasFront = field[0];
+      field.unshift(field.pop());   // 게터가 같은 배열을 돌려주므로 제자리 회전으로 충분하다
+      audio.playSummon();
+      addBattleLog(comboLog('blue', `🔄 [${escapeHtml(who(theme, helpers))} 선봉 교대]`,
+        `[${escapeHtml(field[0].name)}]이(가) 선봉에 서고 [${escapeHtml(wasFront.name)}]은(는) 뒤로 물러납니다.`));
+      return { name: `${theme.name} 선봉 교대`, triggered: true };
+    }
+  },
+
+  // 🗡️ 전환 — 방어막 절반을 소진해 같은 카드군 소환수의 공격력으로 바꾼다.
+  //    방어막을 **쓰는** 액션이 하나도 없었다. 다들 쌓기만 했다.
+  //    벽 카드군이 마지막에 벽을 칼로 바꾸는 선택지가 생긴다.
+  shieldToBlade: {
+    label: '결계 전이', tier: 3,
+    hint: '전환: 내 방어막 절반을 소진해 같은 카드군 소환수의 공격력으로',
+    run({ theme, game, helpers, scale }) {
+      const { addBattleLog, audio } = helpers;
+      const shield = game.playerMaxShield || 0;
+      const targets = (game.playerMinions || []).filter(m => belongsToTheme(m, theme));
+      if (shield <= 0 || targets.length === 0) return null;
+      const spent = Math.max(1, Math.floor(shield / 2));
+      game.playerMaxShield = shield - spent;
+      const bonus = scale(Math.max(1, Math.round(spent / 4)));
+      targets.forEach(m => { m.attack = (m.attack || 0) + bonus; });
+      audio.playSlash();
+      addBattleLog(comboLog('yellow', `🗡️ [${escapeHtml(who(theme, helpers))} 결계 전이]`,
+        `방어막 ${spent}을(를) 칼날로 바꿔 ${targets.length}체의 공격력 +${bonus}. (잔여 방어막 ${game.playerMaxShield})`));
+      return { name: `${theme.name} 결계 전이`, triggered: true };
+    }
+  },
+
+  // 🪝 탈취 — 상대가 **다음에 뽑을** 카드를 가로챈다.
+  //    파기(handDisrupt)는 없애는 것이고 이건 내 것으로 만드는 것이다. 훔친 카드는
+  //    내 카드군이 아니니 내 연계에 기여하지 못한다 — 그게 이 액션의 값이다.
+  //    ⚠️ 덱의 **끝**이 맨 위다 (drawTo는 pop한다). 앞에서 가져가면 상대는 아무 손해가 없다.
+  plunder: {
+    label: '전리 탈취', tier: 3,
+    hint: '탈취: 상대가 다음에 뽑을 카드를 가로채 내 손패로',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      if ((game.playerHand || []).length >= HAND_CAP) return null;
+      const deck = game.bossDeck || [];
+      if (deck.length === 0) return null;
+      const stolen = deck.pop();
+      if (!stolen) return null;
+      game.playerHand.push(stolen);
+      audio.playDraw();
+      addBattleLog(comboLog('purple', `🪝 [${escapeHtml(who(theme, helpers))} 전리 탈취]`,
+        `${foeLabel(helpers)}이(가) 뽑을 <b>[${escapeHtml(stolen.name)}]</b>을(를) 가로챘습니다. (상대 덱 ${deck.length}장)`));
+      return { name: `${theme.name} 전리 탈취`, triggered: true };
+    }
+  },
+
+  // 📜 지연 — 지금 마나를 사고 **다음 두 턴**으로 값을 치른다.
+  //    ⚠️ "콤보 하나는 효과 하나만 한다"를 어기는 것처럼 보이지만, 이건 효과 둘이 아니라
+  //       **대가가 붙은 거래 하나**다. 원칙이 막으려던 건 공짜로 얹히는 프리미엄 키워드다.
+  //       마나가 꽉 찼으면 발동하지 않는다 — 이득 없이 취약만 사는 일은 없다.
+  //    취약은 본체에 허용된 상태이상이다(행동 봉쇄·지속 피해와 달리). 그래서 새 인프라가 필요 없다.
+  pact: {
+    label: '대가의 계약', tier: 4,
+    hint: '지연: 즉시 마나 +2, 대가로 자신이 2턴 취약해진다',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio, setSelfStatus } = helpers;
+      const room = (game.playerMaxMana || 0) - (game.playerMana || 0);
+      if (room <= 0) return null;
+      const gain = Math.min(PACT_MANA, room);
+      game.playerMana += gain;
+      setSelfStatus('vulnerable', PACT_TURNS);
+      audio.playMagic();
+      addBattleLog(comboLog('purple', `📜 [${escapeHtml(who(theme, helpers))} 대가의 계약]`,
+        `마나 +${gain}. 대가로 ${PACT_TURNS}턴간 받는 피해가 늘어납니다.`));
+      return { name: `${theme.name} 대가의 계약`, triggered: true };
+    }
   }
 };
 
@@ -371,6 +508,38 @@ export function actionsByTier() {
     grouped[spec.tier || 1].push(`${key}(${spec.label})`);
   }
   return grouped;
+}
+
+// ============================================================
+// 🧾 프롬프트에 실을 액션 안내 — **이 표에서 파생**한다
+// ------------------------------------------------------------
+// 🐛 예전엔 card-forge.js와 card-pack.js가 목록을 **손으로 베껴** 들고 있었고,
+//    card-pack.js 한 파일 안에서도 두 목록이 서로 달랐다 (한쪽 8개, 다른 쪽 14개).
+//    그래서 새 액션을 만들어도 LLM은 그것이 있는 줄 몰랐다 — 규칙 26·92와 같은 사정이다.
+// ============================================================
+
+/** JSON 스키마에 넣을 enum 문자열 ("search|chainDamage|…") */
+export function comboActionEnum() {
+  return Object.keys(ARCHETYPE_COMBO_ACTIONS).join('|');
+}
+
+/** 등급 안내 + 새 축 힌트. 프롬프트에 그대로 끼운다. */
+export function comboActionGuide() {
+  const grouped = actionsByTier();
+  const lines = [];
+  for (const t of [1, 2, 3, 4]) {
+    if (!grouped[t].length) continue;
+    lines.push(`  [${t}등급 ${COMBO_TIERS[t].label}] ${grouped[t].join(' · ')}`);
+  }
+  const hinted = Object.entries(ARCHETYPE_COMBO_ACTIONS).filter(([, s]) => s.hint);
+  if (hinted.length) {
+    lines.push('  🆕 아래 액션은 다른 것에 없는 **축**을 연다. 카드군 컨셉이 맞으면 적극적으로 쓰라:');
+    for (const [key, spec] of hinted) lines.push(`     - ${key}: ${spec.hint}`);
+  }
+  lines.push('  💡 3~4등급만 고르지 말 것. 카드군 대부분은 1~2등급이어야 게임이 굴러간다.');
+  lines.push('  💡 archetype*로 시작하는 액션은 **같은 카드군에만** 적용되는 특수 연계다.');
+  lines.push('     카드군 정체성을 살리고 싶으면 이쪽을 쓰라.');
+  return lines.join('\n');
 }
 
 // 별칭/구버전 액션명을 정규 액션명으로. 알 수 없으면 null.

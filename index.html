@@ -676,21 +676,9 @@
                   <label class="block text-[10.5px] font-bold text-slate-400 mb-1">⚡ 카드군 연계</label>
                   <div class="grid grid-cols-3 gap-2">
                     <select id="custom-combo-action" class="bg-[#191d33] border border-brand-border rounded-lg px-2 py-1.5 text-[10.5px] text-white outline-none">
+                      <!-- ⚡ 옵션은 refreshComboActionOptions()가 ARCHETYPE_COMBO_ACTIONS에서 채운다.
+                           여기 손으로 적지 마세요 — 액션을 추가해도 연성소에서 고를 수 없게 됩니다 (DECISIONS #135) -->
                       <option value="">액션: AI 결정</option>
-                      <option value="manaCharge">마력 공명 (1)</option>
-                      <option value="chainDamage">연쇄 폭격 (1)</option>
-                      <option value="shieldHeal">수호 결계 (1)</option>
-                      <option value="search">덱 서치 (2)</option>
-                      <option value="draw">영혼 회수 (2)</option>
-                      <option value="archetypeRally">카드군 결집 (2)</option>
-                      <option value="archetypeGuard">카드군 수호 (2)</option>
-                      <option value="freeze">결빙 (3)</option>
-                      <option value="specialSummon">특수 소환 (3)</option>
-                      <option value="archetypeSalvage">카드군 회수 (3)</option>
-                      <option value="shieldBreak">결계 파쇄 (3)</option>
-                      <option value="handDisrupt">패 교란 (3)</option>
-                      <option value="doubleCast">과충전 (4)</option>
-                      <option value="sacrificeStrike">제물 강타 (4)</option>
                     </select>
                     <select id="custom-combo-trigger" class="bg-[#191d33] border border-brand-border rounded-lg px-2 py-1.5 text-[10.5px] text-white outline-none">
                       <option value="">조건: AI 결정</option>

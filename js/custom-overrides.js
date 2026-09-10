@@ -3,6 +3,9 @@
 // 사용자가 카드군·키워드·등급·마나·스탯·연계·함정조건을 직접 지정할 수 있다.
 // 비워둔 항목만 LLM이 정한다. 지정한 값도 파워 예산 검증은 그대로 거친다.
 
+import { ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
+import { escapeHtml } from './dom-utils.js';
+
 /**
  * 🎛️ 연성소 세부 커스터마이즈 값 수집.
  * 비어 있는 항목은 null — LLM이 알아서 정한다.
@@ -162,7 +165,30 @@ export function applyCustomOverrides(data, o) {
 // ============================================================
 
 /** 카드군 선택기를 현재 DB로 채운다. 연성소 탭을 열 때마다 호출한다. */
+/**
+ * ⚡ 연계 액션 셀렉트를 **표에서** 채운다.
+ *
+ * 🐛 예전엔 index.html이 14개 option을 손으로 들고 있었다. 액션을 추가해도 연성소에서는
+ *    고를 수 없었고(프롬프트 목록과 조용히 갈라진다 — 규칙 26·92), 등급 표기도 따로였다.
+ */
+export function refreshComboActionOptions() {
+  const sel = document.getElementById('custom-combo-action');
+  if (!sel) return;
+  const keep = sel.value;
+  const byTier = { 1: [], 2: [], 3: [], 4: [] };
+  for (const [key, spec] of Object.entries(ARCHETYPE_COMBO_ACTIONS)) {
+    byTier[spec.tier || 1].push(
+      `<option value="${key}">${escapeHtml(spec.label)} (${spec.tier || 1})</option>`);
+  }
+  sel.innerHTML = `<option value="">액션: AI 결정</option>` +
+    [1, 2, 3, 4].map(t => byTier[t].join('')).join('');
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+
 export function refreshCustomThemeOptions(archetypes = []) {
+  // 액션 목록도 같은 시점에 맞춘다 — 연성소를 열 때마다 표와 동기된다
+  refreshComboActionOptions();
+
   const sel = document.getElementById('custom-theme-select');
   if (!sel) return;
 

@@ -51,14 +51,30 @@ export function endsWithBatchim(token) {
   return hasBatchim(last);
 }
 
+/**
+ * 종성이 ㄹ인가. 로/으로는 다른 조사와 규칙이 다르다.
+ *
+ * 🐛 `['으로','로']`을 을/를과 같은 짝으로 다뤘더니 **ㄹ받침에 '으로'를 붙였다**:
+ *    "칼날로 바꿔" → "칼날으로 바꿔". 한국어는 ㄹ받침 뒤에도 '로'를 쓴다
+ *    (칼날로·서울로·물로). '으로'는 **ㄹ이 아닌** 받침에만 붙는다.
+ */
+function endsWithRieul(token) {
+  const s = String(token || '').trim();
+  const last = s[s.length - 1];
+  if (!last) return false;
+  const code = last.charCodeAt(0);
+  if (code < 0xAC00 || code > 0xD7A3) return false;
+  return (code - 0xAC00) % 28 === 8;   // 종성 8 = ㄹ
+}
+
 // ── 조사 짝 ──────────────────────────────────────────────────
-//    [받침 있을 때, 받침 없을 때]
+//    [받침 있을 때, 받침 없을 때, (선택) 받침 있어도 뒤쪽을 쓰는 예외]
 const PARTICLE_PAIRS = [
   ['을', '를'],
   ['이', '가'],
   ['은', '는'],
   ['과', '와'],
-  ['으로', '로']
+  ['으로', '로', endsWithRieul]
 ];
 
 /**
@@ -70,13 +86,15 @@ const PARTICLE_PAIRS = [
  */
 export function fixParticles(text) {
   let out = String(text || '');
-  for (const [withB, noB] of PARTICLE_PAIRS) {
+  for (const [withB, noB, except] of PARTICLE_PAIRS) {
     // 조사 뒤에 한글이 바로 붙으면 조사가 아니라 단어의 일부일 수 있다.
     // (예: "은신" 의 '은') → 뒤가 공백·문장부호·끝일 때만 고친다.
     const re = new RegExp(`([가-힣0-9])(${withB}|${noB})(?=[\\s.,)]|$)`, 'g');
     out = out.replace(re, (m, prev, p) => {
       const b = endsWithBatchim(prev);
       if (b === null) return m;
+      // ㄹ받침 예외(로/으로): 받침이 있어도 짧은 쪽을 쓴다
+      if (b && typeof except === 'function' && except(prev)) return prev + noB;
       return prev + (b ? withB : noB);
     });
   }

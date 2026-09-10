@@ -195,7 +195,16 @@ function helpersFor(side) {
     foeHp: () => other.hp,
     foeMaxHp: () => other.maxHp,
     // 상대 손패 무작위 파기 — 반드시 battleRng를 거쳐야 PvP가 어긋나지 않는다
-    discardFromFoe: () => discardRandom(other, battleRng())
+    discardFromFoe: () => discardRandom(other, battleRng()),
+    // ⚡ 카드군 연계 충전 — 이 진영의 것만 읽고 쓴다 (overload 연계).
+    //    버프에 사는 이유: 전투 전용 상태이므로 저장에 새지 않고, initBattle이 함께 비운다.
+    charge: {
+      get: (key) => (side.buffs.charges && side.buffs.charges[key]) || 0,
+      set: (key, n) => {
+        if (!side.buffs.charges) side.buffs.charges = {};
+        side.buffs.charges[key] = n;
+      }
+    }
   };
 }
 

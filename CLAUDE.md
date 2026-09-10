@@ -90,7 +90,7 @@
 
 | 하고 싶은 것 | 고칠 파일 |
 |---|---|
-| 새 카드군 연계 추가 | `js/archetype-combos.js` **한 곳** |
+| 새 카드군 연계 추가 | `js/archetype-combos.js` + `PLAYSTYLE_BY_ACTION`(archetype-identity.js) — 프롬프트·셀렉트는 파생된다 |
 | 카드군 속성 정책 / 발동조건 / 증가방식 | `js/archetype-identity.js` **한 곳** |
 | 카드군 플레이스타일 (덱 설계도) | `js/archetype-identity.js`의 `ARCHETYPE_PLAYSTYLES` |
 | 건축물 패시브 · 오라 | `js/config.js`의 `buildStructurePassive` + `js/battle-engine.js`의 오라 계산 |
@@ -880,3 +880,22 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 167. **SLM(TIPO)은 상황을 만들지 못합니다 — 태그를 늘릴 뿐입니다.** 장면은 **LLM의 `visualSeeds`**와
     **타입 표의 `pose`**에서 와야 합니다. 그림이 심심하면 SLM을 의심하기 전에 그 둘이 실제로
     전달되는지 보세요. → [DECISIONS #134](docs/DECISIONS.md)
+
+168. **연계 액션 목록을 손으로 적지 마세요 — 표에서 파생됩니다.** 프롬프트 안내는
+    `comboActionGuide()`, JSON enum은 `comboActionEnum()`, 연성소 셀렉트는
+    `refreshComboActionOptions()`입니다. 🐛 사본이 **셋**이었고 이미 갈라져 있었습니다
+    (`card-pack.js` 한 파일 안에서 8개 vs 14개, `index.html`이 또 14개). 새 액션을 추가하면
+    `PLAYSTYLE_BY_ACTION`도 채우세요 — 빠지면 조용히 `control`로 떨어집니다.
+    → [DECISIONS #135](docs/DECISIONS.md)
+
+169. **새 연계는 값이 아니라 축을 더하세요.** 피해·방어막·드로우를 하나 더 만드는 것은
+    카드군을 늘리지 않습니다 — 14종이 "센 것/약한 것" 두 가지로 느껴졌던 이유입니다.
+    지금 열려 있는 축: 축적(`overload`) · 위치(`vanguard`) · 전환(`shieldToBlade`) ·
+    탈취(`plunder`) · 지연(`pact`). 새 축을 열 때 **훅을 만들기 전에 기존 인프라로
+    표현할 수 있는지** 보세요 — 지연은 본체에 허용된 취약으로 표현됐습니다.
+    → [DECISIONS #135](docs/DECISIONS.md)
+
+170. **`로`/`으로`는 ㄹ받침 예외가 있습니다.** 을/를과 같은 짝으로 다루면 "칼날으로"가
+    나옵니다 — ㄹ받침 뒤에는 `로`입니다(칼날로·서울로·물로). 플레이버 팩이 낱말을 바꾼 뒤
+    이 교정기를 태우므로 팩을 켠 **모든** 문장이 영향을 받습니다.
+    → [DECISIONS #135](docs/DECISIONS.md)

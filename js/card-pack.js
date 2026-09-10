@@ -11,6 +11,8 @@ import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js'
 import { registerNewArchetype, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
 import { escapeHtml } from './dom-utils.js';
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
+// ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
+import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, describeCycleRole } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement } from './card-naming.js';
@@ -521,13 +523,7 @@ ${archetypeRule}
 ⚡ ARCHETYPE UNIQUE COMBO (카드군 고유 연계):
 연계는 [무엇을] × [언제] × [얼마나] 세 축으로 정한다. 카드군마다 다르게 지어라.
 - "themeComboAction" (무엇을) — 등급이 높을수록 강한 대신 위력 기본치가 낮아진다:
-  [1등급 기본] manaCharge(마력 공명) · chainDamage(연쇄 폭격) · shieldHeal(수호 결계)
-  [2등급 준수] search(덱 서치) · draw(영혼 회수) · archetypeRally(카드군 결집) · archetypeGuard(카드군 수호)
-  [3등급 강력] freeze(결빙) · specialSummon(특수 소환) · archetypeSalvage(카드군 회수) · shieldBreak(결계 파쇄) · handDisrupt(패 교란)
-  [4등급 최상] doubleCast(과충전) · sacrificeStrike(제물 강타)
-  💡 3~4등급만 고르지 말 것. 카드군 대부분은 1~2등급이어야 게임이 굴러간다.
-  💡 archetype*로 시작하는 액션은 **같은 카드군에만** 적용되는 특수 연계다.
-     카드군 정체성을 살리고 싶으면 이쪽을 쓰라.
+${comboActionGuide()}
 - "comboTrigger" (언제 발동):
   * "always"        — 카드를 낼 때마다 (무난하지만 개성 없음)
   * "archetypePair" — 같은 카드군이 필드에 2장 이상일 때만 (전개형 카드군)
@@ -577,7 +573,7 @@ Guidelines (100% CREATIVE FREEDOM):
 - Invent a concise, authentic Korean card name (strictly 2 to 4 Korean words, MAXIMUM 12 Korean characters). Do NOT use repetitive formulas or rigid templates.
 ${buildNamingRule(cardType)}
 - Strict integer values only (NEVER use % percentages).
-- Assign to an existing archetype above or create a new archetype keyword ("themeName", "themeKeyword", "themeComboAction": "search|chainDamage|manaCharge|shieldHeal|freeze|doubleCast|draw|specialSummon").
+- Assign to an existing archetype above or create a new archetype keyword ("themeName", "themeKeyword", "themeComboAction": "${comboActionEnum()}").
 ${packDirective}
 Return ONLY JSON:
 {
@@ -595,7 +591,7 @@ Return ONLY JSON:
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",
   "cycleRole": "비우면 종족 기본값. none|host|vector|both. parasite 계열 statusEffect는 vector·both만, symbiosis는 host·both만 가질 수 있다",
   "comboScopeValue": "comboScope가 cardType일 때만: unit|spell|structure|trap",
-  "themeComboAction": "search|chainDamage|manaCharge|shieldHeal|freeze|doubleCast|draw|specialSummon|archetypeRally|archetypeSalvage|archetypeGuard|shieldBreak|handDisrupt|sacrificeStrike",
+  "themeComboAction": "${comboActionEnum()}",
   "themeComboDesc": "TCG 상호 연계 효과 설명",
   "visualSeeds": "이 카드의 그림을 묘사하는 영어 구절. 완성된 태그 목록이 아니라 핵심만 (위 그림 지시를 따를 것)",
   "skillName": "독창적인 스킬명",

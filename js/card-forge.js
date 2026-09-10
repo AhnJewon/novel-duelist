@@ -9,6 +9,8 @@ import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-p
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
 import { findMatchingArchetype, registerNewArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName } from './archetype-service.js';
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
+// ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
+import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, describeCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { escapeHtml } from './dom-utils.js';   // 셀렉트 옵션에 팩 이름이 들어간다 (금지사항 3)
@@ -17,7 +19,7 @@ import { validateCardPlan, buildRetryDirective, validateRequestedEffects } from 
 import { applyLlmDescription } from './card-describe.js';
 import { proposeArchetype } from './archetype-proposal.js';
 import { cardTypeRules, cardTypeStatRule, cardTypeVisualRule } from './card-type-rules.js';
-import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides } from './custom-overrides.js';
+import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides, refreshComboActionOptions } from './custom-overrides.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective } from './card-design-roll.js';
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
@@ -312,13 +314,7 @@ ${knownThemes}
 ⚡ ARCHETYPE UNIQUE COMBO (카드군 고유 연계):
 연계는 [무엇을] × [언제] × [얼마나] 세 축으로 정한다. 카드군마다 다르게 지어라.
 - "themeComboAction" (무엇을) — 등급이 높을수록 강한 대신 위력 기본치가 낮아진다:
-  [1등급 기본] manaCharge(마력 공명) · chainDamage(연쇄 폭격) · shieldHeal(수호 결계)
-  [2등급 준수] search(덱 서치) · draw(영혼 회수) · archetypeRally(카드군 결집) · archetypeGuard(카드군 수호)
-  [3등급 강력] freeze(결빙) · specialSummon(특수 소환) · archetypeSalvage(카드군 회수) · shieldBreak(결계 파쇄) · handDisrupt(패 교란)
-  [4등급 최상] doubleCast(과충전) · sacrificeStrike(제물 강타)
-  💡 3~4등급만 고르지 말 것. 카드군 대부분은 1~2등급이어야 게임이 굴러간다.
-  💡 archetype*로 시작하는 액션은 **같은 카드군에만** 적용되는 특수 연계다.
-     카드군 정체성을 살리고 싶으면 이쪽을 쓰라.
+${comboActionGuide()}
 - "comboTrigger" (언제 발동):
   * "always"        — 카드를 낼 때마다 (무난하지만 개성 없음)
   * "archetypePair" — 같은 카드군이 필드에 2장 이상일 때만 (전개형 카드군)
@@ -1091,6 +1087,8 @@ export function populateForgeSelects() {
   };
   fill('forge-race', '🎲 AI 결정', Object.entries(RACE_CONFIG));
   fill('forge-cycle-role', '🎲 종족 기본값', Object.entries(CYCLE_ROLES));
+  // ⚡ 연계 액션 목록도 표에서 채운다 — index.html이 손으로 들고 있던 것을 옮겼다 (DECISIONS #135)
+  refreshComboActionOptions();
 
   // 🖼️ 프롬프트 편집기도 여기서 만든다 — 부팅 때 한 번. 기본값은 **전부 비어 있음**이고,
   //    비어 있음이 곧 "TIPO가 알아서" 라는 뜻이다 (DECISIONS #120).

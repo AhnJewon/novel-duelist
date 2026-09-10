@@ -477,6 +477,30 @@ export const ARCHETYPE_PLAYSTYLES = {
 
 export const DEFAULT_PLAYSTYLE = 'control';
 
+/**
+ * 연계 액션 → 플레이스타일. **가장 강한 신호**라 이름·설명보다 먼저 본다.
+ *
+ * ⚠️ 키는 archetype-combos.js의 `ARCHETYPE_COMBO_ACTIONS`와 **정확히** 같아야 한다.
+ *    (한 번 'guard'/'summon'/'negate' 같은 없는 이름을 써서 전부 기본값으로 떨어졌다)
+ *    새 액션을 추가하면 여기도 채우세요 — 빠지면 이름·설명이 비었을 때 조용히
+ *    control로 떨어져 새 액션 카드군이 전부 같은 성격이 됩니다 (하네스가 순회해 잡습니다).
+ */
+export const PLAYSTYLE_BY_ACTION = {
+  shieldHeal: 'turtle',      archetypeGuard: 'turtle',
+  specialSummon: 'swarm',    draw: 'swarm',          doubleCast: 'swarm',
+  chainDamage: 'burn',       shieldBreak: 'burn',
+  freeze: 'toolbox',         handDisrupt: 'toolbox', search: 'toolbox',
+  // 마력 공명은 램프다 — 마나를 불려 무거운 카드를 빨리 꺼내는 쪽이 자연스럽다
+  manaCharge: 'control',     archetypeSalvage: 'control',
+  archetypeRally: 'ace',     sacrificeStrike: 'ace',
+  // 🆕 새 축 (DECISIONS #135)
+  overload: 'burn',          // 세 번 참고 한 번 크게 — 본체를 태워 끝낸다
+  vanguard: 'turtle',        // 전열을 돌려 버틴다
+  shieldToBlade: 'turtle',   // 벽으로 시작해 벽을 칼로 바꾼다
+  plunder: 'toolbox',        // 상대 자원을 가로채는 대응형
+  pact: 'control'            // 미래를 담보로 무거운 카드를 빨리 꺼낸다
+};
+
 export function normalizePlaystyle(p) {
   return ARCHETYPE_PLAYSTYLES[p] ? p : null;
 }
@@ -495,19 +519,7 @@ export function inferPlaystyle(theme = {}) {
   const text = `${theme.name || ''} ${theme.description || ''} ${theme.keyword || ''}`;
   const action = theme.comboAction || '';
 
-  // 연계 액션이 가장 강한 신호다
-  // ⚠️ 여기 문자열은 archetype-combos.js의 ARCHETYPE_COMBO_ACTIONS 키와 **정확히** 같아야 한다.
-  //    (한 번 'guard'/'summon'/'negate' 같은 없는 이름을 써서 전부 기본값으로 떨어진 적이 있다)
-  const BY_ACTION = {
-    shieldHeal: 'turtle',      archetypeGuard: 'turtle',
-    specialSummon: 'swarm',    draw: 'swarm',          doubleCast: 'swarm',
-    chainDamage: 'burn',       shieldBreak: 'burn',
-    freeze: 'toolbox',         handDisrupt: 'toolbox', search: 'toolbox',
-    // 마력 공명은 램프다 — 마나를 불려 무거운 카드를 빨리 꺼내는 쪽이 자연스럽다
-    manaCharge: 'control',     archetypeSalvage: 'control',
-    archetypeRally: 'ace',     sacrificeStrike: 'ace'
-  };
-  if (BY_ACTION[action]) return BY_ACTION[action];
+  if (PLAYSTYLE_BY_ACTION[action]) return PLAYSTYLE_BY_ACTION[action];
 
   // 그다음은 이름·설명의 어휘
   if (/방어|수호|요새|성벽|철벽|방벽|가호|성역/.test(text)) return 'turtle';

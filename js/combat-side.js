@@ -71,7 +71,11 @@ export function createBuffs() {
     //       전투 끝까지 영구였다(초기화도 안 됨). 버프로 두면 양 진영이 가질 수 있고
     //       턴 시작마다 줄어든다.
     thorns: 0,
-    thornsTurns: 0
+    thornsTurns: 0,
+    // ⚡ 카드군 연계 충전 { [themeId]: 횟수 }. overload 연계가 턴을 넘어 쌓는다.
+    //    진영별 버프에 두므로 양 진영이 각자 쌓고, initBattle·__test.reset()이 함께 비운다.
+    //    ⚠️ state에 두지 않는다 — 전투 전용 상태다 (저장 구조 변경 없음).
+    charges: {}
   };
 }
 

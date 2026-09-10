@@ -38,6 +38,9 @@ import * as DR2 from '/js/dan-tag-gen.js';                   // 🏷️ 태그 �
 import * as CTR from '/js/card-type-rules.js';                // 🖼️ 타입별 규칙·그림 지시 (DECISIONS #134)
 import * as CN from '/js/card-naming.js';                    // 🏷️ 작명 규칙·속성 정합
 import * as ARS from '/js/archetype-service.js';              // ⚜️ 카드군 미리 고르기
+import * as AC from '/js/archetype-combos.js';                // ⚡ 연계 액션 표·프롬프트 파생 (DECISIONS #135)
+import * as AI from '/js/archetype-identity.js';              // 🎭 플레이스타일 추론
+import * as KG from '/js/korean-grammar.js';                  // 🇰🇷 조사 교정 (로/으로)
 import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 프롬프트 조립
 import * as CFG from '/js/config.js';                        // 예산·정산 (기본 카드 검사)
 import { DEFAULT_STARTER_CARDS as STARTERS } from '/js/data.js';
@@ -1086,6 +1089,140 @@ async function suiteCombos() {
   check(S, '특수 소환 토큰: summonedTurn·statuses·instanceId 보유',
     !!tok && tok.summonedTurn === 4 && tok.canAttack === false && typeof tok.statuses === 'object' && !!tok.instanceId,
     tok ? JSON.stringify({ st: tok.summonedTurn, s: !!tok.statuses, id: !!tok.instanceId }) : '토큰 없음');
+  // ── 🆕 독창 기믹 5축 (DECISIONS #135) ───────────────────────
+  // 기존 14액션은 전부 "그 순간 끝나는 단발 효과"였다. 아래 다섯은 각각
+  // 지금까지 **없던 축**을 연다: 축적 / 위치 / 전환 / 탈취 / 지연.
+  const themedM = (n, over = {}) => minion(Object.assign({ name: n, themeId: 'th-test', themeName: '검증군' }, over));
+  const fireCombo = (action, side = 'player', over = {}) => {
+    const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
+    return runArchetypeCombo(themeOf(Object.assign({ comboAction: action }, over)), src,
+      side === 'boss' ? BE.__test.foeGame() : state, BE.__test.helpers(side));
+  };
+
+  // ① 축적 — overload: 충전이 **턴을 넘어** 쌓이고 임계치에서만 방출된다
+  resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 0 },
+               playerMinions: [themedM('아A')] });
+  const chargeHp = [];
+  for (let i = 0; i < 3; i++) { fireCombo('overload'); chargeHp.push(state.currentBoss.currentHp); }
+  check(S, 'overload: 1·2회는 충전만, 3회에 방출',
+    chargeHp[0] === 300 && chargeHp[1] === 300 && chargeHp[2] < 300,
+    chargeHp.join('→'));
+  check(S, 'overload: 방출 후 충전이 0으로 돌아간다',
+    (BE.__test.buffs().player.charges || {})['th-test'] === 0,
+    JSON.stringify(BE.__test.buffs().player.charges));
+
+  // 방출 로그는 **실제로 들어간 값**을 찍어야 한다 (규칙 30).
+  // 🐛 실측(실기): 방어막이 있는 보스에게 "21 피해"라 적고 14가 들어갔다.
+  resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 10 }, playerMinions: [themedM('아A')] });
+  const logBox = document.getElementById('battle-logs');
+  const hp0 = state.currentBoss.currentHp;
+  const logBefore = logBox ? logBox.innerHTML : '';
+  for (let i = 0; i < AC.OVERLOAD_THRESHOLD; i++) fireCombo('overload');
+  const dealtHp = hp0 - state.currentBoss.currentHp;
+  const logAfter = logBox ? logBox.innerHTML : '';
+  const fresh = logAfter.length > logBefore.length ? logAfter.replace(logBefore, '') : logAfter;
+  check(S, 'overload 방출 로그가 실제 피해량을 찍는다 (요청값 아님)',
+    dealtHp > 0 && state.currentBoss.shield === 0 && fresh.includes(`<b>${dealtHp}</b>`),
+    `실제 ${dealtHp} / 방어막 ${state.currentBoss.shield} / 로그일치=${fresh.includes('<b>' + dealtHp + '</b>')}`);
+
+  // 충전은 진영마다 따로다 — 내가 2번 쌓아도 상대가 방출하면 안 된다
+  resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 0 }, playerHp: 300, playerMaxHp: 300,
+               playerMinions: [themedM('아A')], bossMinions: [themedM('적A')] });
+  fireCombo('overload'); fireCombo('overload');
+  const hpBeforeFoeOverload = state.playerHp;
+  fireCombo('overload', 'boss');
+  check(S, 'overload: 충전은 진영별로 분리된다',
+    state.playerHp === hpBeforeFoeOverload &&
+    (BE.__test.buffs().player.charges || {})['th-test'] === 2 &&
+    (BE.__test.buffs().boss.charges || {})['th-test'] === 1,
+    JSON.stringify({ p: BE.__test.buffs().player.charges, b: BE.__test.buffs().boss.charges }));
+  BE.__test.reset();
+  check(S, 'overload: __test.reset()이 충전을 비운다',
+    Object.keys(BE.__test.buffs().player.charges || {}).length === 0);
+
+  // ② 위치 — vanguard: 맨 뒤가 최전방으로 (최전방 규칙을 조작하는 첫 액션)
+  resetBoard({ playerMinions: [themedM('A'), themedM('B'), themedM('C')] });
+  fireCombo('vanguard');
+  check(S, 'vanguard: 맨 뒤가 최전방으로 회전 (A,B,C → C,A,B)',
+    state.playerMinions.map(m => m.name).join(',') === 'C,A,B',
+    state.playerMinions.map(m => m.name).join(','));
+  resetBoard({ playerMinions: [themedM('혼자')] });
+  check(S, 'vanguard: 1체뿐이면 불발', fireCombo('vanguard') === null);
+
+  // ③ 전환 — shieldToBlade: **방어막을 소비하는** 첫 액션
+  resetBoard({ playerMaxShield: 40, playerMinions: [themedM('아A'), themedM('아B'), minion({ name: '무관' })] });
+  const stbOut = fireCombo('shieldToBlade');
+  check(S, 'shieldToBlade: 방어막 절반 소진 → 같은 카드군만 공격력 증가',
+    !!stbOut && state.playerMaxShield === 20 &&
+    state.playerMinions[0].attack > 10 && state.playerMinions[1].attack > 10 &&
+    state.playerMinions[2].attack === 10,
+    `shield=${state.playerMaxShield} atk=${state.playerMinions.map(m => m.attack).join('/')}`);
+  resetBoard({ playerMaxShield: 0, playerMinions: [themedM('아A')] });
+  check(S, 'shieldToBlade: 방어막이 없으면 불발', fireCombo('shieldToBlade') === null);
+
+  // ④ 탈취 — plunder: 상대가 **다음에 뽑을** 카드를 가로챈다 (덱 끝 = 맨 위, drawTo는 pop)
+  resetBoard({ playerHand: [], playerMinions: [themedM('아A')],
+               bossDeck: [card({ name: '바닥' }), card({ name: '중간' }), card({ name: '맨위' })] });
+  fireCombo('plunder');
+  check(S, 'plunder: 상대 덱 맨 위(끝)를 내 손패로',
+    state.playerHand.length === 1 && state.playerHand[0].name === '맨위' && state.bossDeck.length === 2,
+    `hand=${state.playerHand.map(c => c.name).join(',')} deck=${state.bossDeck.length}`);
+  // 거울에서도 방향이 같아야 한다 — 상대가 훔치면 **내** 덱 맨 위가 사라진다
+  resetBoard({ bossHand: [], bossMinions: [themedM('적A')],
+               playerDeck: [card({ name: '내바닥' }), card({ name: '내맨위' })] });
+  fireCombo('plunder', 'boss');
+  check(S, 'plunder / boss: 내 덱 맨 위를 상대가 가져간다',
+    state.bossHand.length === 1 && state.bossHand[0].name === '내맨위' && state.playerDeck.length === 1,
+    `bhand=${state.bossHand.map(c => c.name).join(',')} pdeck=${state.playerDeck.length}`);
+  resetBoard({ playerHand: [], bossDeck: [], playerMinions: [themedM('아A')] });
+  check(S, 'plunder: 상대 덱이 비면 불발', fireCombo('plunder') === null);
+
+  // ⑤ 지연 — pact: 지금 마나를 사고 **미래**로 값을 치른다 (취약은 본체에 허용된 상태이상)
+  resetBoard({ playerMana: 1, playerMinions: [themedM('아A')] });
+  state.playerMaxMana = 5;
+  const pactOut = fireCombo('pact');
+  check(S, 'pact: 즉시 마나 +2, 대가로 자신에게 취약',
+    !!pactOut && state.playerMana === 3 && !!BE.__test.statuses().player.vulnerable,
+    `mana=${state.playerMana} vuln=${JSON.stringify(BE.__test.statuses().player.vulnerable)}`);
+  // 대가가 **자기** 쪽에 붙는가 (거울에서 상대가 자기 값을 치러야 한다)
+  resetBoard({ bossMinions: [themedM('적A')] });
+  state.bossMana = 1; state.bossMaxMana = 5;
+  fireCombo('pact', 'boss');
+  check(S, 'pact / boss: 대가는 상대 자신이 치른다',
+    state.bossMana === 3 && !!BE.__test.statuses().boss.vulnerable && !BE.__test.statuses().player.vulnerable,
+    `bmana=${state.bossMana} b=${!!BE.__test.statuses().boss.vulnerable} p=${!!BE.__test.statuses().player.vulnerable}`);
+  resetBoard({ playerMana: 5, playerMinions: [themedM('아A')] });
+  state.playerMaxMana = 5;
+  check(S, 'pact: 마나가 꽉 찼으면 불발 (공짜 취약을 사지 않는다)', fireCombo('pact') === null);
+
+  // ── 프롬프트는 액션 표에서 **파생**된다 (손으로 베낀 목록이 드리프트했다) ──
+  // 🐛 실측: card-pack.js의 두 목록이 서로 달랐다 — 한쪽은 8개, 다른 쪽은 14개.
+  const allActions = Object.keys(ARCHETYPE_COMBO_ACTIONS).sort();
+  check(S, '모든 액션에 tier가 있다',
+    Object.values(ARCHETYPE_COMBO_ACTIONS).every(a => [1, 2, 3, 4].includes(a.tier)),
+    Object.entries(ARCHETYPE_COMBO_ACTIONS).filter(([, a]) => ![1, 2, 3, 4].includes(a.tier)).map(([k]) => k).join(','));
+  check(S, 'comboActionEnum()이 액션 집합과 정확히 일치',
+    typeof AC.comboActionEnum === 'function' &&
+    AC.comboActionEnum().split('|').sort().join(',') === allActions.join(','),
+    typeof AC.comboActionEnum === 'function' ? AC.comboActionEnum() : '함수 없음');
+  check(S, 'comboActionGuide()에 모든 액션이 등장',
+    typeof AC.comboActionGuide === 'function' &&
+    allActions.every(a => AC.comboActionGuide().includes(a)),
+    typeof AC.comboActionGuide === 'function'
+      ? allActions.filter(a => !AC.comboActionGuide().includes(a)).join(',') : '함수 없음');
+  // 액션마다 플레이스타일 매핑이 있어야 한다. 없으면 이름·설명이 비었을 때 조용히
+  // 기본값(control)으로 떨어져 새 액션이 전부 같은 성격이 된다.
+  check(S, '모든 액션에 플레이스타일 매핑이 있다',
+    !!AI.PLAYSTYLE_BY_ACTION && allActions.every(a => !!AI.PLAYSTYLE_BY_ACTION[a]),
+    AI.PLAYSTYLE_BY_ACTION ? allActions.filter(a => !AI.PLAYSTYLE_BY_ACTION[a]).join(',') : '표가 없음');
+  // 프롬프트 파일이 목록을 **손으로** 들고 있지 않은가 (파생 함수를 부르는가)
+  for (const path of ['/js/card-forge.js', '/js/card-pack.js']) {
+    const src = await fetch(path, { cache: 'reload' }).then(r => r.text());
+    check(S, `${path.split('/').pop()}가 액션 목록을 파생한다`,
+      src.includes('comboActionGuide(') && !/sacrificeStrike\|/.test(src) && !/\[1등급 기본\] manaCharge/.test(src),
+      `guide=${src.includes('comboActionGuide(')} 손목록=${/sacrificeStrike\||\[1등급 기본\] manaCharge/.test(src)}`);
+  }
+
   // 🐛 예전엔 여기서 목록을 **비웠다**. 하네스를 한 번 돌리면 카드군이 통째로 사라져
   //    그 뒤 카드 생성이 "카드군 없음"으로 동작했다 (검사 격리, 규칙 63·122).
   state.archetypesList = _arcSnap;
@@ -2072,6 +2209,19 @@ function suiteNameCoherence() {
   } else {
     check(S, 'pickArchetypeForElement가 노출된다', false, '없음');
   }
+
+  // ⑤ 조사 교정 — 로/으로는 을/를과 규칙이 다르다 (DECISIONS #135)
+  //    🐛 실측(실기 로그): 팩 리라이트가 태운 교정기가 "칼날로"를 "칼날으로"로 망쳤다.
+  //       ㄹ받침 뒤에는 '로'를 쓴다 (칼날로·서울로·물로). '으로'는 ㄹ이 아닌 받침에만.
+  const fp = KG.fixParticles;
+  check(S, 'ㄹ받침 + 로: 그대로 둔다 ("칼날로")', fp('칼날로 바꿔') === '칼날로 바꿔', fp('칼날로 바꿔'));
+  check(S, 'ㄹ받침 + 으로: 로로 고친다 ("칼날으로")', fp('칼날으로 바꿔') === '칼날로 바꿔', fp('칼날으로 바꿔'));
+  check(S, 'ㄹ 아닌 받침 + 로: 으로로 고친다 ("칼날" vs "검")',
+    fp('검로 바꿔') === '검으로 바꿔', fp('검로 바꿔'));
+  check(S, '받침 없음 + 으로: 로로 고친다', fp('마나으로 바꿔') === '마나로 바꿔', fp('마나으로 바꿔'));
+  check(S, '다른 조사 짝은 그대로 (회귀 방지)',
+    fp('방어막를 얻는다') === '방어막을 얻는다' && fp('피해을 준다') === '피해를 준다',
+    `${fp('방어막를 얻는다')} / ${fp('피해을 준다')}`);
 }
 
 // ============================================================
