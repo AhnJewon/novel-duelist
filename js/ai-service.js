@@ -3,8 +3,8 @@
 import { state } from './storage.js';
 import { expandDanbooruTags } from './dan-tag-gen.js';
 import { expandTagsDetailed, composeImagePrompt } from './tag-slm.js';
-import { flavorPositiveTags, flavorNegativeTags } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
-import { normalizePromptSpec, resolveImagePrompt } from './image-prompt.js';   // 🖼️ 프롬프트 명세 (DECISIONS #120)
+import { flavorPositiveTags, flavorNegativeTags, unsafePositiveTags } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
+import { normalizePromptSpec, resolveImagePrompt, stripUnsafeTags, DEFAULT_NEGATIVE } from './image-prompt.js';   // 🖼️ 프롬프트 명세 (DECISIONS #120)
 
 /**
  * ⚡ 로컬 Ollama 서버 가동 여부 확인 (12초 타임아웃)
@@ -519,9 +519,16 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
     compose: composeImagePrompt,
     flavorTags: flavorPositiveTags()
   });
-  const expandedPrompt = resolved.positive;
+  // 🔒 **긍정 프롬프트에서** 금지 태그를 잘라낸다 — 연령 안전의 주 방어다 (DECISIONS #125).
+  //    긍정에 없는 태그는 모델을 그쪽으로 끌지 않는다. 네거티브는 확률적 억제일 뿐이고 화풍
+  //    대가를 치른다(#123). 여기는 쉼표로 끊긴 단부루 태그라 낱말 경계가 분명해서 정확히 듣는다.
+  //    등급이 safe면 목록이 비어 있어 아무 일도 하지 않는다.
+  const unsafe = unsafePositiveTags();
+  const strippedPos = stripUnsafeTags(resolved.positive, unsafe);
+  const expandedPrompt = strippedPos.prompt;
+  const strippedAll = [...strippedPos.removed];
 
-  const defaultNegative = 'lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name'.replace(/_/g, ' ');
+  const defaultNegative = DEFAULT_NEGATIVE.replace(/_/g, ' ');
   // 태그 SLM이 걸러낸 유해 태그 + 유저가 적은 부정 프롬프트를 이 카드 전용으로 덧붙인다.
   // (SLM이 뱉은 `monochrome`, `sketch` 같은 건 기본 네거티브에 없다)
   // 🔒 `verbatim`("적힌 대로")이어도 기본·연령 안전 네거티브는 **빠지지 않는다** — 코드가 강제하는
@@ -560,7 +567,12 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
   //    따로 지시한다 (DECISIONS #120). 좌표를 쓰지 않으므로(`use_coords: false`) 중심은 화면 중앙으로 둔다.
   //    ⚠️ V4 미만 모델에는 이 구조가 없다 — 그 경우 캐릭터 칸은 조용히 무시되는 것이 아니라
   //       긍정 프롬프트 뒤에 붙는다(불발보다 낫다).
-  const charList = (resolved.characters || []).filter(c => c && c.prompt);
+  //    🔒 캐릭터 프롬프트도 같은 필터를 지난다 — 여기로 우회할 수 있으면 필터가 무의미하다.
+  const charList = (resolved.characters || []).filter(c => c && c.prompt).map(c => {
+    const s = stripUnsafeTags(c.prompt, unsafe);
+    strippedAll.push(...s.removed);
+    return { ...c, prompt: s.prompt };
+  }).filter(c => c.prompt);
   const charCaptions = charList.map(c => ({
     char_caption: String(c.prompt).replace(/_/g, ' '),
     centers: [{ x: 0.5, y: 0.5 }]
@@ -614,6 +626,7 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
         positive: inputPrompt,
         negative: negativeOwn,
         negativeForced,
+        strippedTags: strippedAll,     // 🔒 긍정에서 잘라낸 것 — 화면에 알린다 (조용히 지우지 않는다)
         characters: charList.map(c => ({ ...c })),
         mode: resolved.mode
       });

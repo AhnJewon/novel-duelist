@@ -3930,6 +3930,33 @@ async function suiteImagePromptSpec() {
   const noExpand = await IPS.resolveImagePrompt({ positive: 'abc' }, { fallbackSeed: 'zzz' });
   check(S, '확장기가 없으면 적힌 것을 그대로 쓴다', noExpand.positive === 'abc', noExpand.positive);
 
+  // ⑩ 🔒 긍정 프롬프트 필터 (DECISIONS #125) — 연령 안전의 **주 방어**다.
+  //    네거티브가 아니라 긍정에서 잘라내므로 화풍 대가가 없고 차단은 더 확실하다.
+  const BLOCK = ['loli', 'shota', 'child', 'baby', 'young child', 'flat chest child'];
+  const strip = (s) => IPS.stripUnsafeTags(s, BLOCK);
+
+  check(S, '금지 태그를 잘라낸다',
+    strip('1girl, loli, red dress').prompt === '1girl, red dress', JSON.stringify(strip('1girl, loli, red dress')));
+  check(S, '무엇을 잘랐는지 알려준다 (조용히 지우지 않는다)',
+    strip('1girl, loli, red dress').removed.join() === 'loli', '');
+  check(S, '언더스코어 표기도 잡는다 (우회 금지)',
+    strip('1girl, flat_chest_child').prompt === '1girl', JSON.stringify(strip('1girl, flat_chest_child')));
+  check(S, '가중치 문법으로 감싸도 잡는다',
+    strip('1girl, {loli}').prompt === '1girl', JSON.stringify(strip('1girl, {loli}')));
+  check(S, '여러 낱말 태그도 잡는다',
+    strip('1girl, young child, castle').prompt === '1girl, castle', JSON.stringify(strip('1girl, young child, castle')));
+
+  // ⚠️ 오탐이 가장 위험하다 — 정상 태그를 지우면 그림이 망가지고 원인을 찾기 어렵다
+  const keep = '1girl, childish face, child_of_light, babydoll, shotacon_free, adult, mature female, flat chest';
+  const kept = strip(keep);
+  check(S, "낱말 경계를 지킨다 — `childish`·`babydoll`은 남는다 (오탐 금지)",
+    kept.prompt.includes('childish face') && kept.prompt.includes('babydoll'),
+    `남은=${kept.prompt}\n지운=${kept.removed.join(', ')}`);
+  check(S, '`1girl`·`adult`·`mature female`·`flat chest`는 건드리지 않는다',
+    ['1girl', 'adult', 'mature female', 'flat chest'].every(t => kept.prompt.includes(t)), kept.prompt);
+  check(S, '목록이 비면(safe 등급) 아무것도 지우지 않는다',
+    IPS.stripUnsafeTags('1girl, loli', []).prompt === '1girl, loli', '');
+
   // ⑨ 아무 모양이나 넣어도 안전한 명세로 떨어진다 (규칙 138 — 함수가 스스로 방어)
   const junk = IPS.normalizePromptSpec({ mode: '없는모드', positive: 42, characters: 'nope' });
   check(S, '이상한 입력도 안전한 명세로 정규화된다',

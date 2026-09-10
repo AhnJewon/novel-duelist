@@ -69,7 +69,11 @@ export function flavorPositiveTags() {
 export function flavorNegativeTags() {
   if (!isFlavorActive()) return [];
   const own = (_pack.image && _pack.image.negative) || [];
-  // 🔒 연령 안전 — **정확한 태그만** 남긴다. 이 항목은 유지되지만 목록은 좁혀야 한다.
+  // 🔒 연령 안전의 **주 방어는 긍정 프롬프트 필터**다 (`unsafePositiveTags()` + `stripUnsafeTags`,
+  //    DECISIONS #125). 네거티브에는 화풍 대가가 거의 없는 것만 남긴다 — 이 넷은 화풍 낱말과
+  //    겹치지 않는다(그 자체가 막으려는 대상이지 스타일이 아니다).
+  //    `child`·`baby` 같은 일반 낱말은 여기서 뺐다: 긍정 필터가 확실히 막고, 네거티브에 두면
+  //    "작고 귀여운" 인상까지 함께 밀어내 화풍이 상한다 (규칙 155).
   //
   // 🐛 예전 목록은 18개였고 절반이 **규칙 15가 금지한 바로 그 유형**이었다: 네거티브에 넣은 낱말이
   //    겨냥한 것만 밀어내지 않고 **그림체째로** 밀어낸다 (DECISIONS #45).
@@ -82,11 +86,32 @@ export function flavorNegativeTags() {
   //    실측: 성인 모드에서 애니 화풍이 무너지고 서양·실사 쪽으로 끌려갔다 (유저 지적).
   //
   // 남긴 것은 **실재하는 Danbooru 태그**이고 겨냥이 정확하다. 화풍과 겹치는 낱말이 없다.
-  const ageSafety = flavorRating() === 'safe' ? [] : [
-    'loli', 'lolicon', 'shota', 'shotacon',
-    'child', 'children', 'toddler', 'infant', 'baby'
-  ];
+  const ageSafety = flavorRating() === 'safe' ? [] : ['loli', 'lolicon', 'shota', 'shotacon'];
   return [...own, ...ageSafety];
+}
+
+/**
+ * 🔒 **긍정 프롬프트에서 잘라낼** 낱말 (DECISIONS #125). 등급이 safe가 아닐 때만 동작한다.
+ *
+ * 이게 연령 안전의 **주 방어**다. 네거티브(위)는 남은 넷만으로 하는 보조 방어이고,
+ * LLM·SLM 지시문에는 아무 검열도 넣지 않는다 — 지시문은 작은 모델의 지능을 떨어뜨리는데
+ * (부정문·금지어 프라이밍, #124) 이 필터는 **모델을 건드리지 않고** 결과만 정확히 막는다.
+ *
+ * 낱말 단위로 본다(`stripUnsafeTags`가 `\b` 경계로 비교). 그래서 여기에는 **일반 낱말도**
+ * 넣을 수 있다 — 네거티브에 넣으면 화풍을 끌고 가던 것들이 여기서는 대가가 없다.
+ */
+export function unsafePositiveTags() {
+  if (flavorRating() === 'safe') return [];
+  return [
+    // 성적 대상화된 미성년을 가리키는 단부루 태그 — 그 자체가 막으려는 대상이다
+    'loli', 'lolicon', 'shota', 'shotacon', 'toddlercon',
+    // 나이를 직접 말하는 낱말
+    'child', 'children', 'kid', 'kids', 'toddler', 'infant', 'baby', 'minor', 'underage',
+    'young child', 'little girl', 'little boy', 'preteen', 'preschool', 'elementary',
+    'age regression', 'aged down', 'age difference',
+    // 신체가 미성년임을 가리키는 것
+    'flat chest child', 'childish body', 'child body', 'petite child', 'immature body'
+  ];
 }
 
 /**
@@ -102,17 +127,16 @@ export function flavorStatusTypes() {
 export function flavorConceptDirective() {
   if (!isFlavorActive() || !_pack.llm) return '';
   const d = _pack.llm.conceptDirective || '';
-  // 🔒 인물 나이 하한 — **한 문장만** 덧붙인다.
+  // 🔒 여기에는 **검열 지시를 넣지 않는다** (DECISIONS #125).
   //
-  // 🐛 예전에는 금지어를 나열했다: "아동·미성년으로 읽힐 표현(어린, 소녀/소년, 교복, 로리 등)은
-  //    쓰지 않는다". 4B 모델에는 두 배로 나쁘다:
-  //      ① **부정문**이다. 작은 모델은 "하지 마라"보다 "이렇게 하라"를 훨씬 잘 따른다.
-  //      ② 금지어를 적는 것이 오히려 그 낱말을 **프라이밍**한다.
-  //      ③ `소녀`는 여성 캐릭터를 가리키는 흔한 낱말이라, 금지하면 작명·플레이버가 통째로 왜곡된다.
-  //    프롬프트를 무겁게 하면 이 모델은 지시를 흘린다는 것을 이미 겪었다 (규칙 44 / DECISIONS #78).
-  //    → 긍정문 한 절로 줄였다. 실제 방어는 이미지 쪽 네거티브가 한다 (#123).
-  const adultOnly = flavorRating() === 'safe' ? '' : '\n- 등장 인물은 성인이다.';
-  return d ? `\n\n${d}${adultOnly}` : adultOnly;
+  // 🐛 예전에는 금지어를 나열했고("…소녀/소년, 교복, 로리 등은 쓰지 않는다"), 그 다음엔 한 절로
+  //    줄였다("등장 인물은 성인이다"). 둘 다 **모델의 지능을 깎는 방향**이었다: 부정문은 작은
+  //    모델이 잘 못 따르고, 금지어를 적는 것 자체가 그 낱말을 프라이밍하며, 프롬프트가 무거워지면
+  //    이 4B 모델은 지시를 흘린다 (규칙 44 / #78 / #124).
+  //
+  // 대신 **결과물에서** 막는다: `unsafePositiveTags()`를 `stripUnsafeTags()`로 긍정 프롬프트에서
+  // 잘라낸다. 모델은 자유롭게 쓰고, 파이프라인 끝에서 정확히 걸러진다 — 지능 대가가 0이다.
+  return d ? `\n\n${d}` : '';
 }
 
 // ── 🔌 로딩 ───────────────────────────────────────────────────

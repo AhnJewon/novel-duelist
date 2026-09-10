@@ -25,6 +25,48 @@ export const PROMPT_MODES = {
 };
 export const DEFAULT_PROMPT_MODE = 'augment';
 
+/**
+ * 기본 네거티브 — 품질 방어. 등급·팩과 무관하게 항상 붙는다.
+ * 여기 둔 이유: 화면(편집기)도 "코드가 항상 더하는 것"을 보여 줘야 하는데, 그러려면
+ * ai-service를 import해야 한다. 이 파일은 import가 0이라 아무 쪽에서나 읽을 수 있다.
+ */
+export const DEFAULT_NEGATIVE = 'lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name';
+
+/**
+ * 🔒 **긍정 프롬프트에서** 금지 태그를 잘라낸다 (DECISIONS #125).
+ *
+ * 네거티브에 넣는 것보다 이쪽이 강하고 싸다:
+ *   · 강하다 — 긍정에 없는 태그는 모델을 그쪽으로 **끌지 않는다.** 네거티브는 확률적 억제일 뿐이다.
+ *   · 싸다   — 네거티브에 넣은 낱말은 그림체째로 밀어내는 대가를 치른다 (규칙 15 / #45).
+ *   · 정확하다 — 이 파이프라인의 프롬프트는 **쉼표로 끊긴 단부루 태그**다. 산문이 아니므로
+ *               토큰 경계가 분명해서 "지우려던 것만" 지운다.
+ *
+ * @param prompt  쉼표로 끊긴 태그 문자열
+ * @param blocked 금지 낱말 목록 (태그 전체가 아니라 **낱말** 단위로 본다)
+ * @returns { prompt, removed[] }
+ *
+ * ⚠️ 낱말 경계(`\b`)로 본다. `child`가 `childish`를 지우지 않고, `1girl`은 살아남는다.
+ *    가중치 문법(`{tag}`·`[tag]`)과 언더스코어도 정규화해서 비교한다 — 우회를 막는다.
+ */
+export function stripUnsafeTags(prompt, blocked = []) {
+  const terms = (blocked || []).map(t => String(t || '').trim().toLowerCase()).filter(Boolean);
+  if (!prompt || terms.length === 0) return { prompt: String(prompt || ''), removed: [] };
+
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // 낱말 경계 — 한쪽이 낱말 문자가 아니면 경계로 본다 (공백·쉼표·괄호·문자열 끝)
+  const res = terms.map(t => new RegExp(`(^|[^a-z0-9_])${escape(t).replace(/\s+/g, '[\\s_]+')}([^a-z0-9_]|$)`, 'i'));
+
+  const removed = [];
+  const kept = String(prompt).split(',').filter(raw => {
+    // 비교용 정규화: 가중치 괄호 제거 · 언더스코어를 공백으로 · 소문자
+    const norm = raw.replace(/[{}[\]()]/g, ' ').replace(/_/g, ' ').trim().toLowerCase();
+    if (!norm) return false;
+    if (res.some(re => re.test(norm))) { removed.push(raw.trim()); return false; }
+    return true;
+  });
+  return { prompt: kept.map(t => t.trim()).filter(Boolean).join(', '), removed };
+}
+
 /** 빈 명세 — 카드팩의 기본값이다 (전부 비어 있으면 TIPO가 알아서 채운다) */
 export function createPromptSpec(over = {}) {
   return normalizePromptSpec(over);

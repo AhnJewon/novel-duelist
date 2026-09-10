@@ -9,7 +9,8 @@
 // ⚠️ 값은 `innerHTML`이 아니라 `.value`로 넣는다. 프롬프트에는 LLM이 만든 문자열이 섞여 있어서
 //    HTML에 그대로 끼우면 따옴표 하나로 깨진다 (금지사항 3).
 
-import { PROMPT_MODES, DEFAULT_PROMPT_MODE, normalizePromptSpec, describePromptSpec } from './image-prompt.js';
+import { PROMPT_MODES, DEFAULT_PROMPT_MODE, normalizePromptSpec, describePromptSpec, DEFAULT_NEGATIVE } from './image-prompt.js';
+import { flavorNegativeTags } from './local-flavor.js';   // 🔒 코드가 항상 더하는 네거티브를 보여 주려고 읽는다
 
 const FIELD_CLS = 'w-full bg-[#0d1020] border border-purple-500/40 focus:border-amber-400 rounded-xl p-2.5 text-[11px] text-white outline-none leading-relaxed';
 const CHIP_CLS = 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition';
@@ -44,10 +45,16 @@ export function renderPromptEditor(host, spec, opts = {}) {
           <label class="text-[10px] text-rose-300 font-bold">부정 프롬프트</label>
           <textarea id="${p}-negative" rows="2" class="${FIELD_CLS}" placeholder="빼고 싶은 것 (선택). 생성 뒤 실제로 보낸 것이 여기 적힙니다."></textarea>
           <!-- 🔒 코드가 항상 붙이는 몫 — 읽기 전용으로 **보여만** 준다 (DECISIONS #122).
-               지울 수 없는 것을 지울 수 있는 칸에 넣지 않는다. -->
-          <div id="${p}-neg-forced-box" class="hidden mt-1">
+               🐛 예전엔 생성 직후에만 띄워서, 모달을 다시 열면 사라졌다("부정 프롬이 안 보인다").
+                  이제 렌더할 때마다 계산해 **항상** 보인다 — 생성 전에도 무엇이 붙을지 알 수 있다. -->
+          <div id="${p}-neg-forced-box" class="mt-1">
             <p class="text-[9.5px] text-slate-500">🔒 여기에 <b>코드가 항상 더하는 것</b> (지워도 다시 붙습니다)</p>
             <pre id="${p}-neg-forced" class="text-[9.5px] font-mono leading-snug whitespace-pre-wrap text-slate-400 bg-black/50 p-1.5 rounded-lg border border-slate-700/60 max-h-16 overflow-y-auto"></pre>
+          </div>
+          <!-- 🔒 긍정에서 잘라낸 태그 — 조용히 지우지 않는다 (DECISIONS #125) -->
+          <div id="${p}-stripped-box" class="hidden mt-1">
+            <p class="text-[9.5px] text-amber-400">✂️ 긍정에서 제외된 태그 <span class="text-slate-500">— 성인 등급에서 막는 항목입니다</span></p>
+            <pre id="${p}-stripped" class="text-[9.5px] font-mono leading-snug whitespace-pre-wrap text-amber-300/80 bg-black/50 p-1.5 rounded-lg border border-amber-900/60 max-h-14 overflow-y-auto"></pre>
           </div>
         </div>
 
@@ -92,7 +99,19 @@ export function renderPromptEditor(host, spec, opts = {}) {
   for (const c of s.characters) addCharRow(host, p, c);
   host.dataset.ipeMode = s.mode || DEFAULT_PROMPT_MODE;
   paintModes(host, p);
+  paintForcedNegative(host, p);
   paintSummary(host, p);
+}
+
+/**
+ * 🔒 "코드가 항상 더하는 것"을 계산해서 보여 준다 — **생성 전에도** 보인다 (DECISIONS #122·#125).
+ * 기본 네거티브는 image-prompt.js의 상수, 팩·연령 몫은 local-flavor에서 읽는다.
+ */
+function paintForcedNegative(host, p) {
+  const pre = host.querySelector(`#${p}-neg-forced`);
+  if (!pre) return;
+  const parts = [DEFAULT_NEGATIVE, flavorNegativeTags().join(', ')].filter(Boolean);
+  pre.textContent = parts.join(', ').replace(/_/g, ' ');
 }
 
 function addCharRow(host, p, c) {
@@ -188,12 +207,21 @@ export function writeUsedPrompt(host, used, idPrefix = 'ipe') {
     neg.value = used.negative;
     flash(neg);
   }
-  // 🔒 코드가 붙인 몫 — 보여만 준다
-  const forcedBox = host.querySelector(`#${p}-neg-forced-box`);
+  // 🔒 코드가 붙인 몫 — 실제로 보낸 값으로 갱신한다 (렌더 때 이미 계산해 뒀지만 실측값이 더 정확하다)
   const forcedPre = host.querySelector(`#${p}-neg-forced`);
-  if (forcedBox && forcedPre && used.negativeForced) {
-    forcedPre.textContent = used.negativeForced;
-    forcedBox.classList.remove('hidden');
+  if (forcedPre && used.negativeForced) forcedPre.textContent = used.negativeForced;
+
+  // ✂️ 긍정에서 잘라낸 태그 — 조용히 지우지 않는다
+  const strBox = host.querySelector(`#${p}-stripped-box`);
+  const strPre = host.querySelector(`#${p}-stripped`);
+  if (strBox && strPre) {
+    const list = Array.isArray(used.strippedTags) ? used.strippedTags : [];
+    if (list.length > 0) {
+      strPre.textContent = list.join(', ');
+      strBox.classList.remove('hidden');
+    } else {
+      strBox.classList.add('hidden');
+    }
   }
   if (Array.isArray(used.characters)) {
     const box = host.querySelector(`#${p}-chars`);
