@@ -312,14 +312,19 @@ export function createBossController(ops) {
         const hitDmg = Math.max(1, Math.floor(baseDmg / hits));
         ops.addBattleLog(`<span class="text-red-400 font-bold">💥 [스텝/타격 ${h + 1}/${hits}] ${escapeHtml(step.name || '타격')} (${hitDmg} 피해)</span>`);
 
+        // 🩸 흡혈은 "**가한** 피해의 N%"다 — 요청한 위력이 아니라 실제로 들어간 값을 모은다.
+        //    🐛 예전엔 `hitDmg`로 계산해서, 내 방어막이 전부 막아도 보스가 회복했다 (규칙 30의 기계 버전).
+        let stepDealt = 0;
+
         if (step.isAoe) {
           // 광역: 상대 소환수 전부(수비 적용) + 본체 일부(BOSS_STEP_AOE_FACE_MULT)
           target.minions.forEach(m => {
             const hit = damageEntity(m, hitDmg, { pierce: !!step.pierceShield });
+            stepDealt += hit.dealt || 0;
             ops.addBattleLog(`<span class="text-yellow-400">💥 광역 피해: [${escapeHtml(m.name)}] -${hit.dealt} HP${describeDamageExtras(hit)}</span>`);
           });
           target.minions = removeDead(target.minions);
-          ops.dealFaceDamage(target, Math.floor(hitDmg * BOSS_STEP_AOE_FACE_MULT), { pierce: !!step.pierceShield, attacker: side, source: step.name });
+          stepDealt += ops.dealFaceDamage(target, Math.floor(hitDmg * BOSS_STEP_AOE_FACE_MULT), { pierce: !!step.pierceShield, attacker: side, source: step.name }) || 0;
         } else {
           // 단일: 최전방 소환수가 대신 맞는다 (관통이면 본체로)
           const res = strikeFrontLine(target.minions, hitDmg, {
@@ -329,12 +334,16 @@ export function createBossController(ops) {
             onDirectHit: (d, pierce) => ops.dealFaceDamage(target, d, { pierce: !!pierce, attacker: side, source: step.name })
           });
           target.minions = res.minions;
+          stepDealt += res.dealt || 0;
         }
 
         if (step.lifesteal || step.lifestealPercent) {
-          const healAmt = Math.floor(hitDmg * (step.lifestealPercent || 0.5));
-          side.hp = Math.min(side.maxHp, side.hp + healAmt);
-          ops.addBattleLog(`<span class="text-purple-300">🩸 ${nameOf(side)}이(가) 흡혈로 체력 +${healAmt} 회복!</span>`);
+          const healAmt = Math.floor(stepDealt * (step.lifestealPercent || 0.5));
+          // 가한 피해가 없으면 빨 것도 없다 — "+0 회복" 같은 빈 줄을 찍지 않는다
+          if (healAmt > 0) {
+            side.hp = Math.min(side.maxHp, side.hp + healAmt);
+            ops.addBattleLog(`<span class="text-purple-300">🩸 ${nameOf(side)}이(가) 흡혈로 체력 +${healAmt} 회복!</span>`);
+          }
         }
       }
     }

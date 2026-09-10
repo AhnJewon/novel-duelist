@@ -1516,7 +1516,9 @@ export function dealFaceDamage(target, dmg, { pierce = false, source = '', attac
   // 🌵 가시 반사 — 때린 진영에게 되돌린다. 반사 피해는 다시 반사되지 않는다.
   if (tb.thorns > 0 && attacker && !reflected) {
     const reflectDmg = Math.max(1, Math.floor(remaining * tb.thorns));
-    addBattleLog(`<span class="text-emerald-400 font-bold">🌵 [가시 반사] ${escapeHtml(label)}의 결계가 ${reflectDmg} 피해를 ${escapeHtml(sideLabel(attacker))}에게 반사했습니다!</span>`);
+    // ⚠️ 여기서 수치를 말하지 않는다 — 반사 피해도 상대 방어막·경감을 지난다.
+    //    바로 아래 재귀 호출이 **실제로 들어간 값**을 스스로 찍는다 (규칙 30).
+    addBattleLog(`<span class="text-emerald-400 font-bold">🌵 [가시 반사] ${escapeHtml(label)}의 결계가 피해를 ${escapeHtml(sideLabel(attacker))}에게 되돌립니다!</span>`);
     dealFaceDamage(attacker, reflectDmg, { reflected: true, source: '가시 반사' });
   }
 

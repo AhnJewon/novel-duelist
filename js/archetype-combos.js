@@ -159,11 +159,13 @@ export const ARCHETYPE_COMBO_ACTIONS = {
     label: '연쇄 폭격', tier: 1,
     run({ theme, helpers, allies, scale }) {
       const { addBattleLog, audio, dealDamageToFoe } = helpers;
-      const dmg = scale(6);
-      dealDamageToFoe(dmg, `${theme.name} 연계`);
+      // 🐛 수정: 로그가 **요청한** 값을 찍고 있었다. 방어막·경감이 붙으면 거짓이 된다 (규칙 30).
+      const dealt = dealDamageToFoe(scale(6), `${theme.name} 연계`);
       audio.playSlash();
       addBattleLog(comboLog('red', `🔥 [${escapeHtml(who(theme, helpers))} 연쇄]`,
-        `${foeLabel(helpers)}에게 ${dmg} 연계 피해. (같은 카드군 전개 ${allies + 1}장)`));
+        dealt > 0
+          ? `${foeLabel(helpers)}에게 ${dealt} 연계 피해. (같은 카드군 전개 ${allies + 1}장)`
+          : `${foeLabel(helpers)}의 방어가 연계를 모두 받아냈습니다. (같은 카드군 전개 ${allies + 1}장)`));
       return { name: `${theme.name} 연쇄`, triggered: true };
     }
   },
@@ -361,10 +363,13 @@ export const ARCHETYPE_COMBO_ACTIONS = {
       if (!fodder) return null;
       const dmg = scale(14) + (fodder.attack || 0);
       game.playerMinions = game.playerMinions.filter(m => m !== fodder);
-      dealDamageToFoe(dmg, `${theme.name} 제물 강타`);
+      // 🐛 수정: 요청값을 찍고 있었다 (규칙 30). 제물은 이미 사라졌으니 0이면 더 아프게 알린다.
+      const dealt = dealDamageToFoe(dmg, `${theme.name} 제물 강타`);
       audio.playCrit();
       addBattleLog(comboLog('red', `🔥 [${escapeHtml(who(theme, helpers))} 제물 강타]`,
-        `[${escapeHtml(fodder.name)}]을(를) 제물로 바쳐 ${dmg} 피해!`));
+        dealt > 0
+          ? `[${escapeHtml(fodder.name)}]을(를) 제물로 바쳐 ${dealt} 피해!`
+          : `[${escapeHtml(fodder.name)}]을(를) 바쳤지만 ${foeLabel(helpers)}의 방어가 모두 받아냈습니다.`));
       return { name: `${theme.name} 제물 강타`, triggered: true };
     }
   },

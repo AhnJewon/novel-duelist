@@ -115,8 +115,10 @@ export function strikeFrontLine(minions, dmg, ctx) {
   const target = selectFrontTarget(minions, { pierceShield });
 
   if (!target) {
-    if (typeof onDirectHit === 'function') onDirectHit(dmg, pierceShield);
-    return { target: null, died: false, minions };
+    // 🩸 본체로 직격했을 때의 **실제** 피해를 그대로 돌려준다 — 흡혈이 이 값을 쓴다.
+    //    dealFaceDamage가 실제 피해량을 반환하므로 방어막·경감이 반영된다.
+    const direct = (typeof onDirectHit === 'function') ? onDirectHit(dmg, pierceShield) : 0;
+    return { target: null, died: false, minions, dealt: Number.isFinite(direct) ? direct : 0 };
   }
 
   const hit = damageEntity(target, dmg, { pierce: pierceShield });
@@ -125,7 +127,7 @@ export function strikeFrontLine(minions, dmg, ctx) {
   if (died) {
     addBattleLog(`<span class="text-red-500">💀 [${escapeHtml(target.name)}] 파괴!</span>`);
   }
-  return { target, died, minions: died ? removeDead(minions) : minions };
+  return { target, died, minions: died ? removeDead(minions) : minions, dealt: hit.dealt || 0 };
 }
 
 /**
@@ -251,11 +253,16 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     };
     if (dt === 'body') T.foeFace = true;
 
+    // 🩸 흡혈은 "**가한** 피해의 N%"다 — 요청값이 아니라 실제로 들어간 값을 모은다.
+    //    🐛 예전엔 `dmg`로 계산해서, 방어막이 전부 막아도 카드가 회복했다 (규칙 30의 기계 버전).
+    let dealtTotal = 0;
+
     if (T.explicit) {
       for (const e of T.minions) {
         // 🐛 수정: 로그가 **요청한** dmg를 찍고 있었다. 수비력·취약·감전이
         //    붙으면 실제 피해와 달라 로그가 거짓이 된다. 반환값을 쓴다.
         const hit = damageEntity(e, dmg, { pierce: !!skill.pierceShield });
+        dealtTotal += hit.dealt || 0;
         addBattleLog(`<span class="text-red-300">💥 [${cardName}] ➔ [${escapeHtml(e.name)}] -${hit.dealt} 피해!${describeDamageExtras(hit)}</span>`);
       }
       game.bossMinions = removeDead(game.bossMinions);
@@ -273,17 +280,18 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
         const landed = T.minions.length + faceHits;
         if (landed < spec.count) faceHits += (spec.count - landed);
       }
-      for (let i = 0; i < faceHits; i++) dealDamageToFoe(dmg, `${card.name} ${sourceLabel}`);
+      for (let i = 0; i < faceHits; i++) dealtTotal += dealDamageToFoe(dmg, `${card.name} ${sourceLabel}`) || 0;
       // ⚠️ selfFace(내 본체)에 피해를 넣는 경로는 일부러 없다. 자해 메커니즘이
       //    없으므로 sanitize가 해로운 효과의 대상을 foe로 교정한다 → DECISIONS #74
     } else if (allowAoe && skill.isAoeSpell) {
       // 구버전 호환: targetScope 없이 isAoeSpell만 가진 카드
       game.bossMinions.forEach(bm => {
         const hit = damageEntity(bm, dmg, { pierce: !!skill.pierceShield });
+        dealtTotal += hit.dealt || 0;
         addBattleLog(`<span class="text-red-300">💥 [${cardName}] 광역 폭격: 부하 [${escapeHtml(bm.name)}] -${hit.dealt} 피해!${describeDamageExtras(hit)}</span>`);
       });
       game.bossMinions = removeDead(game.bossMinions);
-      dealDamageToFoe(dmg, `${card.name} ${sourceLabel}`);
+      dealtTotal += dealDamageToFoe(dmg, `${card.name} ${sourceLabel}`) || 0;
     } else if (dt === 'field') {
       // 🐛 지정이 없을 때의 폴백이 **damageTarget을 무시하고 본체를 쳤다.**
       //    "전장의 기물만 때린다"고 적힌 카드가 보스 본체를 때렸다.
@@ -291,20 +299,21 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
       const front = selectFrontTarget(game.bossMinions);
       if (front) {
         const hit = damageEntity(front, dmg, { pierce: !!skill.pierceShield });
+        dealtTotal += hit.dealt || 0;
         addBattleLog(`<span class="text-red-300">💥 [${cardName}] ➔ [${escapeHtml(front.name)}] -${hit.dealt} 피해!${describeDamageExtras(hit)}</span>`);
         game.bossMinions = removeDead(game.bossMinions);
       } else {
         addBattleLog(`<span class="text-slate-400">전장에 때릴 기물이 없어 불발했습니다.</span>`);
       }
     } else {
-      dealDamageToFoe(dmg, `${card.name} ${sourceLabel}`);
+      dealtTotal += dealDamageToFoe(dmg, `${card.name} ${sourceLabel}`) || 0;
     }
 
     // 🩸 흡혈 — 가한 피해의 일부를 본체 체력으로 되돌린다.
     //    보스 턴에는 구현돼 있었는데 **플레이어 카드에는 없었다.**
     //    ([심연의 암살자 레이븐]이 "50% 흡혈"이라 적어놓고 아무것도 안 했다)
     if (skill.lifestealPercent > 0) {
-      const healed = Math.floor(dmg * skill.lifestealPercent);
+      const healed = Math.floor(dealtTotal * skill.lifestealPercent);
       if (healed > 0) {
         game.playerHp = Math.min(game.playerMaxHp, game.playerHp + healed);
         addBattleLog(`<span class="text-rose-300 font-bold">🩸 흡혈로 본체 체력 +${healed} 회복!</span>`);

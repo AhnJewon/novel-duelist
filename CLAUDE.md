@@ -916,3 +916,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     무엇이 될지는 관문(`applyStatusRespectingScope`)이 고르고 스스로 로그를 찍습니다.
     🐛 "바알에게 수정 2턴"이라 적고 실제로는 소환수에 걸린 로그가 나왔습니다 — 연계가 확실히
     아는 것은 **어느 진영인가**까지입니다. → [DECISIONS #136](docs/DECISIONS.md)
+
+174. **피해에서 파생되는 수치도 `dealt`로 계산하세요 — 로그만이 아닙니다** (규칙 30의 기계 버전).
+    🐛 흡혈이 `Math.floor(요청피해 * %)`이라, 상대 방어막이 **전부** 막아도 회복했고 보스 스텝도
+    같았습니다. 카드에 "가한 피해의 N%"라 적혀 있으면 실제로 들어간 값을 모아서 쓰세요
+    (`skill-effects`의 `dealtTotal`, `boss-ai`의 `stepDealt`, `strikeFrontLine().dealt`).
+    피해 분기가 여러 개인 함수에 새 분기를 넣으면 그 합계에도 더하세요.
+    → [DECISIONS #137](docs/DECISIONS.md)
+
+175. **로그 문구를 단언하는 검사는 앞말을 함께 담으세요.** `' 피해!'`만 찾으면 **엔진이 찍은
+    정직한 줄**에 걸려 검사가 헛통과합니다 — 실제로 `sacrificeStrike`가 그렇게 통과했습니다.
+    `'바쳐 %d 피해!'`처럼 그 줄만 가리키는 앞말을 붙이세요.
+    → [DECISIONS #137](docs/DECISIONS.md)

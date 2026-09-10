@@ -50,6 +50,7 @@ import * as RS from '/js/race-service.js';                // 🧬 종족 등록 
 import * as CR from '/js/cycle-roles.js';                  // 🧬 사이클 역할 (DECISIONS #107) — 새 API는 네임스페이스로 (규칙 114)
 import { buildVisualPromptFromCard } from '/js/dan-tag-gen.js';
 import { damageEntity, selectFrontTarget, applyPlayerSkillEffects, strikeFrontLine } from '/js/skill-effects.js';
+import * as SEF from '/js/skill-effects.js';                  // 🩸 흡혈·전열 흡수 (실제 피해 기준인가)
 import { EXECUTE_MULT } from '/js/battle-rules.js';
 import { withFlavorDisabled } from '/js/local-flavor.js';
 import * as LFV from '/js/local-flavor.js';                  // 🎭 팩 토글 자체를 검사한다 (규칙 114 — 네임스페이스)
@@ -441,6 +442,17 @@ function suiteEffects() {
   resetBoard({ playerHp: 48 });
   fireSkill({ damage: 20, lifestealPercent: 0.5 });
   check(S, '흡혈은 최대 체력을 넘지 않음', state.playerHp === 50, `${state.playerHp}`);
+
+  // 🐛 흡혈이 **요청한** 피해로 계산됐다 (DECISIONS #137). 규칙 30의 "기계" 버전이다 —
+  //    로그만 거짓인 게 아니라 **회복량 자체가** 카드 텍스트("가한 피해의 N%")와 달랐다.
+  resetBoard({ playerHp: 20, boss: { maxHp: 300, currentHp: 300, shield: 100 } });
+  fireSkill({ damage: 20, lifestealPercent: 0.5 });
+  check(S, '흡혈: 방어막이 다 막으면 회복도 없다', state.playerHp === 20, `${state.playerHp}`);
+  // 수비력에 깎인 만큼만 흡혈한다 (20 - 수비 8 = 12 → +6)
+  resetBoard({ playerHp: 20, bossMinions: [minion({ name: '표적', currentHp: 100, defense: 8 })] });
+  fireSkill({ damage: 20, lifestealPercent: 0.5, damageTarget: 'field' });
+  check(S, '흡혈: 소환수 수비력에 깎인 만큼만 (12의 절반 = 6)',
+    state.playerHp === 26, `${state.playerHp} (적 체력 ${state.bossMinions[0] && state.bossMinions[0].currentHp})`);
 
   // 방어막 흡수 & 관통
   resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 30 } });
@@ -1133,6 +1145,27 @@ async function suiteCombos() {
     dealtHp > 0 && state.currentBoss.shield === 0 && fresh.includes(`<b>${dealtHp}</b>`),
     `실제 ${dealtHp} / 방어막 ${state.currentBoss.shield} / 로그일치=${fresh.includes('<b>' + dealtHp + '</b>')}`);
 
+  // 나머지 피해 연계도 같은 규칙이다 — 방어막이 일부 흡수해도 로그는 정직해야 한다 (#137)
+  // ⚠️ needle에 앞말을 함께 담는다. `' 피해!'`만 보면 **엔진이 찍은 정직한 줄**에 걸려
+  //    연계 로그가 거짓이어도 통과한다 (실제로 sacrificeStrike가 그렇게 헛통과했다).
+  const comboLogDealt = (action, needle, boardOver = {}) => {
+    resetBoard(Object.assign({ boss: { maxHp: 300, currentHp: 300, shield: 4 },
+      playerMinions: [themedM('아A'), themedM('아B')] }, boardOver));
+    const box = document.getElementById('battle-logs');
+    const before = box ? box.innerHTML : '';
+    const hp0 = state.currentBoss.currentHp;
+    fireCombo(action);
+    const dealt = hp0 - state.currentBoss.currentHp;
+    const fresh = (box ? box.innerHTML : '').replace(before, '');
+    return { dealt, hit: fresh.includes(needle.replace('%d', dealt)) };
+  };
+  const chainLog = comboLogDealt('chainDamage', '에게 %d 연계 피해');
+  check(S, 'chainDamage 로그가 실제 피해를 찍는다 (요청값 아님)',
+    chainLog.dealt > 0 && chainLog.hit, `실제 ${chainLog.dealt} / 로그일치=${chainLog.hit}`);
+  const sacLog = comboLogDealt('sacrificeStrike', '바쳐 %d 피해!');
+  check(S, 'sacrificeStrike 로그가 실제 피해를 찍는다 (요청값 아님)',
+    sacLog.dealt > 0 && sacLog.hit, `실제 ${sacLog.dealt} / 로그일치=${sacLog.hit}`);
+
   // 충전은 진영마다 따로다 — 내가 2번 쌓아도 상대가 방출하면 안 된다
   resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 0 }, playerHp: 300, playerMaxHp: 300,
                playerMinions: [themedM('아A')], bossMinions: [themedM('적A')] });
@@ -1813,6 +1846,20 @@ function suiteFaceDamage() {
   check(S, '내 가시 30%가 상대 본체에 반사된다 (예전: 가시는 보스 전용)',
     state.playerHp === 40 && state.currentBoss.currentHp === 297,
     `php=${state.playerHp} bhp=${state.currentBoss.currentHp}`);
+
+  // 🐛 반사 **안내**가 반사할 값을 단정했다 — 그 피해도 맞는 쪽의 방어막을 지난다 (#137).
+  //    안내는 수치를 말하지 않고, 실제 값은 dealFaceDamage가 스스로 찍는다.
+  {
+    const box = document.getElementById('battle-logs');
+    resetBoard({ playerHp: 50, playerMaxShield: 100, boss: { maxHp: 300, currentHp: 300, shield: 0 } });
+    B().boss.thorns = 0.5; B().boss.thornsTurns = 2;
+    const before = box ? box.innerHTML : '';
+    BE.dealDamageToFoe(20, '검사');
+    const fresh = (box ? box.innerHTML : '').replace(before, '');
+    check(S, '가시 반사 안내는 흡수될 수치를 단정하지 않는다',
+      /되돌립니다/.test(fresh) && !/결계가 \d+ 피해를/.test(fresh) && state.playerHp === 50,
+      `php=${state.playerHp} shield=${state.playerMaxShield} 안내=${/결계가 \d+ 피해를/.test(fresh) ? '수치있음' : '수치없음'}`);
+  }
 
   // 반사는 되반사되지 않는다 (양쪽 다 가시)
   resetBoard({ playerHp: 50, boss: { maxHp: 300, currentHp: 300, shield: 0 } });
@@ -3219,6 +3266,31 @@ async function suiteBossTurn() {
     check(S, '스텝 attack: 흡혈로 보스 회복',
       state.currentBoss.currentHp === 100 + Math.floor(딜 * 0.5), `${state.currentBoss.currentHp}`);
   }
+  {
+    // 🐛 스텝 흡혈도 **요청한** 위력으로 계산됐다 — 내 방어막이 다 막아도 보스가 회복했다 (#137)
+    resetBoard({ playerMinions: [], playerMaxShield: 500,
+                 boss: { maxHp: 300, currentHp: 100, shield: 0 } });
+    await BE.__test.bossStep({ type: 'attack', name: '흡혈', value: 20, lifestealPercent: 0.5 });
+    check(S, '스텝 흡혈: 방어막이 다 막으면 보스도 회복하지 않는다',
+      state.currentBoss.currentHp === 100,
+      `보스 ${state.currentBoss.currentHp} / 내 방어막 ${state.playerMaxShield}`);
+  }
+  {
+    // 최전방이 대신 맞았을 때도 **그 소환수가 실제로 받은 만큼**만 흡혈한다
+    resetBoard({ playerMinions: [minion({ name: '벽', currentHp: 100, defense: 3 })],
+                 boss: { maxHp: 300, currentHp: 100, shield: 0 } });
+    const 딜2 = 스텝딜(20);
+    await BE.__test.bossStep({ type: 'attack', name: '흡혈', value: 20, lifestealPercent: 0.5 });
+    check(S, '스텝 흡혈: 수비력에 깎인 만큼만',
+      state.currentBoss.currentHp === 100 + Math.floor(Math.max(1, 딜2 - 3) * 0.5),
+      `보스 ${state.currentBoss.currentHp} / 스텝딜 ${딜2} / 벽 ${state.playerMinions[0] && state.playerMinions[0].currentHp}`);
+  }
+  check(S, 'strikeFrontLine이 실제 피해량을 돌려준다',
+    (() => {
+      resetBoard({ playerMinions: [minion({ name: '벽', currentHp: 100, defense: 5 })] });
+      const res = SEF.strikeFrontLine(state.playerMinions, 20, { addBattleLog: () => {} });
+      return res && res.dealt === 15;
+    })(), '반환에 dealt가 없거나 값이 다르다');
 
   // ❤️ 플레이어 기본 체력이 상수를 따르는가 (DECISIONS #87)
   resetBoard();
