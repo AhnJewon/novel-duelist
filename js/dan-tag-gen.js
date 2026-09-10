@@ -53,11 +53,27 @@ const CARD_TYPE_CO_OCCURRENCE = {
     pose: ['dynamic_pose', 'confident_expression', 'holding_weapon', 'battle_stance'],
     quality: ['masterpiece', 'best_quality', 'ultra_detailed', 'absurdres']
   },
+  // 🎴 마법·함정은 **상황을 담은 장면**이다 (DECISIONS #132).
+  //    🐛 예전 마법 구도는 `no_humans, scenery, close_up`이라 인물이 **배제**됐다. 그래서 효과광이나
+  //       둥근 위습만 나왔다 — 유희왕의 마법·함정 일러스트는 대개 "무슨 일이 벌어지는 장면"이고
+  //       인물이 여럿 나온다(시전자와 대상, 덮치는 쪽과 걸리는 쪽). 그걸 못 그리고 있었다.
+  //    그래서 `no_humans`를 빼고 **행위·반응**을 담는 구도로 바꿨다. 인물 수는 추첨이 정한다.
   spell: {
-    composition: ['no_humans', 'scenery', 'close_up', 'focus_on_spell'],
-    pose: ['magic_circle', 'spell_casting', 'magical_explosion', 'swirling_energy', 'rune_circle'],
+    composition: ['dynamic_angle', 'action_shot', 'wide_shot', 'motion_blur', 'dramatic_composition'],
+    pose: ['casting_spell', 'outstretched_arm', 'magic_circle', 'magical_explosion', 'energy_beam',
+           'shockwave', 'incantation', 'spell_impact'],
     quality: ['masterpiece', 'best_quality', 'ultra_detailed', 'particle_effects', 'cinematic_lighting']
   },
+  // 🪤 함정은 **반응하는 순간**이다 — 걸려드는 쪽과 걸어 둔 쪽이 함께 있는 장면.
+  //    🐛 예전에는 표에 항목이 아예 없어서 `unit` 규칙(`solo, upper_body, portrait`)으로 떨어졌다.
+  //       함정 카드가 인물 초상으로 나오던 원인이다.
+  trap: {
+    composition: ['dynamic_angle', 'action_shot', 'wide_shot', 'dutch_angle', 'dramatic_composition'],
+    pose: ['ambush', 'surprised', 'restrained', 'bound', 'chains', 'magic_circle_trap',
+           'reaching_out', 'falling', 'counterattack'],
+    quality: ['masterpiece', 'best_quality', 'ultra_detailed', 'dramatic_shadows', 'cinematic_lighting']
+  },
+  // 🏛️ 건축물은 장소다 — 여기는 인물이 없는 편이 맞다(그 건조물이 주인공이므로).
   structure: {
     composition: ['scenery', 'no_humans', 'architecture', 'monumental_building'],
     pose: ['ancient_structure', 'fortress', 'tower', 'fantasy_shrine', 'magical_barrier', 'exterior'],
@@ -213,6 +229,23 @@ export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType =
   //    🐛 `solo`가 구도 표에 박혀 있어 모든 카드 일러스트가 예외 없이 1인 초상이었다.
   typeRules.composition.forEach(t => { if (multi && t === 'solo') return; finalTags.add(t); });
 
+  // 🎬 **행위 태그**(pose)를 싣는다 — 이게 그림을 정적에서 동적으로 바꾼다 (DECISIONS #132).
+  //    🐛 `pose`와 `quality`는 표에 **정의만 되어 있고 한 번도 읽히지 않았다.** 그래서 모든 카드가
+  //       구도 태그만 받아 "무슨 일이 벌어지는지"가 없는 그림이 나왔다 — 마법·함정이 효과광이나
+  //       둥근 위습만 되던 원인이다 (유저 지적: "유희왕은 상황을 나타낸 이미지가 들어가지 않나?").
+  //
+  //    ⚠️ 매번 같은 것을 고르면 카드마다 같은 자세가 나온다. 그렇다고 `Math.random()`을 쓰면
+  //       이 함수가 결정론성을 잃는다(같은 시드에 같은 결과여야 미리보기와 저장이 일치한다).
+  //       그래서 **시드 문자열의 해시**로 고른다 — 카드마다 다르고, 같은 카드는 늘 같다.
+  const seedHash = String(seedPrompt || '').split('')
+    .reduce((h, ch) => ((h * 31 + ch.charCodeAt(0)) >>> 0), 7);
+  const poses = typeRules.pose || [];
+  const poseCount = cardType === 'unit' ? 2 : 3;   // 마법·함정은 행위가 곧 주제라 하나 더
+  for (let i = 0; i < Math.min(poseCount, poses.length); i++) {
+    finalTags.add(poses[(seedHash + i * 7) % poses.length]);
+  }
+  (typeRules.quality || []).slice(0, 3).forEach(t => finalTags.add(t));
+
   // 3단계: 자연어 문장 ➔ 순수 단부루 태그 변환 추출
   const parsedSeedTags = parseNaturalLanguageToDanbooru(seedPrompt);
   parsedSeedTags.forEach(t => finalTags.add(t));
@@ -244,9 +277,20 @@ export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType =
 
   tagList.forEach(t => {
     if (cardType === 'unit') {
-      if (t === 'no_humans') return; // 소환수는 no_humans 배제
-    } else if (cardType === 'spell' || cardType === 'structure') {
-      if (t === '1girl' || t === '1boy' || t === 'solo') return; // 주문/건축물은 인물 태그 배제
+      if (t === 'no_humans') return;                    // 소환수는 no_humans 배제
+    } else if (cardType === 'structure') {
+      if (t === '1girl' || t === '1boy' || t === 'solo') return;   // 건축물은 장소다 — 인물 배제
+    } else if (cardType === 'spell' || cardType === 'trap') {
+      // 🎴 마법·함정은 **인물이 나오는 장면**이다 (DECISIONS #132) — 인물 태그를 배제하지 않는다.
+      //    단 인원 추첨이 **0(순수 현상)**을 냈으면 반대로 인물을 빼야 한다. 두 경우가 반대이므로
+      //    인원에 따라 갈라야 한다 — 한쪽만 처리하면 `no_humans`와 `1girl`이 같이 남는다.
+      if (subjectCount === 0) {
+        if (t === '1girl' || t === '1boy' || t === 'solo' || /^\d+(girls|boys)$/.test(t)
+            || t === 'multiple girls' || t === 'multiple boys') return;
+      } else {
+        if (t === 'no_humans') return;   // 인물이 나오는 장면과 공존할 수 없다
+        if (t === 'solo') return;        // 인원 태그와 싸운다
+      }
     }
     sanitizedList.push(t);
   });
@@ -404,11 +448,18 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
   // 🧬 종족 태그를 **시드 맨 앞**에 붙인다. 뒤에 붙이면 확장기가 길이를 맞추며 잘라낸다.
   //    종족은 "무엇을 그릴 것인가"의 뼈대라 확장 태그보다 우선한다 (DECISIONS #106).
   //    ⚠️ 최종 **출력** 순서는 확장기가 카테고리별로 다시 잡는다 — 여기서 정하는 건 생존 우선순위다.
-  const raceTags = raceImageTags(card);
+  // 👥 인원. **0 = 인물 없음**(건축물, 그리고 순수 현상인 마법·함정)이므로 1로 올리지 않는다.
+  //    🐛 `parseInt('0') || 1`은 0을 1로 바꾼다 — 0을 도입하면서 이 클램프가 걸림돌이 됐다.
+  //    🐛 `solo`가 박혀 있어 모든 카드가 1인 초상이던 문제는 DECISIONS #113에서 고쳤다.
+  const rawCount = parseInt(card.subjectCount, 10);
+  const count = Number.isFinite(rawCount) ? Math.max(0, rawCount) : 1;
+
+  // 🧬 인물이 없는 그림에는 종족·역할 태그를 싣지 않는다 (DECISIONS #132).
+  //    🐛 `no_humans`를 세워 놓고 `human, female`을 함께 붙여 모순된 프롬프트가 나갔다 (실측).
+  const noPeople = count === 0;
+  const raceTags = noPeople ? [] : raceImageTags(card);
   // 🥚 역할(플레이버 팩에서는 성별) 태그. 기본 SFW는 비어 있고 개체가 아니면 붙지 않는다 (DECISIONS #113).
-  const roleTags = cycleRoleImageTags(card);
-  // 👥 개체 수 — `solo`가 박혀 있어 모든 카드가 1인 초상이었다 (DECISIONS #113).
-  const count = Math.max(1, parseInt(card.subjectCount) || 1);
+  const roleTags = noPeople ? [] : cycleRoleImageTags(card);
   const head = [...raceTags, ...roleTags, ...subjectCountTags(count, roleTags)];
   const withHead = (s) => (head.length > 0 ? head.join(', ') + ', ' + s : s);
   // 🧹 중복 제거(순서 유지). 종족·역할·폴백이 각각 `1girl`을 넣어 **셋 다 남은** 적이 있다.
@@ -446,6 +497,8 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
  * 애니 데이터셋에서도 그쪽이 압도적이라, 중립인 척하는 태그보다 결과가 안정적이다.
  */
 export function subjectCountTags(count = 1, sexTags = []) {
+  // 0 = 인물 없음 — 순수 현상·장소다. 인물 태그 대신 `no_humans`를 세운다 (DECISIONS #132).
+  if (count === 0) return ['no_humans'];
   if (count <= 1) return [];
   const txt = (sexTags || []).join(' ').toLowerCase();
   const male = /\b(1boy|male|men|man)\b/.test(txt);

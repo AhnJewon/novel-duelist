@@ -1967,10 +1967,37 @@ function suiteRoleAndCount() {
   check(S, '소환수는 대부분 1인이지만 다인도 나온다',
     tally[1] / 2000 > 0.6 && tally[1] / 2000 < 0.92 && (tally[2] || 0) > 0,
     JSON.stringify(tally));
-  const spellTally = {};
-  for (let i = 0; i < 300; i++) { const n = DR.rollSubjectCount('spell'); spellTally[n] = (spellTally[n] || 0) + 1; }
-  check(S, '주문은 항상 1인 (대개 no_humans라 인원 개념이 없다)',
-    Object.keys(spellTally).length === 1 && spellTally[1] === 300, JSON.stringify(spellTally));
+  // 🎴 마법·함정은 **상황**이므로 다인이 나와야 한다 (DECISIONS #132).
+  //    🐛 예전 검사는 "주문은 항상 1인"을 단언했다 — 그 고정이 바로 "효과광만 나온다"의 원인이었다.
+  for (const t of ['spell', 'trap']) {
+    const tal = {};
+    for (let i = 0; i < 600; i++) { const n = DR.rollSubjectCount(t); tal[n] = (tal[n] || 0) + 1; }
+    const multi = ((tal[2] || 0) + (tal[3] || 0)) / 600;
+    check(S, `${t}은 다인 구도가 절반 가까이 나온다 (상황을 담는 카드다)`,
+      multi > 0.35 && multi < 0.75 && (tal[0] || 0) > 0, JSON.stringify(tal));
+  }
+  // 🏛️ 건축물은 장소다 — 인물이 없다(0인 고정)
+  const stTally = {};
+  for (let i = 0; i < 200; i++) { const n = DR.rollSubjectCount('structure'); stTally[n] = (stTally[n] || 0) + 1; }
+  check(S, '건축물은 인물 없음(0인) 고정', stTally[0] === 200, JSON.stringify(stTally));
+
+  // 🎬 행위 태그가 실제로 실린다 — 이게 그림을 정적에서 동적으로 바꾼다
+  //    🐛 타입 표의 `pose`·`quality`는 **정의만 되고 한 번도 읽히지 않았다**.
+  const spellPrompt = DR2.buildVisualPromptFromCard(
+    { visualSeeds: 'ritual at the altar', subjectCount: 2, races: ['human'] }, 'holy', 'spell');
+  const POSES = ['casting spell', 'magic circle', 'magical explosion', 'energy beam', 'shockwave',
+                 'incantation', 'spell impact', 'outstretched arm'];
+  check(S, '주문 프롬프트에 행위 태그가 실린다 (정적 구도만 나오지 않는다)',
+    POSES.some(p => spellPrompt.includes(p)), spellPrompt.slice(0, 160));
+  check(S, '주문 프롬프트가 인물을 배제하지 않는다 (다인이면 no humans가 없다)',
+    !/\bno humans\b/.test(spellPrompt), spellPrompt.slice(0, 160));
+
+  // 0인이면 반대로 인물 태그가 하나도 없어야 한다 (모순 프롬프트 금지)
+  const zeroPrompt = DR2.buildVisualPromptFromCard(
+    { visualSeeds: 'meteor falls', subjectCount: 0, races: ['human'] }, 'holy', 'spell');
+  check(S, '인원 0이면 no humans만 남고 인물·종족 태그가 사라진다',
+    /\bno humans\b/.test(zeroPrompt) && !/\b1girl|2girls|female|human\b/.test(zeroPrompt),
+    zeroPrompt.slice(0, 160));
 }
 
 // ============================================================

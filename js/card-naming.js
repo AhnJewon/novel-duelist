@@ -105,7 +105,18 @@ export function nameMatchesType(name = '', cardType = 'unit') {
     return !NON_UNIT_HEADS.some(w => n.endsWith(w));
   }
   const spec = getNamingSpec(cardType);
-  return spec.head.some(w => n.endsWith(w));
+  // ✅ 자기 타입의 head로 끝나면 당연히 통과
+  if (spec.head.some(w => n.endsWith(w))) return true;
+
+  // 🐛 예전에는 여기서 끝이었다 — **화이트리스트**라서 목록에 없는 끝단어는 전부 갈아치웠다.
+  //    한국어에는 주문·함정에 어울리는 낱말이 끝없이 많은데(화살·칼날·섬광·낙뢰·결계…) 목록은
+  //    유한하므로, 멀쩡한 이름이 계속 교정됐다 (유저 지적):
+  //      "보옥수의 결정 화살" → "보옥수의 결정 주문"      ← 화살이 목록에 없어서
+  //      "히어로의 역습 결계" → "히어로의 역습 족쇄"      ← 결계가 함정 목록에 없어서
+  //    고치려던 문제는 "건축물인데 이름이 암살자" 같은 **타입 혼동**이었다. 그건 `forbidden`
+  //    (= 다른 타입의 정체 단어)로 잡힌다. 그래서 판정을 **블랙리스트**로 뒤집었다:
+  //    금지어로 끝나지만 않으면 통과한다 — 목록에 없는 새 낱말도 자유롭게 쓸 수 있다.
+  return !spec.forbidden.some(w => n.endsWith(w));
 }
 
 /** 이 이름이 정확히 어떤 타입처럼 보이는지 (진단용) */
