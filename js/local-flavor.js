@@ -102,9 +102,16 @@ export function flavorStatusTypes() {
 export function flavorConceptDirective() {
   if (!isFlavorActive() || !_pack.llm) return '';
   const d = _pack.llm.conceptDirective || '';
-  // 🔒 위와 같은 이유로 인물 나이 하한을 코드가 덧붙인다.
-  const adultOnly = flavorRating() === 'safe' ? ''
-    : '\n- 등장 인물은 **성인**으로만 묘사한다. 아동·미성년으로 읽힐 표현(어린, 소녀/소년, 교복, 로리 등)은 쓰지 않는다.';
+  // 🔒 인물 나이 하한 — **한 문장만** 덧붙인다.
+  //
+  // 🐛 예전에는 금지어를 나열했다: "아동·미성년으로 읽힐 표현(어린, 소녀/소년, 교복, 로리 등)은
+  //    쓰지 않는다". 4B 모델에는 두 배로 나쁘다:
+  //      ① **부정문**이다. 작은 모델은 "하지 마라"보다 "이렇게 하라"를 훨씬 잘 따른다.
+  //      ② 금지어를 적는 것이 오히려 그 낱말을 **프라이밍**한다.
+  //      ③ `소녀`는 여성 캐릭터를 가리키는 흔한 낱말이라, 금지하면 작명·플레이버가 통째로 왜곡된다.
+  //    프롬프트를 무겁게 하면 이 모델은 지시를 흘린다는 것을 이미 겪었다 (규칙 44 / DECISIONS #78).
+  //    → 긍정문 한 절로 줄였다. 실제 방어는 이미지 쪽 네거티브가 한다 (#123).
+  const adultOnly = flavorRating() === 'safe' ? '' : '\n- 등장 인물은 성인이다.';
   return d ? `\n\n${d}${adultOnly}` : adultOnly;
 }
 

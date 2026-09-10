@@ -817,3 +817,8 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 156. **연령 안전 네거티브는 제거 대상이 아닙니다.** `rating`이 safe가 아닐 때 코드가 붙이는
     `loli`/`shota`/`child` 계열은 유지하세요. 화풍이 나빠지면 **목록을 정확히** 하는 것으로
     해결하고(규칙 155), 장치를 끄지 마세요. → [DECISIONS #123](docs/DECISIONS.md)
+
+157. **4B 모델에 금지어를 나열하지 마세요.** 부정문("~쓰지 않는다")은 잘 안 따르고, 금지어를
+    적는 것 자체가 그 낱말을 **프라이밍**합니다. 흔한 낱말(`소녀` 등)을 금지하면 작명·플레이버가
+    통째로 왜곡됩니다. **긍정문 한 절**로 줄이세요 — 규칙 44와 같은 사정입니다.
+    → [DECISIONS #124](docs/DECISIONS.md)
