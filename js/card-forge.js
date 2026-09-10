@@ -4,6 +4,8 @@ import { audio } from './audio.js';
 import { openSettingsModal } from './ui.js';
 import { rollRandomRarity, rollCardCost, RARITY_BALANCE_CAPS, sanitizeAndClampCardData, buildStructurePassive, describeStructurePassive, normalizeStructurePassive } from './config.js';
 import { callOllamaChat, generateNovelAIImage, getLastImageRequest } from './ai-service.js';
+import { createPromptSpec, recordUsedPrompt } from './image-prompt.js';                        // 🖼️ 프롬프트 명세 (DECISIONS #120)
+import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (크롭 모달과 한 벌)
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
 import { findMatchingArchetype, registerNewArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName } from './archetype-service.js';
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
@@ -111,6 +113,7 @@ function forgeElement() {
 //       값이 DOM의 이름·속성·등급과 스킬 데이터뿐이어서, 유저가 세부사항에 지정한 마나 2·
 //       공격력 9도, LLM이 설계한 스탯도 카드에 남지 않았다 → DECISIONS #93
 let currentPlannedStats = null;
+let forgeUsedSpec = null;     // 🖼️ 이번 생성에서 **실제로 보낸** 프롬프트 명세 (DECISIONS #120)
 
 /** 카드 데이터에서 유한한 수치만 골라 담는다. 빠진 칸은 저장 때 캡에서 굴린다. */
 function pickPlannedStats(src) {
@@ -918,7 +921,7 @@ export async function applyGeneratedCardData(rawData) {
     const hidden = document.getElementById('forge-card-type');
     if (hidden) hidden.value = data.cardType;
   }
-  const promptInput = document.getElementById('forge-prompt');
+  const promptHost = forgePromptHost();
   const targetElem = data.element || forgeElement();
   const targetType = data.cardType || currentForgeCardType || 'unit';
 
@@ -926,7 +929,9 @@ export async function applyGeneratedCardData(rawData) {
   // (의미는 LLM, 태그 문법·개수는 코드. visualSeeds가 없으면 한국어 사전으로 폴백)
   const conceptInputEl = document.getElementById('llm-concept-input');
   const userConcept = conceptInputEl ? conceptInputEl.value.trim() : '';
-  promptInput.value = buildVisualPromptFromCard({
+  // 🖼️ 기획이 만든 시각 프롬프트를 **긍정 칸**에 넣는다 (DECISIONS #120).
+  //    유저가 이미 적어 둔 것이 있으면 덮지 않는다 — 그 칸은 이제 제안이 아니라 유저의 것이다.
+  const plannedVisual = buildVisualPromptFromCard({
     name: data.name,
     title: data.title,
     themeName: data.themeName,
@@ -937,6 +942,7 @@ export async function applyGeneratedCardData(rawData) {
     subjectCount: forgeSubjectCount,
     skill: data.skill || (Array.isArray(data.skills) ? data.skills[0] : null)
   }, targetElem, targetType, userConcept);
+  if (promptHost && !forgeSpec().positive) writeUsedPrompt(promptHost, { positive: plannedVisual }, 'forge-ipe');
   // 유연한 스킬 데이터 추출 및 정제 (정수화 완료)
   let parsedSkill = data.skill || (Array.isArray(data.skills) ? data.skills[0] : null) || data.ability || null;
   if (!parsedSkill && (data.skillName || data.skillDesc || data.abilityName || data.damage || data.shield)) {
@@ -1025,29 +1031,38 @@ export async function applyGeneratedCardData(rawData) {
   updateForgePromptPreview();
 }
 
-export function addTag(tag) {
+// 🖼️ 연성소의 프롬프트 편집기 (크롭 모달과 **같은 모듈**을 쓴다 — DECISIONS #120)
+function forgePromptHost() { return document.getElementById('forge-prompt-editor'); }
+function forgeSpec() {
+  const host = forgePromptHost();
+  return host ? readPromptEditor(host, 'forge-ipe') : createPromptSpec();
+}
 
-  const promptInput = document.getElementById('forge-prompt');
-  const cur = promptInput.value.trim();
+export function addTag(tag) {
+  const host = forgePromptHost();
+  if (!host) return;
+  const cur = forgeSpec().positive;
   if (cur.includes(tag)) return;
-  promptInput.value = cur ? `${cur}, ${tag}` : tag;
+  writeUsedPrompt(host, { positive: cur ? `${cur}, ${tag}` : tag }, 'forge-ipe');
   updateForgePromptPreview();
 }
 
 export function clearForgePrompt() {
-  document.getElementById('forge-prompt').value = '';
+  const host = forgePromptHost();
+  // 🧹 전부 비운다 — **비어 있음이 곧 "TIPO가 알아서"** 라는 뜻이다 (DECISIONS #120)
+  if (host) renderPromptEditor(host, createPromptSpec(), { idPrefix: 'forge-ipe' });
   updateForgePromptPreview();
 }
 
 export function expandCurrentPromptWithDanTagGen() {
-
-  const promptInput = document.getElementById('forge-prompt');
+  const host = forgePromptHost();
+  if (!host) return;
   const element = forgeElement();
   const cardType = currentForgeCardType || 'unit';
-  
-  const currentPrompt = promptInput.value.trim();
+
+  const currentPrompt = forgeSpec().positive;
   const expanded = expandDanbooruTags(currentPrompt || '1girl, fantasy anime', element, cardType, 28);
-  promptInput.value = expanded;
+  writeUsedPrompt(host, { positive: expanded }, 'forge-ipe');
   updateForgePromptPreview();
   audio.playMagic();
 }
@@ -1070,6 +1085,11 @@ export function populateForgeSelects() {
   };
   fill('forge-race', '🎲 AI 결정', Object.entries(RACE_CONFIG));
   fill('forge-cycle-role', '🎲 종족 기본값', Object.entries(CYCLE_ROLES));
+
+  // 🖼️ 프롬프트 편집기도 여기서 만든다 — 부팅 때 한 번. 기본값은 **전부 비어 있음**이고,
+  //    비어 있음이 곧 "TIPO가 알아서" 라는 뜻이다 (DECISIONS #120).
+  const host = forgePromptHost();
+  if (host && !host.dataset.ipeBuilt) renderPromptEditor(host, createPromptSpec(), { idPrefix: 'forge-ipe' });
 }
 
 export function updateForgePromptPreview() {
@@ -1083,7 +1103,7 @@ export function updateForgePromptPreview() {
     resSel.value = state.settings.resolution;
   }
   const name = document.getElementById('forge-name') ? (document.getElementById('forge-name').value.trim() || '이름 없는 영웅') : '이름 없는 영웅';
-  const prompt = document.getElementById('forge-prompt') ? (document.getElementById('forge-prompt').value.trim() || 'masterpiece, fantasy') : 'masterpiece, fantasy';
+  const prompt = forgeSpec().positive || 'masterpiece, fantasy';
   const cardType = currentForgeCardType || 'unit';
 
   // 📐 기획이 끝났으면 미리보기도 **정산된 수치**를 보인다. 등급 공식으로 그리면
@@ -1123,7 +1143,11 @@ export async function generateAICard() {
   const name = document.getElementById('forge-name').value.trim() || '환상의 정령사';
   const element = forgeElement();
   const rarity = forgeRarity();
-  const userPrompt = document.getElementById('forge-prompt').value.trim() || 'fantasy elemental hero';
+  // 🖼️ 편집기의 명세가 곧 요청이다 (DECISIONS #120). 비어 있으면 시드를 만들어 TIPO가 채우게 한다.
+  const promptHost = forgePromptHost();
+  const spec = forgeSpec();
+  forgeUsedSpec = null;   // 이번 생성분만 남긴다 — 실패하면 지난 카드의 프롬프트가 새 카드에 붙는다
+  const userPrompt = spec.positive || 'fantasy elemental hero';
   const cardType = currentForgeCardType || 'unit';
 
   const loadingEl = document.getElementById('ai-loading');
@@ -1132,10 +1156,14 @@ export async function generateAICard() {
   if (btnEl) btnEl.disabled = true;
 
   try {
-    let promptToSend = `${userPrompt}, face focus, centered composition`;
-    if (cardType === 'unit') {
-      promptToSend = `solo, ${promptToSend}`;
+    // 🖼️ 구도 힌트는 **보강 모드에서만** 붙인다. "적힌 대로"는 적힌 것만 보내는 뜻이라
+    //    여기서 무언가를 덧붙이면 약속이 깨진다 (DECISIONS #120).
+    let promptToSend = userPrompt;
+    if (spec.mode !== 'verbatim') {
+      promptToSend = `${userPrompt}, face focus, centered composition`;
+      if (cardType === 'unit') promptToSend = `solo, ${promptToSend}`;
     }
+    const sendSpec = { ...spec, positive: promptToSend };
 
     // 🖼️ 🐛 수정: #forge-resolution 셀렉트를 **아무 코드도 읽지 않았다.** 뭘 골라도 설정값이
     //    쓰였고, 라벨은 square-normal을 1024x1024라 적어 두 번 거짓말했다 (실제 640).
@@ -1143,7 +1171,13 @@ export async function generateAICard() {
     const resSel = document.getElementById('forge-resolution');
     const imageUrl = await generateNovelAIImage({
       prompt: promptToSend,
-      resolution: (resSel && resSel.value) || state.settings.resolution || 'square-normal'
+      promptSpec: sendSpec,
+      resolution: (resSel && resSel.value) || state.settings.resolution || 'square-normal',
+      // 🖼️ 진짜 보낸 프롬프트를 칸에 되쓴다 — 칸이 시드가 아니라 기록이 되는 지점 (DECISIONS #120)
+      onResolved: (used) => {
+        forgeUsedSpec = recordUsedPrompt(spec, used);
+        if (promptHost) writeUsedPrompt(promptHost, used, 'forge-ipe');
+      }
     });
 
     await completeForgedCard(name, element, rarity, userPrompt, imageUrl);
@@ -1170,7 +1204,7 @@ export async function generateMockCard() {
   const name = document.getElementById('forge-name').value.trim() || '환상의 정령사';
   const element = forgeElement();
   const rarity = forgeRarity();
-  const prompt = document.getElementById('forge-prompt').value.trim() || 'fantasy elemental hero';
+  const prompt = forgeSpec().positive || 'fantasy elemental hero';
 
   const mockImages = {
     fire: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=600&auto=format&fit=crop&q=80',
@@ -1331,7 +1365,10 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
     defense: def,
     hp: hp,
     imageUrl: optimizedImg,
-    prompt: prompt,
+    // 🖼️ **실제로 보낸** 프롬프트를 카드에 남긴다 — 크롭 모달을 열면 그대로 뜬다 (DECISIONS #120).
+    //    생성이 실패해 목업으로 떨어졌으면 유저가 적은 것만 남는다.
+    prompt: (forgeUsedSpec && forgeUsedSpec.positive) || prompt,
+    promptSpec: forgeUsedSpec || undefined,
     crop: { scale: 1.0, x: 50, y: 35 },
     skill: skillObj,
     skills: [skillObj]

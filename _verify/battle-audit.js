@@ -48,6 +48,7 @@ import { damageEntity, selectFrontTarget, applyPlayerSkillEffects, strikeFrontLi
 import { EXECUTE_MULT } from '/js/battle-rules.js';
 import { withFlavorDisabled } from '/js/local-flavor.js';
 import * as LFV from '/js/local-flavor.js';                  // 🎭 팩 토글 자체를 검사한다 (규칙 114 — 네임스페이스)
+import * as IPS from '/js/image-prompt.js';                  // 🖼️ 프롬프트 명세 (DECISIONS #120)
 import { readTargetSpec, needsTargetPick, collectTargetKeys, resolveTargetKey,
          describeTarget, targetCostMultiplier, hasTargetableEffect } from '/js/effect-targets.js';
 import { TRAP_TRIGGERS, checkTraps, normalizeTrapTrigger } from '/js/trap-system.js';
@@ -3435,7 +3436,7 @@ async function runAllSuites() {
     ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
-    ['키워드 표시', suiteKeywordDisplay], ['음성 통제', suiteNegativeControl]
+    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]
   ];
   for (const [name, fn] of suites) {
     try { await fn(); }
@@ -3855,4 +3856,73 @@ function suiteBeneficialRouting() {
   } finally {
     for (const t of renamed) STATUS_EFFECTS[t].name = prevNames[t];
   }
+}
+
+// ============================================================
+// 11-b. 이미지 프롬프트 명세 (DECISIONS #120)
+// ============================================================
+async function suiteImagePromptSpec() {
+  const S = '프롬프트 명세';
+  // 확장기·조립기를 **주입**한다 — 실제 SLM을 부르지 않고 계약만 본다
+  const expand = async (seed) => ({ prompt: `${seed}, masterpiece, extra1`, negative: 'monochrome', artists: ['artist:x'] });
+  const compose = ({ artists, body, flavorTags }) => [...artists, ...(flavorTags || []), body].join(', ');
+  const opts = { expand, compose, flavorTags: ['packtag'], fallbackSeed: 'knight' };
+
+  // ① 비어 있음 = "TIPO가 알아서" — 시드로 채운다
+  const empty = await IPS.resolveImagePrompt({ positive: '' }, opts);
+  check(S, '긍정이 비면 폴백 시드를 TIPO가 확장한다',
+    empty.expanded === true && empty.positive.includes('knight') && empty.positive.includes('masterpiece'),
+    empty.positive);
+
+  // ② 기획으로 출력 = 적힌 것 + 확장 + 작가·팩 태그
+  const aug = await IPS.resolveImagePrompt({ mode: 'augment', positive: '1girl, red dress' }, opts);
+  check(S, '기획으로: 적은 것이 살아 있고 확장·작가·팩 태그가 붙는다',
+    aug.positive.includes('1girl, red dress') && aug.positive.startsWith('artist:x') && aug.positive.includes('packtag'),
+    aug.positive);
+
+  // ③ 적힌 대로 = 적힌 것만. 작가·품질·팩 태그가 **붙지 않는다**
+  const verb = await IPS.resolveImagePrompt({ mode: 'verbatim', positive: '1girl, red dress' }, opts);
+  check(S, '적힌 대로: 유저 입력만 나간다 (작가·품질·팩 태그 없음)',
+    verb.positive === '1girl, red dress' && verb.expanded === false,
+    verb.positive);
+
+  // ④ 적힌 대로인데 비어 있으면 보낼 것이 없다 — 보강으로 떨어진다(불발 금지)
+  const verbEmpty = await IPS.resolveImagePrompt({ mode: 'verbatim', positive: '' }, opts);
+  check(S, '적힌 대로 + 빈 칸이면 확장으로 떨어진다 (빈 프롬프트를 보내지 않는다)',
+    verbEmpty.expanded === true && verbEmpty.positive.length > 0, verbEmpty.positive);
+
+  // ⑤ 캐릭터 프롬프트는 0개부터 가능하고 모든 모드에서 그대로 실린다
+  const chars = await IPS.resolveImagePrompt(
+    { mode: 'verbatim', positive: 'a', characters: [{ prompt: '1girl' }, { prompt: '1boy', negative: 'hat' }] }, opts);
+  check(S, '캐릭터 프롬프트는 모드와 무관하게 그대로 실린다',
+    chars.characters.length === 2 && chars.characters[1].negative === 'hat',
+    JSON.stringify(chars.characters));
+  check(S, '캐릭터 0개가 기본이다',
+    IPS.normalizePromptSpec({}).characters.length === 0, '');
+  check(S, '빈 캐릭터 칸은 저장되지 않는다 (추가만 눌러 둔 칸)',
+    IPS.normalizePromptSpec({ characters: [{ prompt: '' }, { prompt: '1girl' }] }).characters.length === 1, '');
+
+  // ⑥ 옛 카드 호환 — `card.prompt`(시드 문자열)가 긍정 칸으로 승격된다
+  const legacy = IPS.readPromptSpec({ prompt: 'crimson knight, armor' });
+  check(S, '옛 카드의 prompt 문자열이 긍정 칸으로 승격된다 (유저가 적어 둔 것을 잃지 않는다)',
+    legacy.positive === 'crimson knight, armor' && legacy.mode === IPS.DEFAULT_PROMPT_MODE,
+    JSON.stringify(legacy));
+
+  // ⑦ 되쓰기 — 실제 보낸 프롬프트가 명세에 남고 **모드는 유지**된다
+  const rec = IPS.recordUsedPrompt({ mode: 'verbatim', positive: 'seed', negative: 'no hat' },
+    { positive: 'seed, masterpiece, extra1', characters: [{ prompt: '1girl' }] });
+  check(S, '되쓰기: 긍정은 실제 보낸 것으로, 모드는 유저가 고른 채로 유지된다',
+    rec.positive === 'seed, masterpiece, extra1' && rec.mode === 'verbatim',
+    JSON.stringify(rec));
+  check(S, '되쓰기가 부정 칸을 덮지 않는다 (코드 강제 항목이 섞여 있어 유저 것이 아니다)',
+    rec.negative === 'no hat', JSON.stringify(rec));
+
+  // ⑧ 확장기가 없으면(오프라인·목업) 적힌 것을 그대로 쓴다 — 불발보다 낫다
+  const noExpand = await IPS.resolveImagePrompt({ positive: 'abc' }, { fallbackSeed: 'zzz' });
+  check(S, '확장기가 없으면 적힌 것을 그대로 쓴다', noExpand.positive === 'abc', noExpand.positive);
+
+  // ⑨ 아무 모양이나 넣어도 안전한 명세로 떨어진다 (규칙 138 — 함수가 스스로 방어)
+  const junk = IPS.normalizePromptSpec({ mode: '없는모드', positive: 42, characters: 'nope' });
+  check(S, '이상한 입력도 안전한 명세로 정규화된다',
+    junk.mode === IPS.DEFAULT_PROMPT_MODE && junk.characters.length === 0, JSON.stringify(junk));
 }

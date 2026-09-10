@@ -4,6 +4,7 @@ import { state } from './storage.js';
 import { expandDanbooruTags } from './dan-tag-gen.js';
 import { expandTagsDetailed, composeImagePrompt } from './tag-slm.js';
 import { flavorPositiveTags, flavorNegativeTags } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
+import { normalizePromptSpec, resolveImagePrompt } from './image-prompt.js';   // 🖼️ 프롬프트 명세 (DECISIONS #120)
 
 /**
  * ⚡ 로컬 Ollama 서버 가동 여부 확인 (12초 타임아웃)
@@ -482,7 +483,13 @@ export function getLastImageRequest() { return lastImageRequest; }
  * 🎨 NovelAI Diffusion V4.5 이미지 생성 정식 규격 호출
  * DanTagGen 태그 파이프라인 + V4.5 필수 파라미터 (params_version: 3, v4_prompt) 완벽 적용
  */
-export async function generateNovelAIImage({ prompt, negativePrompt = '', element = 'fire', cardType = 'unit', resolution = 'square-normal', timeoutMs = 120000 }) {
+/**
+ * @param promptSpec 🖼️ 프롬프트 **명세** (image-prompt.js). 주면 `prompt`/`negativePrompt`보다 우선한다.
+ *                   { mode: 'augment'|'verbatim', positive, negative, characters: [{prompt, negative}] }
+ *                   없으면 예전처럼 `prompt`를 시드로 보고 확장한다 — 옛 호출부가 그대로 돈다.
+ * @param onResolved 실제로 보낸 프롬프트를 돌려받는 콜백. 화면의 칸에 되쓰는 데 쓴다 (DECISIONS #120).
+ */
+export async function generateNovelAIImage({ prompt, negativePrompt = '', element = 'fire', cardType = 'unit', resolution = 'square-normal', timeoutMs = 120000, promptSpec = null, onResolved = null }) {
   if (!state.settings.apiKey) {
     throw new Error('NovelAI API Key가 설정되지 않았습니다.');
   }
@@ -500,20 +507,26 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
 
   // 2. 🏷️ DanTagGen 스타일 태그 확장 및 CLIP 순서 최적화 + 언더스코어(_)를 스페이스( )로 변환 (NovelAI 전용 규격)
   // 🎨 태그 SLM이 있으면 그걸로 확장한다 (그림체 다양성). 없으면 규칙 기반 폴백.
-  const expanded = await expandTagsDetailed(prompt, element, cardType, 30);
-  // 🎨 조립은 composeImagePrompt 한 곳 — **작가·화풍 태그가 1번**이고 팩 태그는 그 뒤다 (DECISIONS #111).
-  //    🐛 예전엔 팩 태그를 무조건 맨 앞에 붙여 작가 태그를 1번 → 7번으로 밀어냈다.
-  //       CLIP은 앞쪽에 가중치를 싣기 때문에 그림체 앵커가 일반 태그에 눌려 화풍이 무너졌다.
-  const expandedPrompt = composeImagePrompt({
-    artists: expanded.artists || [],
-    body: expanded.prompt,
+  // 🖼️ 명세가 있으면 그것이 무엇을 확장할지·확장할지 말지를 정한다 (DECISIONS #120).
+  //    없으면 예전처럼 `prompt`를 시드로 보고 무조건 확장한다 — 옛 호출부 호환.
+  //    🎨 조립은 composeImagePrompt 한 곳 — **작가·화풍 태그가 1번**이고 팩 태그는 그 뒤다 (DECISIONS #111).
+  //       🐛 예전엔 팩 태그를 무조건 맨 앞에 붙여 작가 태그를 1번 → 7번으로 밀어냈다.
+  //          CLIP은 앞쪽에 가중치를 싣기 때문에 그림체 앵커가 일반 태그에 눌려 화풍이 무너졌다.
+  const spec = promptSpec ? normalizePromptSpec(promptSpec) : normalizePromptSpec(prompt || '');
+  const resolved = await resolveImagePrompt(spec, {
+    fallbackSeed: prompt || '',
+    expand: (seedText) => expandTagsDetailed(seedText, element, cardType, 30),
+    compose: composeImagePrompt,
     flavorTags: flavorPositiveTags()
   });
+  const expandedPrompt = resolved.positive;
 
   const defaultNegative = 'lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name'.replace(/_/g, ' ');
-  // 태그 SLM이 걸러낸 유해 태그를 이 카드 전용으로 덧붙인다.
+  // 태그 SLM이 걸러낸 유해 태그 + 유저가 적은 부정 프롬프트를 이 카드 전용으로 덧붙인다.
   // (SLM이 뱉은 `monochrome`, `sketch` 같은 건 기본 네거티브에 없다)
-  const finalNegative = [defaultNegative, expanded.negative, negativePrompt, flavorNegativeTags().join(', ')]
+  // 🔒 `verbatim`("적힌 대로")이어도 기본·연령 안전 네거티브는 **빠지지 않는다** — 코드가 강제하는
+  //    항목이라 유저 입력으로 끌 수 없다 (DECISIONS #103·#120).
+  const finalNegative = [defaultNegative, resolved.negative, negativePrompt, flavorNegativeTags().join(', ')]
     .filter(Boolean).join(', ').replace(/_/g, ' ');
 
   const modelId = state.settings.model || 'nai-diffusion-4-5-full';
@@ -537,12 +550,26 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
     uc: finalNegative
   };
 
+  // 🎭 캐릭터 프롬프트 — NovelAI V4의 `char_captions`다. **0개부터** 가능하고, 개수만큼 인물을
+  //    따로 지시한다 (DECISIONS #120). 좌표를 쓰지 않으므로(`use_coords: false`) 중심은 화면 중앙으로 둔다.
+  //    ⚠️ V4 미만 모델에는 이 구조가 없다 — 그 경우 캐릭터 칸은 조용히 무시되는 것이 아니라
+  //       긍정 프롬프트 뒤에 붙는다(불발보다 낫다).
+  const charList = (resolved.characters || []).filter(c => c && c.prompt);
+  const charCaptions = charList.map(c => ({
+    char_caption: String(c.prompt).replace(/_/g, ' '),
+    centers: [{ x: 0.5, y: 0.5 }]
+  }));
+  const charNegCaptions = charList.map(c => ({
+    char_caption: String(c.negative || '').replace(/_/g, ' '),
+    centers: [{ x: 0.5, y: 0.5 }]
+  }));
+
   // NovelAI V4 / V4.5 전용 캡션 구조체 (미포함 시 500 Internal Server Error 발생)
   if (isV4orAbove) {
     params.v4_prompt = {
       caption: {
         base_caption: expandedPrompt,
-        char_captions: []
+        char_captions: charCaptions
       },
       use_coords: false,
       use_order: true
@@ -550,19 +577,37 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
     params.v4_negative_prompt = {
       caption: {
         base_caption: finalNegative,
-        char_captions: []
+        char_captions: charNegCaptions
       },
       legacy_uc: false
     };
   }
 
+  // V4 미만 모델은 캐릭터 캡션 구조가 없다 — 뒤에 이어 붙여 지시가 사라지지 않게 한다
+  const inputPrompt = isV4orAbove || charList.length === 0
+    ? expandedPrompt
+    : [expandedPrompt, ...charList.map(c => c.prompt)].join(', ');
+
   const payload = {
-    input: expandedPrompt,
+    input: inputPrompt,
     model: modelId,
     action: 'generate',
     parameters: params
   };
-  lastImageRequest = { prompt: expandedPrompt, negative: finalNegative, seed: params.seed, width, height, model: modelId, at: Date.now() };
+  lastImageRequest = {
+    prompt: inputPrompt, negative: finalNegative, characters: charList.map(c => ({ ...c })),
+    mode: resolved.mode, expanded: resolved.expanded,
+    seed: params.seed, width, height, model: modelId, at: Date.now()
+  };
+  // 🖼️ **진짜 보낸 것**을 호출부에 돌려준다 — 화면의 칸이 시드가 아니라 기록이 되는 지점 (DECISIONS #120)
+  //    ⚠️ 부정 칸은 **덮지 않는다.** 최종 네거티브에는 코드가 강제하는 기본·연령 안전 항목이 섞여 있어서,
+  //       그걸 칸에 써 넣으면 유저가 지울 수 있다고 착각하게 된다(지워도 코드가 다시 붙인다).
+  //       완전한 네거티브는 아래 "실제 전송본" 패널이 읽기 전용으로 보여 준다.
+  if (typeof onResolved === 'function') {
+    try {
+      onResolved({ positive: inputPrompt, characters: charList.map(c => ({ ...c })), mode: resolved.mode });
+    } catch (e) { console.warn('[Image] onResolved 콜백 실패:', e); }
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);

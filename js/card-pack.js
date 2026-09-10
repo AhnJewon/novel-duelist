@@ -6,6 +6,7 @@ import { audio } from './audio.js';
 import { rollRandomRarity, rollCardCost, RARITY_BALANCE_CAPS, RARITY_STYLE, ELEMENT_CONFIG, sanitizeAndClampCardData, buildStructurePassive, describeStructurePassive, normalizeStructurePassive } from './config.js';
 
 import { checkOllamaOnline, callOllamaChat, generateNovelAIImage } from './ai-service.js';
+import { createPromptSpec, recordUsedPrompt } from './image-prompt.js';   // 🖼️ 프롬프트 명세 (DECISIONS #120)
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
 import { registerNewArchetype, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
 import { escapeHtml } from './dom-utils.js';
@@ -407,7 +408,8 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
   }
 
   let cardName = `${baseConcept}`;
-  let visualPrompt = `${baseConcept}, fantasy anime art`;
+  let visualPrompt = `, fantasy anime art`;
+  let usedPromptSpec = null;   // 🖼️ 실제로 보낸 프롬프트 명세 (DECISIONS #120)
   // 🎯 대상 규칙 기본값 — LLM이 안 주면 '적 1체'. 광역은 예산을 통과해야만 붙는다.
   let skillTargetSide = 'foe';
   let skillTargetScope = 'single';
@@ -836,12 +838,16 @@ Return ONLY JSON:
     if (loadingLabel) loadingLabel.innerText = `🎨 [${cardIndex + 1}/5] NovelAI V4.5 연성 중...`;
     if (progressText) progressText.innerText = `[${cardIndex + 1}/5] 🎨 NovelAI V4.5로 '${cardName}' 일러스트 연성 중 (${chosenRes})...`;
     try {
+      // 🖼️ 카드팩은 **명세를 비운 채**로 돈다 — 유저가 손댈 화면이 없으므로 TIPO가 전부 채운다
+      //    (DECISIONS #120). 대신 실제로 보낸 프롬프트를 카드에 남겨, 나중에 크롭 모달에서
+      //    그대로 다시 뽑거나 고칠 수 있게 한다.
       imageUrl = await generateNovelAIImage({
         prompt: visualPrompt,
         element: element,
         cardType: cardType,
         resolution: chosenRes,
-        timeoutMs: 120000
+        timeoutMs: 120000,
+        onResolved: (used) => { usedPromptSpec = recordUsedPrompt(createPromptSpec(), used); }
       });
     } catch (e) {
       console.warn('NovelAI 생성 통신 안내 -> 고화질 아트로 안전하게 대체:', e.message);
@@ -964,7 +970,9 @@ Return ONLY JSON:
     defense: def,
     hp: hp,
     imageUrl: optimizedImg,
-    prompt: visualPrompt,
+    // 🖼️ **실제로 보낸** 프롬프트를 남긴다 — 크롭 모달을 열면 그대로 뜬다 (DECISIONS #120)
+    prompt: (usedPromptSpec && usedPromptSpec.positive) || visualPrompt,
+    promptSpec: usedPromptSpec || undefined,
     crop: defaultCrop,
     skill: skill,
     skills: [skill]

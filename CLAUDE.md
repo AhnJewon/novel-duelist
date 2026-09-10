@@ -124,6 +124,8 @@
 | 설명문 2단계 생성 · 검증 | `js/card-describe.js` **한 곳** |
 | LLM 파라미터 | `js/ai-service.js`의 `callOllamaChat()` |
 | 이미지 태그 규칙 (규칙 기반) | `js/dan-tag-gen.js` |
+| 이미지 프롬프트 명세 (긍정·부정·캐릭터·모드) | `js/image-prompt.js` **한 곳** |
+| 프롬프트 편집기 UI (연성소·크롭 공용) | `js/image-prompt-ui.js` **한 곳** |
 | 태그 SLM · 작가/화풍 · 판권 정책 | `js/tag-slm.js` **한 곳** |
 | 카드 타입별 작명 규칙 | `js/card-naming.js` **한 곳** |
 | PvP 매칭 · 방 코드 UI | `js/pvp-ui.js` |
@@ -145,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (590항목):
+전투 로직은 **하네스가 있습니다** (600항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -332,7 +334,7 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 55. **`export { x } from '...'`는 지역 바인딩을 만들지 않습니다.** 그 파일 안에서도
     쓰려면 `import`를 따로 하세요. → [DECISIONS #83](docs/DECISIONS.md)
 
-56. **전투 코드를 고쳤으면 하네스를 돌리세요** (590항목, 약 5초):
+56. **전투 코드를 고쳤으면 하네스를 돌리세요** (600항목, 약 5초):
     ```js
     const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
     ```
@@ -618,6 +620,9 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 117. **파이프가 든 문자열을 `perl -0pi -e 's\|…\|…\|'`로 바꾸지 마세요.** 구분자를 `\|`로 이스케이프하면
     Perl이 정규식 안에서 그냥 `|`로 되돌려 **교체(alternation)** 가 됩니다. 실제로 프롬프트 enum을 바꾸려다
     `import { cardTypeRules }`의 `cardType`이 치환됐습니다. 다른 구분자나 Edit 도구를 쓰세요.
+    ⚠️ **여러 줄(`\n` 포함) 치환은 아예 쓰지 마세요.** 패턴이 안 맞으면 조용히 실패하는 데서
+    끝나지 않고, 교체문이 **파일 맨 앞에 붙어** 첫 줄을 깨뜨립니다 — `card-forge.js`와 `CLAUDE.md`가
+    실제로 그렇게 망가졌습니다(`import` 줄 앞에 코드가 붙어 `SyntaxError`). 여러 줄은 Edit 도구로.
     → [DECISIONS #106](docs/DECISIONS.md)
 
 118. **사이클을 걸 수 있는가·걸릴 수 있는가는 `cycle-roles.js`가 정합니다.** 종족은 **기본값만
@@ -782,3 +787,18 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 150. **팩을 켠 채로도 한 번 조사하세요.** 하네스는 `withFlavorDisabled`로 돌기 때문에
     **팩이 켜진 화면은 검증 범위 밖**입니다. 표시 계층(뱃지·팝업·프롬프트)의 버그는 거기서만
     보입니다 — 실제로 다섯 개가 그렇게 나왔습니다. → [DECISIONS #119](docs/DECISIONS.md)
+
+151. **이미지 프롬프트 칸은 시드가 아니라 기록입니다.** 생성이 끝나면 `onResolved`가 **실제로
+    보낸 프롬프트**를 칸에 되씁니다. 칸을 "제안"으로 되돌리지 마세요 — 유저가 적은 것이
+    조용히 변형되면 원하는 그림을 못 뽑습니다. 비어 있음이 곧 "TIPO가 알아서"라는 뜻이므로
+    **빈 칸을 미리 채우지 마세요.** → [DECISIONS #120](docs/DECISIONS.md)
+
+152. **"적힌 대로 출력"에는 아무것도 덧붙이지 마세요.** 작가·품질·팩 태그도, 구도 힌트
+    (`solo`, `face focus`)도 붙이면 약속이 깨집니다. 유일한 예외는 **네거티브의 기본·연령 안전
+    항목**입니다 — 코드가 강제하며 유저 입력으로 끌 수 없습니다(#103). 그래서 되쓰기도
+    부정 칸은 덮지 않습니다. → [DECISIONS #120](docs/DECISIONS.md)
+
+153. **프롬프트 편집기는 `image-prompt-ui.js` 한 벌입니다.** 연성소와 크롭 모달이 같은 것을
+    씁니다. 화면마다 태그 칸을 따로 만들면 반드시 갈라집니다(규칙 85와 같은 사정).
+    명세 해석은 `image-prompt.js` 한 곳이고 **확장기·조립기를 주입**받습니다 — 그래서 하네스가
+    실제 SLM 없이 계약을 검사할 수 있습니다. → [DECISIONS #120](docs/DECISIONS.md)

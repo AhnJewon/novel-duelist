@@ -6,6 +6,8 @@ import { audio } from './audio.js';
 import { generateNovelAIImage, getLastImageRequest } from './ai-service.js';
 import { extractCoreSeedsFromConcept } from './dan-tag-gen.js';
 import { expandTagsDetailed } from './tag-slm.js';
+import { readPromptSpec, recordUsedPrompt, isPromptSpecEmpty } from './image-prompt.js';       // 🖼️ 프롬프트 명세 (DECISIONS #120)
+import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (연성소와 한 벌)
 
 // 🃏 카드 일러스트 프레임 **안쪽**(img 요소 박스) 크기 — 카드 205px − 좌우 여백 2×10 − 테두리 2×1 = 183, 높이 135 − 2 = 133.
 //    🐛 처음엔 205×135로 잡아 세로가 11% 어긋났다(실측 h 0.244 vs 0.274). 미리보기 카드가 있으면 그 DOM에서 직접 잰다.
@@ -103,7 +105,6 @@ export function openCardCropModal(card) {
   // 카드 기본 정보 표시
   const nameEl = document.getElementById('crop-card-name');
   const metaEl = document.getElementById('crop-card-meta');
-  const promptInput = document.getElementById('crop-card-prompt-input');
   const fullImg = document.getElementById('crop-full-art-img');
   
   if (nameEl) nameEl.innerText = card.name;
@@ -116,11 +117,12 @@ export function openCardCropModal(card) {
   const finalBox = document.getElementById('crop-final-prompt');
   if (finalBox) finalBox.classList.add('hidden');
   
-  // 프롬프트가 없을 경우 카드의 이름과 속성에 맞게 즉시 자동 생성
-  if (!card.prompt || card.prompt.trim().length === 0) {
-    card.prompt = extractCoreSeedsFromConcept(card.name, card.element || 'fire', card.cardType || 'unit');
-  }
-  if (promptInput) promptInput.value = (card.prompt || '').replace(/_/g, ' ');
+  // 🖼️ 프롬프트 편집기 — 카드에 기록된 명세를 그대로 띄운다 (DECISIONS #120).
+  //    🐛 예전에는 프롬프트가 비어 있으면 **규칙 기반 시드를 만들어 칸을 채웠다.** 그래서 칸이
+  //       "제안"처럼 보였고, 유저가 무엇을 적어도 생성 때 통째로 확장돼 원하는 그림이 안 나왔다.
+  //       이제 비어 있으면 **비운 채로** 둔다 — 비어 있음이 곧 "TIPO가 알아서" 라는 뜻이다.
+  const promptHost = document.getElementById('crop-prompt-editor');
+  if (promptHost) renderPromptEditor(promptHost, readPromptSpec(card), { idPrefix: 'crop-ipe' });
   
   const resSelect = document.getElementById('crop-resolution-select');
   if (resSelect) {
@@ -277,12 +279,10 @@ export async function rerollCardPromptAndTags() {
   } catch (e) { /* 규칙 기반 시드로 폴백 */ }
   activeCroppingCard.prompt = newPrompt;
 
-  const promptInput = document.getElementById('crop-card-prompt-input');
-  if (promptInput) {
-    promptInput.value = newPrompt;
-    promptInput.classList.add('ring-2', 'ring-purple-400');
-    setTimeout(() => promptInput.classList.remove('ring-2', 'ring-purple-400'), 600);
-  }
+  // 🎲 "태그 다시 뽑기" — 긍정 칸에 **제안**을 넣어 준다. 유저는 그걸 고치거나 그대로 쓸 수 있다.
+  //    (칸이 곧 실제 프롬프트이므로, 제안도 칸에 들어가야 한다 — DECISIONS #120)
+  const promptHost = document.getElementById('crop-prompt-editor');
+  if (promptHost) writeUsedPrompt(promptHost, { positive: newPrompt }, 'crop-ipe');
 
   audio.playMagic();
 }
@@ -291,8 +291,11 @@ export async function rerollCardPromptAndTags() {
 export async function rerollCardImageAI(isMock = false) {
   if (!activeCroppingCard) return;
 
-  const promptInput = document.getElementById('crop-card-prompt-input');
-  const userPrompt = (promptInput && promptInput.value.trim()) ? promptInput.value.trim() : (activeCroppingCard.prompt || '');
+  // 🖼️ 편집기의 명세가 곧 요청이다 (DECISIONS #120). 비어 있으면 카드 이름으로 시드를 만들어
+  //    TIPO가 채우게 한다 — 칸을 미리 채우지 않으므로 그 폴백이 여기 있어야 한다.
+  const promptHost = document.getElementById('crop-prompt-editor');
+  const spec = promptHost ? readPromptEditor(promptHost, 'crop-ipe') : readPromptSpec(activeCroppingCard);
+  const userPrompt = spec.positive || activeCroppingCard.prompt || '';
   const element = activeCroppingCard.element || 'fire';
   const cardType = activeCroppingCard.cardType || 'unit';
 
@@ -310,6 +313,7 @@ export async function rerollCardImageAI(isMock = false) {
     const nextMock = pool[Math.floor(Math.random() * pool.length)];
     
     activeCroppingCard.imageUrl = nextMock;
+    activeCroppingCard.promptSpec = spec;      // 목업이어도 유저가 적은 명세는 남긴다
     activeCroppingCard.prompt = userPrompt;
     activeCroppingCard.resolution = chosenRes;
     await applyUpdatedCardArt(activeCroppingCard);
@@ -323,9 +327,17 @@ export async function rerollCardImageAI(isMock = false) {
   try {
     const rawImage = await generateNovelAIImage({
       prompt: userPrompt,
+      promptSpec: spec,
       element: element,
       cardType: cardType,
-      resolution: chosenRes
+      resolution: chosenRes,
+      // 🖼️ 진짜 보낸 프롬프트를 칸과 카드에 되쓴다 — 칸이 기록이 되는 지점 (DECISIONS #120)
+      onResolved: (used) => {
+        const nextSpec = recordUsedPrompt(spec, used);
+        activeCroppingCard.promptSpec = nextSpec;
+        activeCroppingCard.prompt = nextSpec.positive;
+        if (promptHost) writeUsedPrompt(promptHost, used, 'crop-ipe');
+      }
     });
 
     const optimized = await optimizeCardImage(rawImage);
@@ -388,6 +400,7 @@ async function applyUpdatedCardArt(card) {
   if (targetCard) {
     targetCard.imageUrl = card.imageUrl;
     targetCard.prompt = card.prompt;
+    targetCard.promptSpec = card.promptSpec;   // 🖼️ 실제 쓴 명세도 함께 (DECISIONS #120)
   }
 
   // 3. IndexedDB & localStorage 저장
@@ -456,9 +469,12 @@ export function initCropperDragEvents() {
 export async function saveCardCropSettings() {
   if (!activeCroppingCard) return;
 
-  const promptInput = document.getElementById('crop-card-prompt-input');
-  if (promptInput && promptInput.value.trim()) {
-    activeCroppingCard.prompt = promptInput.value.trim();
+  // 🖼️ 편집기의 명세를 카드에 저장한다 — 다음에 열면 그대로 뜬다 (DECISIONS #120)
+  const promptHost = document.getElementById('crop-prompt-editor');
+  if (promptHost) {
+    const spec = readPromptEditor(promptHost, 'crop-ipe');
+    activeCroppingCard.promptSpec = spec;
+    if (spec.positive) activeCroppingCard.prompt = spec.positive;
   }
 
   // ✏️ 이름·영문 제목·플레이버 — 성능(수치·효과·코스트)은 여기서 안 건드린다
@@ -473,6 +489,7 @@ export async function saveCardCropSettings() {
   if (targetCard) {
     targetCard.crop = { ...currentCrop };
     if (activeCroppingCard.prompt) targetCard.prompt = activeCroppingCard.prompt;
+    if (activeCroppingCard.promptSpec) targetCard.promptSpec = activeCroppingCard.promptSpec;
     applyCardInfoEdits(targetCard, infoChanges);
   }
 

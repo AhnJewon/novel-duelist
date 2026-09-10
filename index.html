@@ -836,7 +836,9 @@
                 <button onclick="clearForgePrompt()" class="text-[10px] text-slate-500 hover:text-slate-300">지우기</button>
               </div>
             </div>
-            <textarea id="forge-prompt" rows="3" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-xl p-3 text-xs text-white outline-none leading-relaxed" placeholder="프롬프트를 입력하세요... (DanTagGen 버튼을 누르면 단부루 최고 퀄리티 태그로 자동 확장됩니다)"></textarea>
+            <!-- 🖼️ 프롬프트 편집기 (image-prompt-ui.js가 채운다 — 크롭 모달과 같은 편집기) -->
+            <div id="forge-prompt-editor" class="p-2.5 rounded-xl bg-[#0d1020] border border-purple-500/30"></div>
+            <p class="text-[10px] text-slate-500 leading-snug mt-1.5">비워 두면 TIPO가 전부 채웁니다. 생성이 끝나면 <b>실제로 보낸 프롬프트</b>가 이 칸에 적힙니다.</p>
           </div>
 
           <!-- 💎 예산 초과분 가루 소모 안내 (예산 초과 허용 + 초과분이 있을 때만 보인다) -->
@@ -1706,8 +1708,9 @@
               </button>
             </div>
             
-            <textarea id="crop-card-prompt-input" rows="2" class="w-full bg-[#0d1020] border border-purple-500/40 focus:border-amber-400 rounded-xl p-2.5 text-[11px] text-white outline-none leading-relaxed" placeholder="카드의 Danbooru 프롬프트 태그를 직접 수정할 수 있습니다..."></textarea>
-            <p class="text-[10px] text-slate-500 leading-snug">위 태그는 <b>시드</b>입니다. 생성 시 태그 SLM이 28~30태그로 확장하고 작가·품질 태그를 붙입니다. 실제 전송본은 생성 뒤 아래에 보입니다.</p>
+            <!-- 🖼️ 프롬프트 편집기 (image-prompt-ui.js가 채운다 — 연성소와 같은 편집기) -->
+            <div id="crop-prompt-editor" class="p-2.5 rounded-xl bg-[#0d1020] border border-purple-500/30"></div>
+            <p class="text-[10px] text-slate-500 leading-snug">칸은 <b>시드가 아니라 기록</b>입니다 — 생성이 끝나면 실제로 보낸 프롬프트가 여기에 적힙니다. 그대로 다시 뽑거나(적힌 대로) 거기서 더 나아갈 수 있습니다(기획으로).</p>
             <pre id="crop-final-prompt" class="hidden text-[10px] font-mono leading-relaxed whitespace-pre-wrap text-cyan-200 bg-black/60 p-2 rounded-lg border border-cyan-900/60 max-h-28 overflow-y-auto"></pre>
 
             <!-- ✏️ 성능과 무관한 카드 정보 수정 (수치·효과·코스트는 밸런스 정산 대상이라 여기서 안 바꾼다) -->

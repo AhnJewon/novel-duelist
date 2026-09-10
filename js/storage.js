@@ -231,7 +231,7 @@ export async function loadInitialData() {
       const v1 = STARTER_V1_TEXT[card.id];
       const keptName = (v1 && card.name && card.name !== v1.name) ? card.name : def.name;
       const keptTitle = (v1 && card.title && card.title !== v1.title) ? card.title : def.title;
-      const art = { imageUrl: card.imageUrl, crop: card.crop, prompt: card.prompt };
+      const art = { imageUrl: card.imageUrl, crop: card.crop, prompt: card.prompt, promptSpec: card.promptSpec };
 
       const fresh = JSON.parse(JSON.stringify(def));
       Object.keys(card).forEach(k => { if (!(k in fresh)) delete card[k]; });
@@ -241,6 +241,7 @@ export async function loadInitialData() {
       if (art.imageUrl) card.imageUrl = art.imageUrl;
       if (art.crop) card.crop = art.crop;
       if (art.prompt) card.prompt = art.prompt;
+      if (art.promptSpec) card.promptSpec = art.promptSpec;   // 🖼️ 유저가 적은 프롬프트 명세는 보존 (DECISIONS #120)
       card._starterRules = STARTER_RULES_VERSION;
       cardsUpdated = true;
     });
