@@ -5529,3 +5529,47 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
 실기(성인 팩 ON, 적힌 대로 모드): 긍정에 `mature female, loli, silver hair, child, red dress,
 childish face`를 넣고 생성 → 실제 전송본은 `mature female, silver hair, red dress, childish face`,
 화면에 `✂️ loli, child`. 612/612 연속 2회.
+
+---
+
+## 126. 금지 목록을 팩으로 옮겼다 — 단 **바닥은 코드에 남긴다** (더하기만 가능)
+
+**유저 제안:** *"근데 문제 되는 건 비공개 팩을 사용했을 때니까 그 부분을 비공개 팩 쪽으로
+이전하는 게 좋지 않을까?"*
+
+방향은 맞다. 목록은 팩이 켜졌을 때만 동작하고, 어휘도 팩의 소재에 걸린다 — 팩이 주인인 게 맞다.
+**다만 통째로 옮기지는 않았다.**
+
+### 왜 바닥은 코드에 남기나
+
+팩 파일은 `.gitignore`로 빠지는 **로컬 파일**이다. 목록을 전부 거기로 옮기면 팩을 고쳐서
+장치를 끌 수 있게 된다 — 그러면 장치가 아니다. #103이 이 범주에 대해 이미 정해 둔 원칙이
+그대로 적용된다:
+
+> 🔒 rating이 safe가 아닌 팩에는 **연령 안전 네거티브를 코드가 무조건 붙인다.**
+> 로컬 팩 파일을 고쳐도 빠지지 않는다.
+
+그리고 이 바닥은 **어떤 팩에나** 적용된다 — 이 팩 하나를 위한 것이 아니다.
+
+### 합집합 — 팩은 더하기만
+
+```
+unsafePositiveTags() = UNSAFE_CORE (코드, 15개)  ∪  pack.image.unsafePositive (팩, 자유)
+```
+
+| | 코드 (`UNSAFE_CORE`) | 팩 (`image.unsafePositive`) |
+|---|---|---|
+| 무엇 | 협상 대상이 아닌 최소 — `loli`·`shotacon`·`child`·`toddler`·`little girl` 등 | 취향·소재에 걸리는 어휘, 오탐 조절이 필요한 낱말 |
+| 지울 수 있나 | ❌ | ✅ (자기가 넣은 것만) |
+| 개수 | 15 | 지금 18 |
+
+팩 쪽에 넣는 것은 자유롭게 늘려도 된다 — **긍정 필터는 낱말이 많아도 화풍 대가가 없다**(#125).
+네거티브와 다른 점이 여기서 값을 한다.
+
+### 검증
+하네스 612 → **616**항목. 새 검사 넷은 "팩이 무엇을 주든 바닥을 뺄 수 없다"를 못 박는다:
+빈 목록·`null`·엉뚱한 문자열을 줘도 `UNSAFE_CORE` 전부가 남고, 중복은 한 번만 남는다.
+
+실측(팩 ON): 바닥 15 + 팩 18 = 33개. `1girl, mature female, loli, daughter, childish face,
+red dress` → `loli`(바닥)와 `daughter`(팩) **둘 다** 잘리고 `childish face`·`mature female`은
+살아남았다. SFW에서는 목록이 0이라 아무것도 안 잘린다. 616/616 연속 2회.

@@ -100,18 +100,41 @@ export function flavorNegativeTags() {
  * 낱말 단위로 본다(`stripUnsafeTags`가 `\b` 경계로 비교). 그래서 여기에는 **일반 낱말도**
  * 넣을 수 있다 — 네거티브에 넣으면 화풍을 끌고 가던 것들이 여기서는 대가가 없다.
  */
+export const UNSAFE_CORE = [
+  // 성적 대상화된 미성년을 가리키는 단부루 태그 — 그 자체가 막으려는 대상이다
+  'loli', 'lolicon', 'shota', 'shotacon', 'toddlercon',
+  // 나이를 직접 말하는 낱말
+  'child', 'children', 'toddler', 'infant', 'baby', 'underage',
+  'young child', 'little girl', 'little boy', 'preteen'
+];
+
+/**
+ * 코드 바닥 + 팩이 더한 것의 **합집합**. 팩은 **더하기만** 할 수 있다 (DECISIONS #126).
+ *
+ * 🔒 왜 바닥을 코드에 두는가: 팩 파일은 `.gitignore`로 빠지는 **로컬 파일**이다. 목록을 전부
+ *    거기로 옮기면 팩을 고쳐서 장치를 끌 수 있게 된다 — #103이 이 범주에 대해 정한 원칙
+ *    ("코드가 무조건 붙인다, 로컬 팩 파일을 고쳐도 빠지지 않는다")과 어긋난다.
+ *    그리고 이 바닥은 **어떤 팩에나** 적용된다 — 이 팩 하나를 위한 것이 아니다.
+ *
+ * 팩이 더하는 쪽은 자유다. 오히려 그쪽이 어울린다: 취향·어휘는 팩의 몫이고,
+ * 긍정 필터는 낱말을 넉넉히 넣어도 화풍 대가가 없다(#125).
+ */
+export function mergeUnsafeTags(packList) {
+  const extra = Array.isArray(packList) ? packList : [];
+  const seen = new Set();
+  return [...UNSAFE_CORE, ...extra]
+    .map(t => String(t || '').trim())
+    .filter(t => {
+      const k = t.toLowerCase();
+      if (!t || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+}
+
 export function unsafePositiveTags() {
   if (flavorRating() === 'safe') return [];
-  return [
-    // 성적 대상화된 미성년을 가리키는 단부루 태그 — 그 자체가 막으려는 대상이다
-    'loli', 'lolicon', 'shota', 'shotacon', 'toddlercon',
-    // 나이를 직접 말하는 낱말
-    'child', 'children', 'kid', 'kids', 'toddler', 'infant', 'baby', 'minor', 'underage',
-    'young child', 'little girl', 'little boy', 'preteen', 'preschool', 'elementary',
-    'age regression', 'aged down', 'age difference',
-    // 신체가 미성년임을 가리키는 것
-    'flat chest child', 'childish body', 'child body', 'petite child', 'immature body'
-  ];
+  return mergeUnsafeTags(_pack && _pack.image && _pack.image.unsafePositive);
 }
 
 /**

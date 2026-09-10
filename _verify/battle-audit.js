@@ -3957,6 +3957,19 @@ async function suiteImagePromptSpec() {
   check(S, '목록이 비면(safe 등급) 아무것도 지우지 않는다',
     IPS.stripUnsafeTags('1girl, loli', []).prompt === '1girl, loli', '');
 
+  // ⑪ 🔒 팩은 금지 목록에 **더하기만** 할 수 있다 (DECISIONS #126).
+  //    팩 파일은 .gitignore로 빠지는 로컬 파일이라, 거기서 뺄 수 있으면 장치가 아니게 된다.
+  const core = LFV.UNSAFE_CORE || [];
+  const merge = (l) => (typeof LFV.mergeUnsafeTags === 'function' ? LFV.mergeUnsafeTags(l) : []);
+  check(S, '팩이 빈 목록을 줘도 코드 바닥은 남는다',
+    core.length > 0 && core.every(t => merge([]).includes(t)), `core=${core.length} merged=${merge([]).length}`);
+  check(S, '팩이 더한 낱말이 합쳐진다',
+    merge(['zzzpacktag']).includes('zzzpacktag'), JSON.stringify(merge(['zzzpacktag']).slice(-3)));
+  check(S, '팩이 무엇을 주든 코드 바닥을 뺄 수 없다',
+    core.every(t => merge(['그냥', '아무거나']).includes(t)) && core.every(t => merge(null).includes(t)), '');
+  check(S, '중복은 한 번만 (팩이 바닥과 같은 낱말을 줘도)',
+    merge(['loli', 'loli']).filter(t => t === 'loli').length === 1, '');
+
   // ⑨ 아무 모양이나 넣어도 안전한 명세로 떨어진다 (규칙 138 — 함수가 스스로 방어)
   const junk = IPS.normalizePromptSpec({ mode: '없는모드', positive: 42, characters: 'nope' });
   check(S, '이상한 입력도 안전한 명세로 정규화된다',
