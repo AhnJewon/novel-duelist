@@ -831,7 +831,10 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     이쪽이 확실하고 대가가 없습니다. 캐릭터 프롬프트도 **같은 필터를 지나야** 합니다(우회 방지).
     제거된 태그는 화면에 알리세요 — 조용히 지우지 마세요.
     → [DECISIONS #128](docs/DECISIONS.md)
-159. **높은 등급에는 전제 조건이 있습니다.** `flavorRating()`은 팩이 `image.filterPrompt()`를
-    제공했을 때만 `rating`을 올려 줍니다 — 없으면 `safe`로 되돌립니다. 이것이 "필터 없이 높은
-    등급"을 도달 불가능하게 만듭니다(우회의 대가가 기능 상실). **이 조건을 풀지 마세요.**
-    → [DECISIONS #128](docs/DECISIONS.md)
+159. **높은 등급에는 전제 조건이 둘입니다.** `flavorRating()`은 팩이 `image.filterPrompt()` 함수와
+    **비어 있지 않은** `image.unsafePositive` 목록을 **둘 다** 가졌을 때만 등급을 올려 줍니다.
+    🐛 함수만 확인하던 때는 목록을 비우면 등급은 높고 필터는 무력한 **반쪽 상태**가 됐습니다.
+    "있는지"가 아니라 **"효력이 있는지"**를 보세요. 이것이 "필터 없이 높은 등급"을 도달
+    불가능하게 만듭니다(우회의 대가가 기능 상실). **이 조건을 풀지 마세요.**
+    판정은 순수 함수 `ratingFor(image)`이므로 하네스가 임의 입력으로 검사합니다.
+    → [DECISIONS #129](docs/DECISIONS.md)

@@ -52,27 +52,46 @@ export function flavorRewrite(text) {
 /**
  * TIPO 프롬프트의 `rating` 값. 기본은 `safe`이고, **팩만** 올릴 수 있다.
  *
- * 📜 확장점 계약 (DECISIONS #128): `safe`보다 높은 등급을 요청하는 팩은 **자기 콘텐츠 필터를
- *    함께 제공해야 한다** (`image.filterPrompt(prompt)`). 없으면 요청을 무시하고 `safe`를 준다.
+ * 📜 확장점 계약 (DECISIONS #129): `safe`보다 높은 등급을 요청하는 팩은 **동작하는 콘텐츠
+ *    필터를 제공해야 한다** — 둘 다 필요하다:
+ *      ① `image.filterPrompt(prompt)` 함수
+ *      ② `image.unsafePositive` — 그 필터가 쓸 항목이 **비어 있지 않은** 목록
+ *    하나라도 없으면 요청을 무시하고 `safe`를 준다.
  *
- *    기본 게임은 등급이 `safe`로 고정이라 이 경로가 아예 돌지 않는다. 그래서 저장소에는
- *    **무엇을 어떻게 거를지에 대한 내용이 없다** — 목록도, 규칙도, 예시도 없다.
- *    필터의 내용과 구현은 전부 팩 안에 있고, 팩은 배포 시 암호화할 수 있다.
+ *    🐛 예전에는 ①만 봤다. 그래서 목록만 비우면 등급은 `explicit`인데 필터는 아무것도 거르지
+ *       않는 **반쪽 상태**가 됐다 (실측). 있는지가 아니라 **효력이 있는지**를 봐야 한다.
+ *
+ *    저장소는 목록의 **내용을 알지 않는다** — 비어 있는지만 센다. 무엇을 거를지는 팩 안에 있고,
+ *    팩은 배포 시 암호화할 수 있다. 기본 게임은 등급이 `safe`라 이 경로가 아예 돌지 않는다.
  *
  *    ⚠️ 이 전제는 풀지 마세요. 이것이 "필터 없이 높은 등급"이라는 조합을 도달 불가능하게 합니다.
+ *
+ * 판정은 아래 `ratingFor()`가 한다 — **순수 함수**라 하네스가 임의의 입력으로 검사할 수 있다
+ * (진짜 팩을 건드리지 않는다: 목을 만들지 말고 주입한다).
+ *
+ * @param image 팩의 `image` 명세 (`{ rating, filterPrompt, unsafePositive }`)
  */
+export function ratingFor(image) {
+  const spec = image || {};
+  const asked = spec.rating || 'safe';
+  if (asked === 'safe') return 'safe';
+  const hasFn = typeof spec.filterPrompt === 'function';
+  const terms = spec.unsafePositive;
+  const hasTerms = Array.isArray(terms) && terms.filter(t => String(t || '').trim()).length > 0;
+  return (hasFn && hasTerms) ? asked : 'safe';
+}
+
 export function flavorRating() {
   if (!isFlavorActive() || !_pack.image) return 'safe';
   const asked = _pack.image.rating || 'safe';
-  if (asked === 'safe') return 'safe';
-  if (typeof _pack.image.filterPrompt !== 'function') {
-    if (!_ratingWarned) {
-      _ratingWarned = true;
-      console.warn(`[Flavor] 팩이 rating '${asked}'를 요청했지만 image.filterPrompt()가 없어 'safe'로 돌립니다.`);
-    }
-    return 'safe';
+  const granted = ratingFor(_pack.image);
+  if (granted !== asked && !_ratingWarned) {
+    _ratingWarned = true;
+    console.warn(`[Flavor] 팩이 rating '${asked}'를 요청했지만 동작하는 필터가 없어 '${granted}'로 돌립니다.`
+      + ` (filterPrompt=${typeof _pack.image.filterPrompt === 'function' ? 'ok' : '없음'},`
+      + ` 항목=${Array.isArray(_pack.image.unsafePositive) && _pack.image.unsafePositive.length ? 'ok' : '비어 있음'})`);
   }
-  return asked;
+  return granted;
 }
 let _ratingWarned = false;
 

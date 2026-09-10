@@ -3961,6 +3961,24 @@ async function suiteImagePromptSpec() {
   check(S, '필터가 없으면 높은 등급이 나오지 않는다 (우회하면 기능을 잃는다)',
     LFV.flavorRating() === 'safe' || typeof LFV.flavorFilterPrompt === 'function',
     `rating=${LFV.flavorRating()}`);
+
+  // 🔒 계약 판정을 **순수 함수로** 검사한다 — 진짜 팩을 건드리지 않고 임의 입력으로 (DECISIONS #129).
+  //    🐛 예전엔 "함수가 있나"만 봤다. 그래서 항목만 비우면 등급은 높은데 아무것도 안 거르는
+  //       **반쪽 상태**가 됐다(실측). 있는지가 아니라 **효력이 있는지**를 봐야 한다.
+  const rf = (img) => (typeof LFV.ratingFor === 'function' ? LFV.ratingFor(img) : 'safe');
+  const fn = () => ({ prompt: '', removed: [] });
+  check(S, '함수 + 비어 있지 않은 항목이 둘 다 있으면 등급이 나온다',
+    rf({ rating: 'explicit', filterPrompt: fn, unsafePositive: ['a'] }) === 'explicit', '');
+  check(S, '항목이 **비어 있으면** 등급이 safe로 떨어진다 (반쪽 상태 금지)',
+    rf({ rating: 'explicit', filterPrompt: fn, unsafePositive: [] }) === 'safe', '');
+  check(S, '항목이 공백뿐이어도 비어 있는 것으로 본다',
+    rf({ rating: 'explicit', filterPrompt: fn, unsafePositive: ['', '  '] }) === 'safe', '');
+  check(S, '항목만 있고 함수가 없으면 safe다',
+    rf({ rating: 'explicit', unsafePositive: ['a'] }) === 'safe', '');
+  check(S, '둘 다 없으면 safe다',
+    rf({ rating: 'explicit' }) === 'safe' && rf({}) === 'safe' && rf(null) === 'safe', '');
+  check(S, 'safe를 요청하면 무엇이 있든 safe다',
+    rf({ rating: 'safe', filterPrompt: fn, unsafePositive: ['a'] }) === 'safe', '');
   check(S, 'safe 등급에서는 필터가 프롬프트를 건드리지 않는다',
     (() => { const t = 'anything, at, all'; const o = LFV.flavorFilterPrompt(t);
              return LFV.flavorRating() !== 'safe' || (o.prompt === t && o.removed.length === 0); })(),
