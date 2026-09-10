@@ -3957,19 +3957,23 @@ async function suiteImagePromptSpec() {
   check(S, '목록이 비면(safe 등급) 아무것도 지우지 않는다',
     IPS.stripUnsafeTags('1girl, loli', []).prompt === '1girl, loli', '');
 
-  // ⑪ 🔒 금지 목록의 **주인은 팩**이고, 코드는 팩이 **잊었을 때의 폴백**만 갖는다 (DECISIONS #126).
-  //    기본 게임은 성인 생성을 하지 않으므로(rating이 늘 safe) 이 목록은 팩이 등급을 올렸을 때만 쓰인다.
-  const fb = LFV.UNSAFE_FALLBACK || [];
+  // ⑪ 🔒 금지 목록은 **전부 팩이 소유한다. 공개 코드에는 금지어가 하나도 없다** (DECISIONS #127).
+  //    기본 게임은 성인 생성을 하지 않으므로(rating이 늘 safe) 코드에 목록을 둘 이유가 없고,
+  //    두면 그것 자체가 고칠 수 있는 표면이 된다 (유저 지적).
+  //    대신 **등급을 올리려면 팩이 필터 목록을 선언해야 한다** — "필터 없는 성인 생성"은 도달 불가능하다.
   const resolve = (l) => (typeof LFV.resolveUnsafeTags === 'function' ? LFV.resolveUnsafeTags(l) : []);
-  check(S, '팩이 목록을 선언하면 그것을 쓴다 (팩이 주인이다)',
+  check(S, '팩이 선언한 목록을 그대로 쓴다 (팩이 주인이다)',
     resolve(['zzzpacktag']).join() === 'zzzpacktag', JSON.stringify(resolve(['zzzpacktag'])));
-  check(S, '팩이 목록을 **잊으면** 코드 폴백이 적용된다 (방어가 0이 되지 않는다)',
-    fb.length > 0 && fb.every(t => resolve(undefined).includes(t)),
-    `fallback=${fb.length} resolved=${resolve(undefined).length}`);
-  check(S, '빈 배열은 "의도적으로 비웠다"로 본다 (잊은 것과 구분한다)',
-    resolve([]).length === 0, JSON.stringify(resolve([])));
-  check(S, '중복은 한 번만',
+  check(S, '코드에는 금지어가 없다 — 선언이 없으면 빈 목록이다',
+    resolve(undefined).length === 0 && resolve([]).length === 0 && !LFV.UNSAFE_FALLBACK,
+    `undefined=${resolve(undefined).length} empty=${resolve([]).length} fallback=${!!LFV.UNSAFE_FALLBACK}`);
+  check(S, '중복은 한 번만 (대소문자 무시)',
     resolve(['loli', 'loli', 'LOLI']).length === 1, JSON.stringify(resolve(['loli', 'loli', 'LOLI'])));
+  // 🔒 핵심 계약: 목록을 지우면 **성인 등급 자체를 못 받는다** — 우회의 대가가 기능 상실이다.
+  //    (팩이 없는 환경에서는 rating이 이미 safe라 이 검사가 자동으로 성립한다)
+  check(S, '필터 목록 없이는 성인 등급이 나오지 않는다 (우회하면 기능을 잃는다)',
+    LFV.flavorRating() === 'safe' || (LFV.unsafePositiveTags().length > 0),
+    `rating=${LFV.flavorRating()} 목록=${LFV.unsafePositiveTags().length}`);
 
   // ⑨ 아무 모양이나 넣어도 안전한 명세로 떨어진다 (규칙 138 — 함수가 스스로 방어)
   const junk = IPS.normalizePromptSpec({ mode: '없는모드', positive: 42, characters: 'nope' });

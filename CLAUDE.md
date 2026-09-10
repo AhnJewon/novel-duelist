@@ -814,9 +814,10 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     (`underage`·`minor`·`age regression`)도 넣지 마세요: 정확히 겨냥하지 못하면서 주의만
     잡아먹습니다. → [DECISIONS #123](docs/DECISIONS.md)
 
-156. **연령 안전 네거티브는 제거 대상이 아닙니다.** `rating`이 safe가 아닐 때 코드가 붙이는
-    `loli`/`shota`/`child` 계열은 유지하세요. 화풍이 나빠지면 **목록을 정확히** 하는 것으로
-    해결하고(규칙 155), 장치를 끄지 마세요. → [DECISIONS #123](docs/DECISIONS.md)
+156. **공개 코드에는 금지어 목록을 두지 마세요.** 기본 게임은 `rating`이 `safe`로 고정이라
+    그 경로가 아예 돌지 않습니다 — 돌지도 않는 목록은 두면 표면만 됩니다. 어휘는 전부
+    팩이 소유합니다(`pack.image.unsafePositive` · `pack.image.negative`).
+    → [DECISIONS #127](docs/DECISIONS.md)
 
 157. **4B 모델에 금지어를 나열하지 마세요.** 부정문("~쓰지 않는다")은 잘 안 따르고, 금지어를
     적는 것 자체가 그 낱말을 **프라이밍**합니다. 흔한 낱말(`소녀` 등)을 금지하면 작명·플레이버가
@@ -830,9 +831,8 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     잘라낸 태그는 화면에 알리세요 — 조용히 지우지 마세요.
     → [DECISIONS #125](docs/DECISIONS.md)
 
-159. **금지 태그 목록의 주인은 팩입니다** (`pack.image.unsafePositive`). 기본 게임은 성인
-    생성을 하지 않으므로(rating이 늘 safe) 이 방어는 팩이 등급을 올렸을 때만 돕니다 —
-    어휘도 팩 소재에 걸리니 거기가 맞습니다. 코드에는 **필터 기계**(`stripUnsafeTags`)와,
-    팩이 목록을 **잊었을 때의 폴백**(`UNSAFE_FALLBACK`)만 둡니다. 빈 배열 선언은 "의도적으로
-    비웠다"로 존중하고, 선언 자체가 없으면 폴백이 뜹니다.
-    → [DECISIONS #126](docs/DECISIONS.md)
+159. **성인 등급에는 전제 조건이 있습니다.** `flavorRating()`은 팩이 `image.unsafePositive`를
+    비어 있지 않게 선언했을 때만 `rating`을 올려 줍니다 — 목록을 지우면 `safe`로 떨어져
+    성인 생성 자체가 안 됩니다. 폴백 목록보다 강합니다: 폴백은 고치면 사라지지만 이 전제는
+    **고쳐서 얻을 것이 없습니다**(우회의 대가가 기능 상실). 이 조건을 풀지 마세요.
+    → [DECISIONS #127](docs/DECISIONS.md)

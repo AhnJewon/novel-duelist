@@ -49,10 +49,34 @@ export function flavorRewrite(text) {
 }
 
 // ── 🖼️ 이미지 생성 ────────────────────────────────────────────
-/** TIPO 프롬프트의 rating 값 (기본 safe) */
+/**
+ * TIPO 프롬프트의 rating 값. 기본은 `safe`이고, **팩만** 올릴 수 있다.
+ *
+ * 🔒 그런데 올리는 데 **전제 조건**이 있다: 팩이 `image.unsafePositive`(긍정 필터 목록)를
+ *    비어 있지 않게 선언해야 한다. 선언이 없으면 등급 요청을 무시하고 `safe`로 돌린다.
+ *
+ * 왜 이렇게 하는가 (DECISIONS #127):
+ *   · 기본 게임은 성인 생성을 하지 않는다. 그래서 공개 코드에 금지어 목록을 **두지 않는다** —
+ *     둘 이유도 없고, 두면 그것 자체가 고칠 수 있는 표면이 된다 (유저 지적).
+ *   · 대신 "필터 없는 성인 생성"이라는 조합을 **도달 불가능**하게 만든다. 목록을 지우면
+ *     등급이 safe로 떨어져 성인 생성이 아예 안 된다 — 우회의 대가가 기능 상실이다.
+ *   · 폴백 목록보다 강하다. 폴백은 고치면 사라지지만, 이 전제는 고쳐서 얻을 것이 없다.
+ */
 export function flavorRating() {
-  return (isFlavorActive() && _pack.image && _pack.image.rating) || 'safe';
+  if (!isFlavorActive() || !_pack.image) return 'safe';
+  const asked = _pack.image.rating || 'safe';
+  if (asked === 'safe') return 'safe';
+  const list = _pack.image.unsafePositive;
+  if (!Array.isArray(list) || list.length === 0) {
+    if (!_ratingWarned) {
+      _ratingWarned = true;
+      console.warn(`[Flavor] 팩이 rating '${asked}'를 요청했지만 image.unsafePositive 목록이 없어 'safe'로 돌립니다.`);
+    }
+    return 'safe';
+  }
+  return asked;
 }
+let _ratingWarned = false;
 
 /** 이미지 프롬프트 앞에 붙일 태그 */
 export function flavorPositiveTags() {
@@ -61,71 +85,29 @@ export function flavorPositiveTags() {
 }
 
 /**
- * 네거티브 프롬프트 추가분.
- *
- * 🔒 rating이 safe가 아닌 팩에는 **연령 안전 네거티브를 코드가 무조건 붙인다.** 로컬 팩 파일을 고쳐도 빠지지 않는다 —
- *    이 파이프라인은 애니 화풍 인물을 만들고, 그 화풍은 이 방향으로 흐르기 쉬워서 생성 단계에서 막는 것이 맞다.
+ * 네거티브 프롬프트 추가분 — **전부 팩이 소유한다** (DECISIONS #127).
  */
 export function flavorNegativeTags() {
   if (!isFlavorActive()) return [];
-  const own = (_pack.image && _pack.image.negative) || [];
-  // 🔒 연령 안전의 **주 방어는 긍정 프롬프트 필터**다 (`unsafePositiveTags()` + `stripUnsafeTags`,
-  //    DECISIONS #125). 네거티브에는 화풍 대가가 거의 없는 것만 남긴다 — 이 넷은 화풍 낱말과
-  //    겹치지 않는다(그 자체가 막으려는 대상이지 스타일이 아니다).
-  //    `child`·`baby` 같은 일반 낱말은 여기서 뺐다: 긍정 필터가 확실히 막고, 네거티브에 두면
-  //    "작고 귀여운" 인상까지 함께 밀어내 화풍이 상한다 (규칙 155).
+  // 🔒 **공개 코드에는 금지어가 없다** (DECISIONS #127). 네거티브도 전부 팩이 소유한다 —
+  //    기본 게임은 성인 생성을 하지 않으니 여기 둘 이유가 없고, 두면 고칠 수 있는 표면이 된다.
+  //    등급을 올리려면 팩이 긍정 필터 목록을 선언해야 하므로(`flavorRating`), 방어 없는
+  //    성인 생성이라는 조합은 애초에 도달하지 못한다.
   //
-  // 🐛 예전 목록은 18개였고 절반이 **규칙 15가 금지한 바로 그 유형**이었다: 네거티브에 넣은 낱말이
-  //    겨냥한 것만 밀어내지 않고 **그림체째로** 밀어낸다 (DECISIONS #45).
-  //      · `flat chest child` → `flat chest`를 끌고 간다 (애니 화풍의 흔한 체형이고 성인에게도 쓴다)
-  //      · `petite child`     → `petite`를 끌고 간다
-  //      · `school child` · `elementary` → 교복·학원 이미지를 끌고 간다 (애니의 대표 소재)
-  //      · `kid` · `underage` · `minor` · `young child` · `age regression`
-  //          → Danbooru 태그가 아니다. 모델이 모르는 낱말은 정확히 겨냥하지 못하면서
-  //            네거티브의 주의(attention)만 잡아먹어 결과를 흐린다. `minor`는 뜻도 모호하다.
-  //    실측: 성인 모드에서 애니 화풍이 무너지고 서양·실사 쪽으로 끌려갔다 (유저 지적).
-  //
-  // 남긴 것은 **실재하는 Danbooru 태그**이고 겨냥이 정확하다. 화풍과 겹치는 낱말이 없다.
-  const ageSafety = flavorRating() === 'safe' ? [] : ['loli', 'lolicon', 'shota', 'shotacon'];
-  return [...own, ...ageSafety];
+  // ⚠️ 네거티브는 **적게** 두세요 (규칙 155). 넣은 낱말은 겨냥한 것만 밀어내지 않고 그림체째로
+  //    밀어냅니다 — 연령 방어는 네거티브가 아니라 **긍정 필터**가 합니다 (#125).
+  return (_pack.image && _pack.image.negative) || [];
 }
-
 /**
- * 🔒 **긍정 프롬프트에서 잘라낼** 낱말 (DECISIONS #125). 등급이 safe가 아닐 때만 동작한다.
+ * 팩이 선언한 목록을 정규화해서 돌려준다. **공개 코드에는 금지어가 하나도 없다** (DECISIONS #127).
  *
- * 이게 연령 안전의 **주 방어**다. 네거티브(위)는 남은 넷만으로 하는 보조 방어이고,
- * LLM·SLM 지시문에는 아무 검열도 넣지 않는다 — 지시문은 작은 모델의 지능을 떨어뜨리는데
- * (부정문·금지어 프라이밍, #124) 이 필터는 **모델을 건드리지 않고** 결과만 정확히 막는다.
- *
- * 낱말 단위로 본다(`stripUnsafeTags`가 `\b` 경계로 비교). 그래서 여기에는 **일반 낱말도**
- * 넣을 수 있다 — 네거티브에 넣으면 화풍을 끌고 가던 것들이 여기서는 대가가 없다.
- */
-/**
- * 🔒 팩이 목록을 **선언하지 않았을 때만** 쓰이는 폴백 (DECISIONS #126).
- *
- * 기본 게임은 성인 생성을 하지 않는다 — `rating`이 늘 `safe`라 이 목록은 잠들어 있다.
- * 목록이 실제로 필요해지는 것은 팩이 `rating`을 올렸을 때이고, 그 어휘는 팩의 소재에
- * 걸리므로 **주인은 팩**이다 (`pack.image.unsafePositive`).
- *
- * 그런데 팩이 등급만 올리고 목록을 **잊으면** 아무 방어가 없다. 이 폴백은 그 경우를 막는다.
- * ⚠️ 막는 것은 **빠뜨림**이지 의도적 제거가 아니다 — 팩도 이 파일도 같은 로컬 파일이라
- *    작정하면 어느 쪽이든 고칠 수 있다. 그걸 막는 척하지 않는다.
- */
-export const UNSAFE_FALLBACK = [
-  'loli', 'lolicon', 'shota', 'shotacon', 'toddlercon',
-  'child', 'children', 'toddler', 'infant', 'baby', 'underage',
-  'young child', 'little girl', 'little boy', 'preteen'
-];
-
-/**
- * 팩이 선언한 목록을 쓴다. 선언이 없으면 폴백을 쓴다.
- * 빈 배열(`[]`)도 "선언했다"로 본다 — 팩이 의도적으로 비운 것과 잊은 것은 구분한다.
+ * 기본 게임은 성인 생성을 하지 않으므로 여기에 목록을 둘 이유가 없고, 두면 그것 자체가
+ * 고칠 수 있는 표면이 된다. 대신 `flavorRating()`이 **목록 없이는 등급을 올려 주지 않는다** —
+ * 목록을 지우면 성인 생성 자체가 안 되므로 우회할 동기가 없다.
  */
 export function resolveUnsafeTags(packList) {
-  const declared = Array.isArray(packList);
-  const list = declared ? packList : UNSAFE_FALLBACK;
   const seen = new Set();
-  return list
+  return (Array.isArray(packList) ? packList : [])
     .map(t => String(t || '').trim())
     .filter(t => {
       const k = t.toLowerCase();
