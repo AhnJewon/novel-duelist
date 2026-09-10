@@ -25,6 +25,7 @@ import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';  
 import { getDust, spendDust, dustForExcessPower } from './card-copies.js';
 
 let currentLLMSkillData = null;
+let currentPlannedCard = null;   // 🧬 기획 단계의 LLM 응답 전체 (저장 단계가 newRace·races를 읽는다 — DECISIONS #121)
 let currentForgeCardType = 'unit';
 let currentCardTheme = null;
 
@@ -1028,6 +1029,10 @@ export async function applyGeneratedCardData(rawData) {
   currentCardTheme = matchedTheme;
 
   currentLLMSkillData = parsedSkill || null;
+  // 🧬 기획 결과 전체를 남긴다 — 저장 단계(completeForgedCard)가 `newRace`·`races`·`cycleRole`을 읽는다.
+  //    🐛 #108이 저장 단계에 `data.newRace`를 넣었는데 그 함수에는 `data`가 **없었다.**
+  //       그래서 AI 연성이 항상 ReferenceError로 죽어 카드가 한 장도 안 만들어졌다 (DECISIONS #121).
+  currentPlannedCard = data || null;
   updateForgePromptPreview();
 }
 
@@ -1291,16 +1296,19 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
   //    카드군이 종족을 밝혔는데 카드가 비었을 때만 대표 종족을 채운다 (races.js 머리말).
   // 🧬 LLM이 새 종족을 제안했으면 먼저 등록한다 — 게이트가 흡수하면 기존 키가 돌아온다 (DECISIONS #108).
   //    ⚠️ coerceCardRaces **앞**이어야 한다. 뒤에 두면 아직 표에 없는 키라 readRaces가 버린다.
-  if (data.newRace && data.newRace.name && !(data.races && data.races.length > 0)) {
-    const reg = await registerNewRace(data.newRace);
-    if (reg) data.races = [reg.key];
+  // ⚠️ 기획을 건너뛰고 바로 연성해도 돌아야 한다 — 그때는 기획 데이터가 없다(빈 객체).
+  //    🐛 예전엔 여기서 없는 `data`를 읽어 **AI 연성이 항상 죽었다** (DECISIONS #121).
+  const plannedCard = currentPlannedCard || {};
+  if (plannedCard.newRace && plannedCard.newRace.name && !(plannedCard.races && plannedCard.races.length > 0)) {
+    const reg = await registerNewRace(plannedCard.newRace);
+    if (reg) plannedCard.races = [reg.key];
   }
   // 🧬 코드가 굴린 종족이 LLM 답을 **이긴다** (규칙 108). 지시문으로만 말하면 4B 모델이 흘린다.
   //    유저 지정(applyCustomOverrides가 이미 넣었다)과 새 종족 창작은 위에서 처리됐으므로 건드리지 않는다.
-  if (forgeRolledRace && !(data.newRace && data.races && data.races.length > 0)) {
-    data.races = [forgeRolledRace];
+  if (forgeRolledRace && !(plannedCard.newRace && plannedCard.races && plannedCard.races.length > 0)) {
+    plannedCard.races = [forgeRolledRace];
   }
-  const raceFix = coerceCardRaces(finalTheme, data);
+  const raceFix = coerceCardRaces(finalTheme, plannedCard);
   const finalRaces = raceFix.races;
   if (raceFix.changed) console.log('[Race] ' + raceFix.reason);
 
@@ -1353,7 +1361,7 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
     title: `${rarity.toUpperCase()} ${cardType.toUpperCase()}`,
     element: finalElement,
     races: finalRaces,
-    cycleRole: isCycleRole(data.cycleRole) ? data.cycleRole : undefined,   // 비우면 종족 기본값 (DECISIONS #107)
+    cycleRole: isCycleRole(plannedCard.cycleRole) ? plannedCard.cycleRole : undefined,   // 비우면 종족 기본값 (DECISIONS #107)
     subjectCount: forgeSubjectCount,                                        // 👥 이미지 재생성 때 같은 인원으로 (DECISIONS #113)
     themeId: finalTheme ? finalTheme.id : null,
     themeName: finalTheme ? finalTheme.name : null,

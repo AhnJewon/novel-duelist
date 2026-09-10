@@ -802,3 +802,8 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     씁니다. 화면마다 태그 칸을 따로 만들면 반드시 갈라집니다(규칙 85와 같은 사정).
     명세 해석은 `image-prompt.js` 한 곳이고 **확장기·조립기를 주입**받습니다 — 그래서 하네스가
     실제 SLM 없이 계약을 검사할 수 있습니다. → [DECISIONS #120](docs/DECISIONS.md)
+
+154. **LLM·이미지 생성이 끼는 경로는 하네스가 보지 못합니다.** 연성소·카드팩·보스 연성을
+    고쳤으면 **실기로 한 번 눌러 보세요.** 🐛 `completeForgedCard`가 없는 변수(`data`)를 읽어
+    AI 연성이 #108 이후 **한 장도** 만들어지지 않았는데, 하네스는 600항목 전부 초록이었습니다.
+    → [DECISIONS #121](docs/DECISIONS.md)
