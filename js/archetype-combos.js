@@ -125,6 +125,13 @@ export const OVERLOAD_THRESHOLD = 3;
 export const CHARGE_CAP = 5;
 /** `discharge` 충전 1당 피해. 상한 5 × 6 = 30 — overload 1회 방출(30)과 같은 천장이다. */
 export const DISCHARGE_PER_CHARGE = 6;
+/**
+ * 🔁 반향이 되풀이할 때의 위력 배수 (DECISIONS #155).
+ * 1.0이면 그냥 두 번 터지는 것이라 밸런스를 잡을 수 없다 — 되풀이는 **덤**이어야 한다.
+ */
+export const ECHO_POWER = 0.6;
+/** 🚧 반향이 반향을 부르지 않게 막는 문. 모듈 지역이어야 한다 (진영이 갈려도 한 판에 하나다). */
+let _echoGuard = false;
 /** pact가 사는 마나와 치르는 취약 턴 */
 export const PACT_MANA = 2;
 export const PACT_TURNS = 2;
@@ -740,6 +747,48 @@ export const ARCHETYPE_COMBO_ACTIONS = {
           : `충전 ${stacks}을(를) 모두 소모 — 그러나 ${foeLabel(helpers)}의 방어가 받아냈습니다.`));
       return { name: `${theme.name} 충전 방출`, triggered: true };
     }
+  },
+
+  // ── 🔁 반향 (DECISIONS #155) ──────────────────────────────────
+  //
+  // 이 카드군이 **직전에 터뜨린 연계**를 위력을 깎아 한 번 더 실행한다.
+  // 액션이 **다른 액션을 입력으로 받는** 유일한 구조다 — 그래서 "무엇을 먼저 터뜨릴까"가
+  // 플레이 선택이 된다. 같은 반향 카드군이라도 앞에 무엇을 냈는지에 따라 전혀 다르게 된다.
+  //
+  // ⚠️ 재귀 가드가 셋이다. 하나라도 빠지면 판이 멈춘다:
+  //    ① `_echoGuard` — 되풀이 도중에 또 반향이 불리면 거절 (중첩 차단)
+  //    ② `echo`는 **기억에 남지 않는다** (runArchetypeCombo가 기록에서 제외)
+  //    ③ 기억이 어쩌다 `echo`여도 되풀이하지 않는다 (저장·팩이 이상한 값을 넣어도 안전)
+  echo: {
+    label: '반향', tier: 3,
+    hint: '반향: 이 카드군이 직전에 터뜨린 연계를 위력을 깎아 한 번 더 (무엇을 먼저 낼지가 선택이 된다)',
+    run(ctx) {
+      const { theme, helpers } = ctx;
+      if (_echoGuard) return null;                       // ① 중첩 차단
+      const recall = helpers && helpers.recall;
+      if (!recall) return null;
+      const prev = recall.get(theme.id);
+      if (!prev || prev === 'echo') return null;         // ③ 기억이 echo면 거절
+      const spec = ARCHETYPE_COMBO_ACTIONS[prev];
+      if (!spec || typeof spec.run !== 'function') return null;   // 모르는 액션이면 조용히 불발
+
+      _echoGuard = true;
+      try {
+        // ⚠️ 위력은 **되풀이하는 액션의 등급**으로 다시 계산한다 — `ctx.scale`은 echo의
+        //    등급 보정이 걸려 있어서 그대로 쓰면 엉뚱한 값이 된다.
+        const out = spec.run({
+          ...ctx,
+          scale: (base) => Math.max(1, Math.round(
+            applyScaling(theme, scopeAdjustedBase(theme, tierAdjustedBase(prev, base)), ctx) * ECHO_POWER))
+        });
+        if (!out) return null;   // 되풀이한 연계가 불발이면 반향도 불발이다 (헛로그 금지)
+        helpers.addBattleLog(comboLog('purple', `🔁 [${escapeHtml(who(theme, helpers))} 반향]`,
+          `직전 연계 <b>[${escapeHtml(spec.label)}]</b>을(를) 위력 ${Math.round(ECHO_POWER * 100)}%로 되풀이했습니다.`));
+        return { name: `${theme.name} 반향`, triggered: true };
+      } finally {
+        _echoGuard = false;
+      }
+    }
   }
 };
 
@@ -908,7 +957,14 @@ export function runArchetypeCombo(theme, card, game, helpers) {
   }
 
   try {
-    return impl({ ...ctx, scale: (base) => applyScaling(theme, scopeAdjustedBase(theme, tierAdjustedBase(action, base)), ctx) });
+    const out = impl({ ...ctx, scale: (base) => applyScaling(theme, scopeAdjustedBase(theme, tierAdjustedBase(action, base)), ctx) });
+    // 🔁 무엇이 터졌는지 기억한다 — `echo`가 되풀이할 대상이다 (DECISIONS #155).
+    //    ⚠️ `echo` 자신은 기록하지 않는다: 남기면 "반향의 반향"이 되어 되풀이가 영원히 돈다.
+    //    ⚠️ 불발(null)도 기록하지 않는다 — 터지지 않은 것을 되풀이할 수는 없다.
+    if (out && action !== 'echo' && helpers && helpers.recall) {
+      helpers.recall.set(theme.id, action);
+    }
+    return out;
   } catch (e) {
     console.warn(`[Archetype Combo] '${action}' 실행 중 오류:`, e);
     return null;

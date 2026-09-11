@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (969항목):
+전투 로직은 **하네스가 있습니다** (981항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1165,3 +1165,16 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     즉발 이득을 얹지 마세요**: 쌓는 동안 아무것도 안 하는 것이 그 액션이 치르는 값입니다
     ("콤보 하나는 효과 하나만"). 상한에 닿으면 **발동하지 마세요** — 헛발동은 로그만 더럽힙니다.
     → [DECISIONS #154](docs/DECISIONS.md)
+
+213. **`echo`는 다른 액션을 입력으로 받는 유일한 연계입니다 — 재귀 가드가 셋입니다.**
+    ① `_echoGuard`(되풀이 도중 중첩 차단) ② `echo`는 **기억에 남기지 않는다**
+    (`runArchetypeCombo`의 기록부) ③ 기억이 `echo`여도 거절. 하나라도 빠지면 판이 멈춥니다.
+    **불발(null)은 기록하지 마세요** — 터지지 않은 것을 되풀이할 수는 없습니다. 그리고
+    되풀이한 연계가 불발이면 **반향도 불발**입니다(안 그러면 로그만 남고 아무 일도 없습니다).
+    위력은 `tierAdjustedBase(되풀이할_액션)`으로 다시 계산하세요 — `ctx.scale`은 echo의
+    등급 보정이 걸려 있습니다. → [DECISIONS #155](docs/DECISIONS.md)
+
+214. **전투 전용 카드군 상태는 `side.buffs`에 두고 헬퍼로만 읽으세요** (`charge`·`recall`).
+    저장에 새지 않고 `initBattle`이 버프를 비울 때 함께 사라집니다. **카드군마다 따로**여야
+    합니다 — 한 칸을 공유하면 다른 카드군의 자원·기억을 써 버립니다.
+    → [DECISIONS #154](docs/DECISIONS.md), [#155](docs/DECISIONS.md)

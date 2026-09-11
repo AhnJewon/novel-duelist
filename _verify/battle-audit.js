@@ -969,6 +969,8 @@ async function suiteCombos() {
       const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
       // ⚡ 충전을 소비하는 액션은 쌓인 것이 있어야 발동한다 (DECISIONS #154)
       BE.__test.helpers(side).charge.set('th-test', 2);
+      // 🔁 반향은 되풀이할 직전 연계가 있어야 발동한다 (DECISIONS #155)
+      BE.__test.helpers(side).recall.set('th-test', 'chainDamage');
       const before = snapshot();
       const beforeBuffs = JSON.stringify(BE.__test.buffs());
       // 상대 진영은 거울 뷰 + 진영 상대적 헬퍼로 **같은 구현**을 돈다 (DECISIONS #94)
@@ -1339,6 +1341,58 @@ async function suiteCombos() {
     H().charge.set('th-test', 3);
     check(S, '충전은 카드군마다 따로 쌓인다', H().charge.get('다른군') === 0, `${H().charge.get('다른군')}`);
     H().charge.set('th-test', 0);
+  }
+
+  // ── 🔁 반향 (DECISIONS #155)
+  //    유저 선택: *"반향 — 직전에 터진 연계를 한 번 더"*
+  //    액션이 **다른 액션을 입력으로** 받는 유일한 구조다. 그래서 재귀 가드가 핵심이다.
+  if (!ARCHETYPE_COMBO_ACTIONS.echo) {
+    check(S, 'echo 액션이 있다', false, '없음');
+  } else {
+    const H2 = () => BE.__test.helpers('player');
+    const src2 = () => card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
+    const runAct2 = (action, over = {}) =>
+      runArchetypeCombo(themeOf({ comboAction: action, ...over }), src2(), state, H2());
+
+    check(S, '기억 헬퍼(recall)가 노출된다', !!(H2().recall && typeof H2().recall.get === 'function'));
+
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    // ① 아무것도 안 터뜨렸으면 되풀이할 것이 없다
+    check(S, 'echo: 직전 연계가 없으면 발동하지 않는다', runAct2('echo') === null);
+
+    // ② 직전 연계를 기억하고 되풀이한다 — 위력은 줄어든다
+    const hp0 = state.currentBoss.currentHp;
+    runAct2('chainDamage');
+    const 본래 = hp0 - state.currentBoss.currentHp;
+    check(S, '연계가 터지면 무엇이었는지 기억한다', H2().recall.get('th-test') === 'chainDamage',
+      `${H2().recall.get('th-test')}`);
+    const hp1 = state.currentBoss.currentHp;
+    const echoed = runAct2('echo');
+    const 반향 = hp1 - state.currentBoss.currentHp;
+    check(S, 'echo: 직전 연계를 실제로 다시 실행한다', !!echoed && 반향 > 0, `피해 ${반향}`);
+    check(S, `echo: 위력이 ${Math.round(AC.ECHO_POWER * 100)}%로 줄어든다 (본래 ${본래})`,
+      반향 < 본래, `본래 ${본래} → 반향 ${반향}`);
+
+    // ③ 🚧 재귀 가드 — 반향은 반향을 부르지 않는다
+    check(S, 'echo는 기억에 남지 않는다 (반향의 반향이 생기지 않는다)',
+      H2().recall.get('th-test') === 'chainDamage', `${H2().recall.get('th-test')}`);
+    // 기억을 억지로 echo로 만들어도 무한 재귀가 되지 않아야 한다
+    H2().recall.set('th-test', 'echo');
+    check(S, 'echo: 기억이 echo여도 되풀이하지 않는다 (무한 재귀 차단)',
+      runAct2('echo') === null);
+    // 모르는 액션이 기억에 남아 있어도 조용히 불발한다 (저장 호환)
+    H2().recall.set('th-test', '없는액션');
+    check(S, 'echo: 모르는 액션이면 조용히 불발', runAct2('echo') === null);
+
+    // ④ 기억은 **카드군마다 따로**다 (충전과 같은 이유)
+    H2().recall.set('th-test', 'chainDamage');
+    check(S, '기억은 카드군마다 따로다', !H2().recall.get('다른군'), `${H2().recall.get('다른군')}`);
+
+    // ⑤ 되풀이한 연계가 불발하면 반향도 불발이다 (헛로그 금지)
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    state.playerMana = 5; state.playerMaxMana = 5;   // manaCharge는 꽉 차면 불발한다
+    H2().recall.set('th-test', 'manaCharge');
+    check(S, 'echo: 되풀이한 연계가 불발이면 반향도 불발', runAct2('echo') === null);
   }
 
   // ── 범위 판정

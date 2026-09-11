@@ -209,6 +209,17 @@ function helpersFor(side) {
         if (!side.buffs.charges) side.buffs.charges = {};
         side.buffs.charges[key] = n;
       }
+    },
+    // 🔁 카드군이 **직전에 터뜨린 연계**를 기억한다 (반향 연계 — DECISIONS #155).
+    //    충전과 같은 자리에 사는 이유도 같다: 전투 전용이라 저장에 새지 않고
+    //    initBattle이 버프를 비울 때 함께 사라진다.
+    //    ⚠️ 카드군마다 따로다 — 한 칸을 공유하면 다른 카드군의 연계를 되풀이한다.
+    recall: {
+      get: (key) => (side.buffs.lastCombo && side.buffs.lastCombo[key]) || null,
+      set: (key, action) => {
+        if (!side.buffs.lastCombo) side.buffs.lastCombo = {};
+        side.buffs.lastCombo[key] = action;
+      }
     }
   };
 }

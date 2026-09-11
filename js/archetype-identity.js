@@ -911,7 +911,9 @@ export const PLAYSTYLE_BY_ACTION = {
   empower: 'ace',            // 한 기에 컨셉을 입혀 뚫는다 — 에이스를 키우는 방향
   // ⚡ 충전 경제 (DECISIONS #154)
   stockpile: 'turtle',       // 쌓는 동안 아무것도 안 한다 — 버티는 덱의 일이다
-  discharge: 'burn'          // 모아서 한 번에 태운다
+  discharge: 'burn',         // 모아서 한 번에 태운다
+  // 🔁 반향 (DECISIONS #155)
+  echo: 'toolbox'            // 앞에 무엇을 냈는지로 색이 바뀐다 — 상황 대응형이다
 };
 
 export function normalizePlaystyle(p) {
