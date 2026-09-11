@@ -23,6 +23,7 @@ import { state } from '/js/storage.js';
 import * as ST from '/js/storage.js';                         // 💾 기본 카드 새로고침 (유저 수정 보존)
 import * as CUE from '/js/card-user-edits.js';                // ✏️ 유저가 고친 항목 기록
 import * as CC from '/js/card-copies.js';                     // 🗃️ 보관함 중복 판정
+import * as CS from '/js/card-sex.js';                        // ⚥ 성별 축 (DECISIONS #140)
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
          selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
@@ -2628,6 +2629,102 @@ function suiteStarterCards() {
 }
 
 // ============================================================
+// ⚥ 성별 — 몸의 축 (DECISIONS #140). 기생 여부와 **완전히 다른 축**이다.
+// ============================================================
+function suiteCardSex() {
+  const S = '성별';
+  const sex = (c) => CS.readCardSex(c);
+
+  // ① 컨셉으로 정한다 — **종족만으로 정하지 않는다** (유저 지적: 인간형 정령 vs 위습형 정령)
+  check(S, '같은 종족이라도 형태가 다르면 성별이 다르다',
+    sex({ cardType: 'unit', races: ['fae'], name: '숲의 무녀 리아' }) === 'female' &&
+    sex({ cardType: 'unit', races: ['fae'], name: '떠도는 위습' }) === 'neuter',
+    `무녀=${sex({ cardType: 'unit', races: ['fae'], name: '숲의 무녀 리아' })} 위습=${sex({ cardType: 'unit', races: ['fae'], name: '떠도는 위습' })}`);
+  check(S, '남성 컨셉은 남성체로 읽는다',
+    sex({ cardType: 'unit', name: '강철의 군주 발론' }) === 'male',
+    sex({ cardType: 'unit', name: '강철의 군주 발론' }));
+  check(S, '영어 시드도 본다 (LLM이 쓰는 자리)',
+    sex({ cardType: 'unit', name: '이름없음', visualSeeds: 'a lone knight, 1boy, plate armor' }) === 'male');
+  check(S, '단서가 없으면 가임 쪽 기본값 (성인 기준: 대부분 임신 가능)',
+    sex({ cardType: 'unit', name: '방랑하는 검사' }) === CS.DEFAULT_CARD_SEX &&
+    CS.CARD_SEXES[CS.DEFAULT_CARD_SEX].fertile === true);
+  check(S, '개체가 아닌 카드(주문·함정·건축물)는 무성',
+    ['spell', 'trap', 'structure'].every(t => sex({ cardType: t, name: '무엇' }) === 'neuter'));
+  // 🐛 실측: "tower shield"(방패)를 든 병사가 `tower` 힌트에 걸려 무성이 됐다 — 규칙 133과 같은 함정.
+  //    게다가 프롬프트에 `1boy`가 적혀 있었다. **적힌 인물 태그가 형태 추측을 이겨야 한다.**
+  check(S, '적힌 인물 태그가 형태 추측을 이긴다 (tower shield 사고)',
+    sex({ cardType: 'unit', name: '수호 방패병',
+          prompt: '1boy, shield bearer guard, tower shield, chainmail' }) === 'male',
+    sex({ cardType: 'unit', name: '수호 방패병', prompt: '1boy, tower shield' }));
+  check(S, '무성 사전이 도구 이름을 오탐하지 않는다',
+    ['구체를 든 마법사', '탑처럼 큰 방패', '오브를 쥔 사제']
+      .every(n => sex({ cardType: 'unit', name: n }) !== 'neuter'),
+    ['구체를 든 마법사', '탑처럼 큰 방패', '오브를 쥔 사제']
+      .map(n => `${n}=${sex({ cardType: 'unit', name: n })}`).join(' '));
+
+  // ② 저장은 성별대로, 기생은 기생대로 — 축이 섞이지 않는다
+  const parasiteMale = { cardType: 'unit', sex: 'male',
+    skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }] };
+  check(S, '남성체도 기생을 옮길 수 있다 (매개는 능력, 숙주는 몸)',
+    CR.canSeedCycle(parasiteMale) === true && CR.canHostCycle(parasiteMale) === false,
+    `seed=${CR.canSeedCycle(parasiteMale)} host=${CR.canHostCycle(parasiteMale)}`);
+  check(S, '유저가 고른 성별이 컨셉 추론을 이긴다',
+    sex({ cardType: 'unit', name: '떠도는 위습', sex: 'female' }) === 'female');
+
+  // ③ 화면은 **가임/불임 한 낱말**만 — 4분류는 그림용 저장값이다
+  check(S, '뱃지는 가임/불임만 보인다 (성별 자체는 숨긴다)',
+    CS.bodyBadge({ cardType: 'unit', sex: 'male' }).includes('불임') &&
+    CS.bodyBadge({ cardType: 'unit', sex: 'futa' }).includes('가임') &&
+    !/여성체|남성체|양성체/.test(CS.bodyBadge({ cardType: 'unit', sex: 'female' })),
+    `${CS.bodyBadge({ cardType: 'unit', sex: 'male' })} / ${CS.bodyBadge({ cardType: 'unit', sex: 'futa' })}`);
+  check(S, '개체가 아니면 뱃지가 없다', CS.bodyBadge({ cardType: 'spell' }) === '');
+
+  // ④ 그림 — 🐛 남성 컨셉에 `1girl`이 붙던 사고 (유저 지적)
+  const tagsOf = (c) => DR2.buildVisualPromptFromCard(c, 'fire', c.cardType || 'unit', '')
+    .split(',').map(t => t.trim().toLowerCase());
+  const maleTags = tagsOf({ cardType: 'unit', name: '강철의 군주 발론', races: ['human'],
+    subjectCount: 1, visualSeeds: 'a stern lord in black armor' });
+  check(S, '남성 컨셉 카드에 1girl이 붙지 않는다',
+    maleTags.includes('1boy') && !maleTags.includes('1girl'), maleTags.slice(0, 8).join(', '));
+  const femaleTags = tagsOf({ cardType: 'unit', name: '성녀 세라피나', races: ['human'],
+    subjectCount: 1, visualSeeds: 'a radiant priestess' });
+  check(S, '여성 컨셉에는 1girl이 붙는다',
+    femaleTags.includes('1girl') && !femaleTags.includes('1boy'), femaleTags.slice(0, 8).join(', '));
+  check(S, '종족 태그가 인물 태그를 정하지 않는다 (human에서 1girl 제거)',
+    !(RC.RACE_CONFIG.human.tags || []).some(t => /^1(girl|boy)$/.test(t)),
+    JSON.stringify(RC.RACE_CONFIG.human.tags));
+
+  // ⑤ 매혹의 '반대 성별'은 이제 성별을 본다 (예전엔 사이클 역할이었다)
+  resetBoard({
+    playerMinions: [minion({ name: '매혹당한', sex: 'male', attack: 9, statuses: {} })],
+    bossMinions: [minion({ name: '남자적', sex: 'male' }), minion({ name: '여자적', sex: 'female' })]
+  });
+  // ⚠️ `oppositeRole`은 팩이 켜는 모드다. 하네스는 팩을 끄고 돌므로(#103) 표를 잠깐 바꿔서
+  //    검사하고 **반드시 되돌린다**(규칙 63·122).
+  const charmSpec = SE.STATUS_EFFECTS.charm;
+  const savedMode = charmSpec.forcedTarget;
+  try {
+    charmSpec.forcedTarget = 'oppositeRole';
+    applyStatus(state.playerMinions[0].statuses, 'charm', 2, 2,
+      { sourceId: 'none', sourceSide: 'boss' });
+    const forced = BE.__test.forcedTarget('player', state.playerMinions[0]);
+    check(S, '매혹(반대 성별)은 성별이 다른 쪽을 고른다',
+      !!forced && forced.name === '여자적', JSON.stringify(forced));
+    // 음성 통제: 모두 같은 성별이면 강제가 풀린다 (아무나 치지 않는다)
+    resetBoard({
+      playerMinions: [minion({ name: '매혹당한2', sex: 'male', attack: 9, statuses: {} })],
+      bossMinions: [minion({ name: '남자적2', sex: 'male' })]
+    });
+    applyStatus(state.playerMinions[0].statuses, 'charm', 2, 2,
+      { sourceId: 'none', sourceSide: 'boss' });
+    check(S, '반대 성별이 없으면 강제가 풀린다',
+      BE.__test.forcedTarget('player', state.playerMinions[0]) === null);
+  } finally {
+    charmSpec.forcedTarget = savedMode;
+  }
+}
+
+// ============================================================
 // 🗃️ 보관함 — 같은 카드인가 판정 (이름을 고쳐도 중복은 중복이다)
 // ============================================================
 async function suiteCollection() {
@@ -2775,15 +2872,26 @@ function suiteCycleRoles() {
   check(S, '인간은 숙주 — 걸리기만 한다',
     role({ races: ['human'] }) === 'host'
     && canHost({ races: ['human'] }) && !canSeed({ races: ['human'] }));
-  check(S, '이형은 매개 — 걸기만 한다 (유저 예시: 곤충·벌레)',
-    role({ races: ['aberration'] }) === 'vector'
-    && !canHost({ races: ['aberration'] }) && canSeed({ races: ['aberration'] }));
+  // 🔁 재기준선 (DECISIONS #140): **매개는 표시가 아니라 능력**이다. 종족·역할이 아니라
+  //    "사이클 효과를 실제로 가졌는가"가 정한다 — 유저 지적("기생 능력도 없는데 매개·양쪽").
+  const withParasite = (over = {}) => Object.assign(
+    { cardType: 'unit', skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }] }, over);
+  check(S, '매개는 사이클 효과를 가진 카드만 (종족과 무관)',
+    canSeed(withParasite({ races: ['human'] })) === true
+    && canSeed({ races: ['aberration'], cardType: 'unit', skills: [{ damage: 5 }] }) === false,
+    `인간+기생=${canSeed(withParasite({ races: ['human'] }))} 이형+무효과=${canSeed({ races: ['aberration'], cardType: 'unit', skills: [{ damage: 5 }] })}`);
+  check(S, '기생하는 기계도 만들 수 있다 (효과를 가지면 매개)',
+    canSeed(withParasite({ races: ['construct'] })) === true);
+  check(S, 'cycleImmune은 효과가 있어도 매개가 아니다',
+    canSeed(withParasite({ races: ['human'], cycleImmune: true })) === false);
 
-  // ② 카드가 종족을 **이긴다**. 이게 이 축을 종족과 분리한 이유다 — "기생하는 기계"
-  check(S, '카드의 cycleRole이 종족 기본값을 덮는다 (기생 기계)',
-    role({ races: ['construct'], cycleRole: 'vector' }) === 'vector'
-    && canSeed({ races: ['construct'], cycleRole: 'vector' }),
-    role({ races: ['construct'], cycleRole: 'vector' }));
+  // ② 숙주 여부는 **성별**이 정한다 — 종족·역할이 아니다
+  check(S, '숙주 가능 여부는 성별에서 온다',
+    canHost({ cardType: 'unit', sex: 'female' }) === true
+    && canHost({ cardType: 'unit', sex: 'male' }) === false
+    && canHost({ cardType: 'unit', sex: 'futa' }) === true
+    && canHost({ cardType: 'unit', sex: 'neuter' }) === false,
+    ['female', 'male', 'futa', 'neuter'].map(s => `${s}=${canHost({ cardType: 'unit', sex: s })}`).join(' '));
   check(S, '잘못된 값은 무시하고 종족 기본값으로',
     role({ races: ['construct'], cycleRole: 'bogus' }) === 'none');
 
@@ -2847,8 +2955,18 @@ function suiteCycleRoles() {
     skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }]
   }, 'rare');
   const hSt = (humanSeeder.skills && humanSeeder.skills[0] && humanSeeder.skills[0].statusEffect) || {};
-  check(S, '숙주 전용 카드에서 사이클 효과를 뗀다 (손에서 죽은 카드가 되지 않게)',
-    hSt.type === 'none', JSON.stringify(hSt));
+  // 🔁 재기준선 (#140): 해로운 사이클은 **누구나 옮길 수 있다** — 옮기는 것은 능력이고,
+  //    그 능력을 가졌다는 것이 곧 매개다. 예전에는 종족 역할로 여기서 뗐다.
+  check(S, '인간도 기생을 옮길 수 있다 (매개는 능력이다)', hSt.type === 'parasite', JSON.stringify(hSt));
+
+  const immuneSeeder = sanitizeAndClampCardData({
+    name: '봉인된 인형', cardType: 'unit', rarity: 'rare', cost: 3, attack: 8, defense: 2, hp: 20,
+    races: ['construct'], cycleImmune: true,
+    skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }]
+  }, 'rare');
+  const iSt = (immuneSeeder.skills && immuneSeeder.skills[0] && immuneSeeder.skills[0].statusEffect) || {};
+  check(S, 'cycleImmune 카드에서는 사이클 효과를 뗀다 (설계 시 — 규칙 119)',
+    iSt.type === 'none', JSON.stringify(iSt));
 
   const vectorSeeder = sanitizeAndClampCardData({
     name: '벌레 군체', cardType: 'unit', rarity: 'rare', cost: 3, attack: 8, defense: 2, hp: 20,
@@ -2868,17 +2986,20 @@ function suiteCycleRoles() {
   check(S, '사이클이 아닌 상태이상은 숙주 카드에서도 남는다', bSt.type === 'burn', JSON.stringify(bSt));
 
   // ⑫ 멱등 — 카드 연성은 sanitize를 두 번 돈다 (규칙 76)
-  const twice = sanitizeAndClampCardData(humanSeeder, 'rare');
+  const twice = sanitizeAndClampCardData(immuneSeeder, 'rare');
   const tSt = (twice.skills && twice.skills[0] && twice.skills[0].statusEffect) || {};
   check(S, '두 번 돌려도 같다 (멱등)', tSt.type === 'none', JSON.stringify(tSt));
 
-  // ⑬ 부화한 토큰은 매개다 — 태어난 기생체가 다시 숙주가 되면 무한 사이클이 된다
+  // ⑬ 부화한 토큰은 다시 숙주가 되지 않는다 — 안 그러면 사이클이 무한히 자란다
+  //    🔁 재기준선 (#140): 예전엔 `cycleRole: 'vector'`가 그 일을 했다. 숙주 여부가 성별로
+  //       옮겨가면서 토큰이 추론으로 가임이 될 수 있게 돼, `cycleImmune`으로 못을 박았다.
   resetBoard({ playerMinions: [minion({ name: '숙주', currentHp: 60, maxHp: 60, races: ['human'], statuses: {} })], bossMinions: [] });
   applyStatus(state.playerMinions[0].statuses, 'gestation', 1, 5);
   BE.__test.startTurn('player');
   const born = state.bossMinions[0];
-  check(S, '부화한 토큰은 매개(vector) — 자기는 숙주가 되지 않는다',
-    born && role(born) === 'vector' && !canHost(born), born && role(born));
+  check(S, '부화한 토큰은 숙주가 되지 않는다 (무한 사이클 방지)',
+    !!born && born.cycleImmune === true && !canHost(born),
+    born ? `immune=${born.cycleImmune} host=${canHost(born)}` : '토큰 없음');
 }
 
 // ============================================================
@@ -3954,7 +4075,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['성별', suiteCardSex], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]
@@ -4104,14 +4225,14 @@ function suiteCharmAndBuffCycle() {
     !!mSkill && (!mSkill.statusEffect || mSkill.statusEffect.type === 'none'),
     `st=${JSON.stringify(mSkill && mSkill.statusEffect)}`);
 
-  // ⑪ 걸기 전용(vector)은 공생을 못 가진다 — 걸 수는 있어도 품지는 못한다
-  const vectorSym = sanitizeAndClampCardData(card({
+  // ⑪ 불임인 몸은 공생을 못 가진다 — 스스로 품는 것이므로 (🔁 재기준선: 역할 → 성별, #140)
+  const maleSym = sanitizeAndClampCardData(card({
     name: '파종하는 자', cardType: 'unit', rarity: 'rare', cost: 3, races: ['aberration'],
-    cycleRole: 'vector',
+    sex: 'male',
     skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
   }));
-  const vSkill = vectorSym.skills && vectorSym.skills[0];
-  check(S, '걸기 전용(vector)은 공생을 품을 수 없다 → 효과가 떼인다',
+  const vSkill = maleSym.skills && maleSym.skills[0];
+  check(S, '불임인 몸(남성체)은 공생을 품을 수 없다 → 효과가 떼인다',
     !!vSkill && (!vSkill.statusEffect || vSkill.statusEffect.type === 'none'),
     `st=${JSON.stringify(vSkill && vSkill.statusEffect)}`);
 

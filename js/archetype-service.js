@@ -5,6 +5,8 @@ import { DEFAULT_THEME_ARCHETYPES } from './data.js';
 import { runArchetypeCombo, normalizeComboAction, inferComboActionFromText } from './archetype-combos.js';
 import { evaluateCardPower, sanitizeAndClampCardData } from './config.js';
 import { nameMatchesType, fixCardName, forceTypeHead } from './card-naming.js';
+import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론 (DECISIONS #140)
+import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed,
          normalizeComboScope, describeScope, normalizeComboStatus,
@@ -1003,6 +1005,17 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       if (elementChanged) card.element = elemFix.element;
     }
     cardFixes++;
+  }
+
+  // ⚥ 성별 축은 나중에 생겼다 (DECISIONS #140). 비워 두면 읽는 시점에 추론되지만, 화면·크롭
+  //    모달이 "자동"으로만 보여 유저가 무엇인지 알 수 없다 — 컨셉에서 추론해 **명시적으로** 채운다.
+  //    유저가 직접 고른 값(#138 기록)은 건드리지 않는다.
+  let sexFixes = 0;
+  for (const card of cards) {
+    if (card.sex || isUserEdited(card, 'sex')) continue;
+    const inferred = inferCardSex(card);
+    if (!dryRun) card.sex = inferred;
+    sexFixes++;
   }
 
   if (elementLog.length > 0 && !silent) {

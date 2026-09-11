@@ -19,6 +19,10 @@
 // 이 파일은 races.js만 import한다 (races.js는 import 0). 순환이 없다.
 
 import { RACE_CONFIG, readRaces } from './races.js';
+// ⚥ 숙주 가능 여부는 성별이 정한다 (DECISIONS #140). card-sex는 races만 import하므로 순환이 없다.
+import { isFertile, readCardSex, isSexSubject } from './card-sex.js';
+// 🦠 매개는 "사이클 효과를 실제로 가졌는가"다. status-cycles는 status-effects·battle-rules만 본다.
+import { isCycleStatus } from './status-cycles.js';
 
 /**
  * 역할 표. `canGive`/`canHost` 두 불리언의 네 조합이 전부다.
@@ -82,13 +86,38 @@ export function roleFor(canGive, canHost) {
 }
 
 /** 이 개체에게 사이클을 **걸 수 있는가** (숙주가 될 수 있는가) */
+/**
+ * 숙주가 될 수 있는가 — 이제 **성별**이 정한다 (DECISIONS #140).
+ *
+ * 🐛 예전에는 `cycleRole.canHost`였다. 그 값은 화면에 "역할(성별)"로 보였는데 실제로는
+ *    기생 여부라, 성인 팩에서 성별이 통째로 어긋났다. 몸의 문제는 몸이 정한다.
+ */
 export function canHostCycle(entity) {
-  return !!CYCLE_ROLES[readCycleRole(entity)].canHost;
+  return isFertile(entity);
 }
 
-/** 이 카드가 사이클을 **걸 수 있는가** (알을 심을 수 있는가) */
+/**
+ * 이 카드가 사이클을 **걸 수 있는가** (= 매개).
+ *
+ * 🐛 예전에는 `cycleRole.canGive`라는 별도 표시였다. 그래서 **기생 능력도 없는 카드가
+ *    매개·양쪽**을 달고 있었다 (유저 지적). 매개는 표시가 아니라 **능력의 결과**다 —
+ *    사이클 상태이상을 실제로 거는 카드만 매개다.
+ *
+ * `cycleImmune`은 성별과 무관하게 사이클에서 빼는 예외 문이다.
+ */
 export function canSeedCycle(card) {
-  return !!CYCLE_ROLES[readCycleRole(card)].canGive;
+  if (!card || card.cycleImmune === true) return false;
+  return hasCycleSeedingEffect(card);
+}
+
+/** 카드의 효과가 사이클 상태이상을 거는가 */
+export function hasCycleSeedingEffect(card) {
+  if (!card) return false;
+  const skills = Array.isArray(card.skills) ? card.skills : (card.skill ? [card.skill] : []);
+  return skills.some(s => {
+    const st = s && s.statusEffect;
+    return !!(st && st.type && isCycleStatus(st.type));
+  });
 }
 
 /**

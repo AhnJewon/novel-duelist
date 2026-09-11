@@ -944,3 +944,18 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     `refreshStarterCards(cards)`가 `loadInitialData` 안에 있어서 이 버그가 700항목을
     통과했습니다. 마이그레이션은 "유저 것이 살아남는가"와 "그래도 정의는 갱신되는가"를
     **양쪽 다** 검사해야 합니다. → [DECISIONS #138](docs/DECISIONS.md)
+
+179. **성별(`sex`)과 기생은 다른 축입니다** (`js/card-sex.js`). 숙주 가능 여부는 **성별**이,
+    매개 여부는 **사이클 효과를 가졌는가**가 정합니다. 🐛 예전엔 `cycleRole` 한 필드가 둘을
+    겸해서, 기생 능력도 없는 카드가 매개를 달고 성인 팩에서 성별이 어긋났습니다.
+    저장은 4분류(female·male·futa·neuter)지만 **화면에는 가임/불임만** 보입니다 — 4분류는
+    그림의 인물 태그를 정하기 위한 값입니다. → [DECISIONS #140](docs/DECISIONS.md)
+
+180. **성별은 종족이 아니라 형태로 추론하세요.** 사람 모습의 정령은 가임, 위습 모양은 불임입니다.
+    🐛 추론 사전에 `tower`를 넣었더니 "tower shield"(방패)를 든 병사가 무성이 됐습니다 —
+    겹치는 뜻이 있는 낱말은 빼세요(규칙 133). 그리고 **적힌 인물 태그(`1boy`/`1girl`)가
+    형태 추측을 이깁니다.** → [DECISIONS #140](docs/DECISIONS.md)
+
+181. **종족 태그에 인물 태그(`1girl`)를 넣지 마세요.** 인물 태그는 성별 축이 정합니다 —
+    종족이 정하면 남성 컨셉 카드가 여성으로 그려집니다(실제로 `human`이 그랬습니다).
+    → [DECISIONS #140](docs/DECISIONS.md)

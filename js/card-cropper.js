@@ -10,7 +10,8 @@ import { readPromptSpec, recordUsedPrompt, isPromptSpecEmpty } from './image-pro
 import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (연성소와 한 벌)
 // 🧬 종족·역할 수정 (DECISIONS #131) — 옵션은 테이블에서 채우고, 사이클 경고는 역할 게이트로 판정한다
 import { RACE_CONFIG, readRaces } from './races.js';
-import { CYCLE_ROLES, canSeedCycle, canHostCycle } from './cycle-roles.js';
+import { canSeedCycle, canHostCycle } from './cycle-roles.js';
+import { CARD_SEXES } from './card-sex.js';   // ⚥ 성별 축 (DECISIONS #140)
 import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData } from './config.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
@@ -400,11 +401,18 @@ function readCardInfoEdits(card) {
   // 🧬 종족·역할 — LLM이 틀리게 넣는 일이 있어 유저가 바로잡을 수 있게 열었다 (DECISIONS #131).
   //    빈 값은 "지정 없음"이다: 종족 없음 / 역할은 종족 기본값.
   const race = v('crop-card-race-input');
-  const role = v('crop-card-role-input');
   const curRace = readRaces(card)[0] || '';
   if (race !== null && race !== curRace) changes.races = race ? [race] : [];
-  const curRole = card.cycleRole || '';
-  if (role !== null && role !== curRole) changes.cycleRole = role || undefined;
+
+  // ⚥ 성별 — 종족과도 기생과도 별개 축이다 (DECISIONS #140). 빈 값은 "컨셉에서 추론".
+  const sexEl = document.getElementById('crop-card-sex-input');
+  const sex = sexEl ? String(sexEl.value || '').trim() : null;
+  if (sex !== null && sex !== (card.sex || '')) changes.sex = sex || undefined;
+
+  const immuneEl = document.getElementById('crop-card-cycle-immune');
+  if (immuneEl && !!immuneEl.checked !== (card.cycleImmune === true)) {
+    changes.cycleImmune = immuneEl.checked ? true : undefined;
+  }
   return changes;
 }
 
@@ -425,9 +433,13 @@ function applyCardInfoEdits(card, changes) {
     card.races = changes.races.slice();
     delete card.race;             // LLM이 쓰던 단수 필드가 남아 있으면 readRaces가 그걸 먼저 본다
   }
-  if (changes.cycleRole !== undefined) {
-    if (changes.cycleRole) card.cycleRole = changes.cycleRole;
-    else delete card.cycleRole;
+  if (Object.prototype.hasOwnProperty.call(changes, 'sex')) {
+    if (changes.sex) card.sex = changes.sex;
+    else delete card.sex;         // 비우면 컨셉 추론으로 되돌린다
+  }
+  if (Object.prototype.hasOwnProperty.call(changes, 'cycleImmune')) {
+    if (changes.cycleImmune) card.cycleImmune = true;
+    else delete card.cycleImmune;
   }
 }
 
@@ -444,15 +456,42 @@ function fillRaceRoleSelects(card) {
     el.value = [...el.options].some(o => o.value === cur) ? cur : '';
   };
   fill('crop-card-race-input', '🚫 종족 없음', Object.entries(RACE_CONFIG), readRaces(card)[0] || '');
-  fill('crop-card-role-input', '🎲 종족 기본값', Object.entries(CYCLE_ROLES), card.cycleRole || '');
+  // ⚥ 성별 — 기생과 **다른 축**이다 (DECISIONS #140). 비우면 컨셉에서 추론한다.
+  fill('crop-card-sex-input', '🎲 컨셉에서 추론', Object.entries(CARD_SEXES), card.sex || '');
+  const immune = document.getElementById('crop-card-cycle-immune');
+  if (immune) immune.checked = card.cycleImmune === true;
+  paintCycleInfo(card);
   paintRaceRoleWarning(card);
-  ['crop-card-race-input', 'crop-card-role-input'].forEach(id => {
+  ['crop-card-race-input', 'crop-card-sex-input', 'crop-card-cycle-immune'].forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.dataset.warnBound) {
       el.dataset.warnBound = '1';
       el.addEventListener('change', () => paintRaceRoleWarning(activeCroppingCard));
     }
   });
+}
+
+/**
+ * 🦠 기생 축은 **읽기 전용 안내**다 — 매개는 효과에서, 숙주는 성별에서 파생되므로
+ *    따로 고를 것이 없다. 유저가 무엇을 보고 있는지는 알려 준다.
+ */
+function paintCycleInfo(card) {
+  const el = document.getElementById('crop-card-cycle-info');
+  if (!el) return;
+  const probe = { ...card, sex: sexSelectValue() || card.sex, cycleImmune: immuneChecked() };
+  const host = canHostCycle(probe) ? '숙주 가능(가임)' : '숙주 불가(불임)';
+  const vector = canSeedCycle(probe) ? '매개 가능(사이클 효과 보유)' : '매개 아님';
+  el.innerText = `🦠 기생: ${host} · ${vector}`;
+}
+
+function sexSelectValue() {
+  const el = document.getElementById('crop-card-sex-input');
+  return el ? String(el.value || '').trim() : '';
+}
+
+function immuneChecked() {
+  const el = document.getElementById('crop-card-cycle-immune');
+  return !!(el && el.checked);
 }
 
 /**
@@ -467,15 +506,19 @@ function paintRaceRoleWarning(card) {
   const type = st && st.type && st.type !== 'none' ? st.type : null;
   if (!type || !CYCLE_STATUSES.has(type)) { box.classList.add('hidden'); return; }
 
-  const roleSel = document.getElementById('crop-card-role-input');
   const raceSel = document.getElementById('crop-card-race-input');
-  const probe = { ...card, cycleRole: (roleSel && roleSel.value) || undefined,
+  const probe = { ...card, sex: sexSelectValue() || card.sex, cycleImmune: immuneChecked(),
                   races: (raceSel && raceSel.value) ? [raceSel.value] : [] };
   delete probe.race;
-  const ok = BENEFICIAL_STATUSES.has(type) ? canHostCycle(probe) : canSeedCycle(probe);
+  // 🌾 이로운 사이클(공생)은 **스스로 품는** 것이라 가임이어야 하고, 해로운 사이클은
+  //    `cycleImmune`으로만 막힌다 — 매개는 효과에서 파생되므로 따로 막을 것이 없다 (#140).
+  const ok = BENEFICIAL_STATUSES.has(type) ? canHostCycle(probe) : (probe.cycleImmune !== true);
+  paintCycleInfo(probe);
   if (ok) { box.classList.add('hidden'); return; }
   const stName = (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].name) || type;
-  box.textContent = `⚠️ 이 역할로 저장하면 [${stName}] 효과가 정산에서 떼입니다 (그 역할은 이 사이클을 들고 다닐 수 없습니다).`;
+  box.textContent = BENEFICIAL_STATUSES.has(type)
+    ? `⚠️ 불임인 몸으로 저장하면 [${stName}] 효과가 정산에서 떼입니다 (스스로 품을 수 없습니다).`
+    : `⚠️ 사이클 무관으로 저장하면 [${stName}] 효과가 정산에서 떼입니다.`;
   box.classList.remove('hidden');
 }
 
@@ -586,7 +629,8 @@ export async function saveCardCropSettings() {
     //    붙는지가 달라진다. 그래서 고쳤으면 **정산을 다시 태운다** (DECISIONS #131).
     //    🐛 태우지 않으면 "파종체가 아닌데 기생을 들고 있는" 카드가 남아 규칙 119가 깨진다.
     //       정산은 멱등하므로(규칙 76) 안 바뀐 카드에는 아무 일도 없다.
-    if (infoChanges.races !== undefined || infoChanges.cycleRole !== undefined) {
+    if (infoChanges.races !== undefined || infoChanges.sex !== undefined
+        || Object.prototype.hasOwnProperty.call(infoChanges, 'cycleImmune')) {
       const before = JSON.stringify((targetCard.skills && targetCard.skills[0]) || {});
       const fixed = sanitizeAndClampCardData(targetCard);
       Object.assign(targetCard, fixed);

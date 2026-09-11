@@ -30,7 +30,9 @@
  * 여기서 종족으로 하드코딩하면 그 카드가 영영 불가능해진다.
  */
 export const RACE_CONFIG = {
-  human:      { name: '인간',   icon: '🧑', tags: ['1girl', 'human'],                              cycleRole: 'host' },
+  //  ⚥ 종족 태그에 인물 태그를 넣지 마세요 — 성별 축이 정합니다 (DECISIONS #140).
+  //     🐛 human의 '1girl'이 남성 컨셉 카드에도 붙었습니다.
+  human:      { name: '인간',   icon: '🧑', tags: ['human'],                                        cycleRole: 'host' },
   beast:      { name: '수인',   icon: '🐺', tags: ['animal ears', 'tail', 'furry'],                cycleRole: 'host' },
   undead:     { name: '망자',   icon: '💀', tags: ['undead', 'pale skin', 'glowing eyes'],         cycleRole: 'vector' },
   demon:      { name: '마족',   icon: '😈', tags: ['demon horns', 'demon tail', 'pointy ears'],    cycleRole: 'both' },

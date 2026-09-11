@@ -1,6 +1,7 @@
 // dan-tag-gen.js - Danbooru Tag Generator (DanTagGen) NLP Converter & Expansion Engine
 import { raceImageTags } from './races.js';   // 🧬 종족 태그를 시드 맨 앞에 (DECISIONS #106)
-import { cycleRoleImageTags } from './cycle-roles.js';   // 🥚 역할(팩에서는 성별) 태그 (DECISIONS #113)
+// ⚥ 성별 태그 — 사이클 역할에서 떼어냈다 (DECISIONS #140). 역할은 기생 여부라 그림과 무관하다.
+import { sexImageTags, isMaleBodied, CARD_SEXES, readCardSex } from './card-sex.js';
 
 /**
  * 🏷️ 1. 단부루 속성별 핵심 연관(Co-occurrence) 태그 데이터베이스
@@ -214,7 +215,7 @@ export function parseNaturalLanguageToDanbooru(text = '') {
  * @param {string} cardType - 카드 타입 ('unit', 'spell', 'structure')
  * @param {number} targetLength - 목표 태그 수 (기본 약 25~28개)
  */
-export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType = 'unit', targetLength = 28, { subjectCount = 1 } = {}) {
+export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType = 'unit', targetLength = 28, { subjectCount = 1, personTag = null } = {}) {
   const finalTags = new Set();
   const multi = subjectCount > 1;
 
@@ -276,8 +277,10 @@ export function expandDanbooruTags(seedPrompt = '', element = 'fire', cardType =
     elemRules.accessories.slice(0, 2).forEach(t => finalTags.add(t));
     // 소환수에 인물 태그가 하나도 없으면 채운다. **단 다인 구도면 넣지 않는다** —
     // 🐛 여기가 step 3의 삭제 뒤에 돌아서 `1girl`이 되살아났다. 인원 태그(2girls)와 모순이다.
+    // ⚥ 기본값을 `1girl`로 박지 않는다 — 남성 컨셉 카드에 여성 태그가 붙던 사고의 원인이다
+    //    (유저 지적 → DECISIONS #140). 카드가 성별을 말했으면 그것을 쓴다.
     if (!multi && !Array.from(finalTags).some(t => t === '1girl' || t === '1boy')) {
-      finalTags.add('1girl');
+      finalTags.add(personTag || '1girl');
     }
   }
 
@@ -468,9 +471,12 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
   //    🐛 `no_humans`를 세워 놓고 `human, female`을 함께 붙여 모순된 프롬프트가 나갔다 (실측).
   const noPeople = count === 0;
   const raceTags = noPeople ? [] : raceImageTags(card);
-  // 🥚 역할(플레이버 팩에서는 성별) 태그. 기본 SFW는 비어 있고 개체가 아니면 붙지 않는다 (DECISIONS #113).
-  const roleTags = noPeople ? [] : cycleRoleImageTags(card);
-  const head = [...raceTags, ...roleTags, ...subjectCountTags(count, roleTags)];
+  // ⚥ 성별 태그 — **기본 모드에서도** 넣는다. 그림이 컨셉과 맞으려면 남녀가 맞아야 한다.
+  //    🐛 예전엔 사이클 역할(기생 여부) 태그를 썼는데 그건 그림과 무관한 축이었고, 종족
+  //       `human`의 `1girl`과 파이프라인 끝의 폴백까지 겹쳐 **남성 컨셉에 1girl**이 붙었다.
+  const sexTags = noPeople ? [] : sexImageTags(card);
+  const personTag = noPeople ? null : (CARD_SEXES[readCardSex(card)] || {}).personTag;
+  const head = [...sexTags, ...raceTags, ...subjectCountTags(count, sexTags)];
   const withHead = (s) => (head.length > 0 ? head.join(', ') + ', ' + s : s);
   // 🧹 중복 제거(순서 유지). 종족·역할·폴백이 각각 `1girl`을 넣어 **셋 다 남은** 적이 있다.
   //    최종 조립(composeImagePrompt)이 어차피 dedup하지만, 여기서 안 걸러내면 **28개 태그 예산**을
@@ -489,7 +495,7 @@ export function buildVisualPromptFromCard(card = {}, element = 'fire', cardType 
   const seeds = card.visualSeeds || card.visualPrompt || '';
   if (seeds && String(seeds).trim().length > 0) {
     // LLM 키워드에 따옴표·설명문이 섞여 와도 확장기가 정규화한다
-    return expandDanbooruTags(withHead(String(seeds)), element, cardType, 28, { subjectCount: count });
+    return expandDanbooruTags(withHead(String(seeds)), element, cardType, 28, { subjectCount: count, personTag });
   }
 
   // 폴백: LLM이 실패했거나 오프라인 -> 한국어 사전으로 최소한의 시드를 뽑는다.

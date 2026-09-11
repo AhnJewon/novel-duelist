@@ -13,7 +13,8 @@ import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlay
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { comboStatusGuide, comboStatusEnum } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
-import { isCycleRole, describeCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
+import { isCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
+import { isCardSex } from './card-sex.js';                     // ⚥ 성별 축 (DECISIONS #140)
 import { escapeHtml } from './dom-utils.js';   // 셀렉트 옵션에 팩 이름이 들어간다 (금지사항 3)
 import { buildNamingRule, nameMatchesType, fixCardName, retuneNameToElement } from './card-naming.js';
 import { validateCardPlan, buildRetryDirective, validateRequestedEffects } from './card-validator.js';
@@ -458,7 +459,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "comboStatus": "${comboStatusEnum()}",
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것. 스스로 고르지 마라"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",
-  "cycleRole": "사이클(기생·성장·부화)에서의 역할. 비우면 종족 기본값. none(무관·기계) | host(걸리기만) | vector(걸기만) | both(둘 다). ⚠️ parasite 계열 statusEffect는 vector·both만, symbiosis(스스로 품는다)는 host·both만 가질 수 있다 — 아니면 효과가 떼인다",
+  "sex": "⚥ 이 몸의 성별 — **컨셉으로** 정한다(종족만 보고 정하지 마라). female(여성체) | male(남성체) | futa(양성체) | neuter(무성). 사람 모습이면 female·male·futa 중 하나이고, 위습·구체·기계·순수 현상처럼 몸이 임신과 무관한 형상만 neuter다. 같은 정령이라도 사람 모습이면 female, 위습 모양이면 neuter다. 그림의 인물 태그(1girl/1boy)가 이 값에서 나오므로 남성 컨셉이면 반드시 male로 적어라",
   "comboScopeValue": "comboScope가 cardType일 때만: unit|spell|structure|trap",
   "themeSynergyDesc": "카드군 테마 상호 연계 효과 설명",
   "rarity": "common|rare|epic|legendary",
@@ -1366,7 +1367,8 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
     title: `${rarity.toUpperCase()} ${cardType.toUpperCase()}`,
     element: finalElement,
     races: finalRaces,
-    cycleRole: isCycleRole(plannedCard.cycleRole) ? plannedCard.cycleRole : undefined,   // 비우면 종족 기본값 (DECISIONS #107)
+    cycleRole: isCycleRole(plannedCard.cycleRole) ? plannedCard.cycleRole : undefined,   // 📜 유산 (DECISIONS #140)
+    sex: isCardSex(plannedCard.sex) ? plannedCard.sex : undefined,   // ⚥ 비우면 컨셉에서 추론 (DECISIONS #140)
     subjectCount: forgeSubjectCount,                                        // 👥 이미지 재생성 때 같은 인원으로 (DECISIONS #113)
     themeId: finalTheme ? finalTheme.id : null,
     themeName: finalTheme ? finalTheme.name : null,

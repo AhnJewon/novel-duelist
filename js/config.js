@@ -655,17 +655,18 @@ export function enforcePowerBudget(cardData, skill) {
   //    사이클(기생·성장)도 본체에 못 걸리므로 bodyStatus 할증을 받지 않는다 (DECISIONS #104)
   if (out.bodyStatus && out.statusEffect
       && (BLOCKING_STATUSES.has(out.statusEffect.type) || BODY_BLOCKED_STATUSES.has(out.statusEffect.type))) delete out.bodyStatus;
-  // 🧬 사이클(기생·성장)은 **걸 수 있는 카드**만 들고 다닌다 (DECISIONS #107).
-  //    인간이 남의 몸에 알을 심지는 않는다. 실행 시에 막으면 손에 든 순간부터 죽은 카드가 되므로
-  //    **설계 시**에 뗀다 — 그러면 그 자리에 다른 효과가 들어가거나 바닐라가 된다(규칙 35·37).
+  // 🌾 버프 사이클(공생·결실)은 **내 몸에 받아들이는** 것이라 가임인 몸만 들고 다닌다.
+  //    실행 시에 막으면 손에 든 순간부터 죽은 카드가 되므로 **설계 시**에 뗀다 (규칙 119).
   //    ⚠️ 멱등하다: 한 번 떼면 두 번째 호출에서는 걸릴 것이 없다.
-  //    🌾 버프 사이클은 방향이 반대다 — 남의 몸에 심는 것이 아니라 **내 몸에 받아들이는** 것이므로
-  //       `canSeedCycle`(걸 수 있나)이 아니라 `canHostCycle`(숙주가 될 수 있나)을 본다.
-  //       기계가 알을 심을 수 없듯이, 스스로 품을 수도 없다.
+  //
+  //    🐛 예전에는 해로운 사이클(기생·성장)도 `canSeedCycle`로 막았다. 그런데 매개 여부는
+  //       이제 **효과를 가졌는가**에서 파생되므로(DECISIONS #140) 그 검사는 늘 참이 되어
+  //       의미가 없다 — 유저 지적("기생 능력도 없는데 매개·양쪽을 달고 있다")의 반대편이다.
+  //       거는 쪽 제약이 필요하면 `cycleImmune`으로 명시한다.
   if (out.statusEffect && CYCLE_STATUSES.has(out.statusEffect.type)) {
     const okToCarry = BENEFICIAL_STATUSES.has(out.statusEffect.type)
       ? canHostCycle(cardData)
-      : canSeedCycle(cardData);
+      : cardData.cycleImmune !== true;
     if (!okToCarry) out.statusEffect = { type: 'none', duration: 0, value: 0 };
   }
   // 🔢 위력이 곧 효과인 상태이상(화상·맹독·감전·빙결·부식…)에 value 0이 오면 **아무 일도 안 하는 카드**가 된다.

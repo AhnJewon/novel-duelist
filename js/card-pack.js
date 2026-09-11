@@ -15,7 +15,8 @@ import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlay
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { comboStatusGuide, comboStatusEnum } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
-import { isCycleRole, describeCycleRole } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
+import { isCycleRole } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
+import { isCardSex } from './card-sex.js';        // ⚥ 성별 축 (DECISIONS #140)
 import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement } from './card-naming.js';
 import { battleRng, seedBattleRng } from './rng.js';
 import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD_COPIES } from './card-copies.js';
@@ -418,7 +419,8 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
   let skillTargetScope = 'single';
   let skillTargetCount = 1;
   let llmRaces = null;           // 🧬 LLM이 고른 종족 (races/race 어느 쪽으로 와도 readRaces가 걸러낸다)
-  let llmCycleRole = null;       // 🧬 사이클 역할 (비우면 종족 기본값 — DECISIONS #107)
+  let llmCycleRole = null;       // 📜 유산: 사이클 역할 (규칙에는 더 쓰이지 않는다 — DECISIONS #140)
+  let llmSex = null;             // ⚥ 성별 — 몸의 축. 비우면 컨셉에서 추론한다 (DECISIONS #140)
   let llmPassiveRaw = null;      // 🏛️ LLM이 설계한 건축물 패시브 (없으면 폴백)
   let llmVanilla = false;        // 🃏 LLM이 바닐라로 만들겠다고 했는가
   let llmFlavorText = null;      // 🃏 그때 쓸 플레이버 텍스트
@@ -595,7 +597,7 @@ Return ONLY JSON:
   "comboStatus": "${comboStatusEnum()}",
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",
-  "cycleRole": "비우면 종족 기본값. none|host|vector|both. parasite 계열 statusEffect는 vector·both만, symbiosis는 host·both만 가질 수 있다",
+  "sex": "⚥ 이 몸의 성별 — **컨셉으로** 정한다(종족만 보고 정하지 마라). female|male|futa|neuter. 사람 모습이면 female·male·futa, 위습·구체·기계처럼 몸이 임신과 무관한 형상만 neuter. 그림의 인물 태그(1girl/1boy)가 여기서 나오므로 남성 컨셉이면 반드시 male",
   "comboScopeValue": "comboScope가 cardType일 때만: unit|spell|structure|trap",
   "themeComboAction": "${comboActionEnum()}",
   "themeComboDesc": "TCG 상호 연계 효과 설명",
@@ -704,7 +706,8 @@ Return ONLY JSON:
       // 🃏 바닐라 — 효과 대신 플레이버 텍스트를 담는 카드
       if (cardJson.races || cardJson.race) llmRaces = cardJson.races || cardJson.race;
       if (packRolledRace) llmRaces = [packRolledRace];   // 🧬 추첨이 LLM 답을 이긴다 (규칙 108)
-      if (isCycleRole(cardJson.cycleRole)) llmCycleRole = cardJson.cycleRole;
+      if (isCycleRole(cardJson.cycleRole)) llmCycleRole = cardJson.cycleRole;   // 📜 유산 — 이제 규칙에 쓰이지 않는다
+      if (isCardSex(cardJson.sex)) llmSex = cardJson.sex;                       // ⚥ 성별 (DECISIONS #140)
       // 🧬 새 종족 제안 — 게이트가 흡수하면 기존 키를 돌려준다 (DECISIONS #108)
       if (cardJson.newRace && cardJson.newRace.name) {
         const reg = await registerNewRace(cardJson.newRace);
@@ -963,6 +966,7 @@ Return ONLY JSON:
     element: element,
     races: cardRaces,
     cycleRole: llmCycleRole || undefined,
+    sex: llmSex || undefined,        // ⚥ 비우면 읽는 시점에 컨셉에서 추론한다
     subjectCount,
     themeId: themeObj ? themeObj.id : null,
     themeName: themeObj ? themeObj.name : null,

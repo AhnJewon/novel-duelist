@@ -142,6 +142,10 @@ export function resolveCycleExpiry(type, ctx) {
     canAttack: false, summonedTurn: turnCount, statuses: {},
     // 🧬 태어난 것은 기생체다 — 자기도 남에게 알을 심을 수 있고, 자기가 숙주가 되지는 않는다 (DECISIONS #107)
     cycleRole: p.tokenCycleRole || 'vector',
+    // 🚫 태어난 것은 **다시 숙주가 되지 않는다** — 안 그러면 사이클이 무한히 자란다.
+    //    예전엔 `cycleRole: 'vector'`(숙주 불가)가 그 일을 했는데, 숙주 여부가 성별로 옮겨가면서
+    //    (DECISIONS #140) 토큰이 추론으로 가임이 될 수 있게 됐다. 명시적으로 막는다.
+    cycleImmune: true,
     isToken: true, skills: [{}]
   };
   slots.push(token);

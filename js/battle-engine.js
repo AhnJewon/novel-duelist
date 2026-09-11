@@ -18,7 +18,8 @@ import {
   getAttackPenalty, getDefensePenalty, collectChainTargets, hasChainStatus, getForcedTargetRule, collectOnHitGains
 } from './status-effects.js';
 import { isCycleStatus, resolveCycleExpiry } from './status-cycles.js';   // 🔄 기생 → 성장 → 부화 (DECISIONS #104)
-import { pickCycleHost, canHostCycle, canReceiveCycleStatus, readCycleRole, isCycleSubject } from './cycle-roles.js';           // 🧬 누가 숙주가 될 수 있나 (DECISIONS #107)
+import { pickCycleHost, canHostCycle, canReceiveCycleStatus } from './cycle-roles.js';
+import { readCardSex, isSexSubject } from './card-sex.js';   // ⚥ 매혹의 '반대 성별' 판정 (DECISIONS #140)
 import {
   applyPlayerSkillEffects, selectFrontTarget,
   damageEntity, removeDead, describeDamageExtras
@@ -235,6 +236,9 @@ export const __test = {
   traps: () => trapZones,
   setTrap: (sideKey, card) => setTrap(sideKey, card),
   fireTraps: (actorKey, event, card) => triggerTraps(actorKey, event, card),
+  /** ⚥ 강제 대상 해석 (매혹) — 성별 축으로 옮긴 뒤 검사할 수 있게 노출 (DECISIONS #140) */
+  forcedTarget: (sideKey, entity) =>
+    resolveForcedTarget(sides[sideKey], sides[opponentOf(sideKey)], entity),
   /** 보스 콤보 스텝 하나 (봇 컨트롤러의 실행기) */
   bossStep: (step) => botController.executeStep(step),
   /** 봇 턴 하나를 다음 턴 예약 없이 돈다 — 하네스용 */
@@ -2215,13 +2219,15 @@ function resolveForcedTarget(side, foe, entity) {
   }
 
   if (rule.mode === 'oppositeRole') {
-    const mine = readCycleRole(entity);
-    // 자기와 역할이 다른 개체를 노린다. 상대를 우선하고, 없으면 **아군도** 친다.
+    // ⚥ 이건 처음부터 **성별** 규칙이었다 — 사이클 역할로 판정하던 것을 성별 축으로 옮겼다
+    //    (DECISIONS #140). 역할은 "기생을 옮기는가"라 매혹의 뜻과 애초에 달랐다.
+    const mine = readCardSex(entity);
+    // 자기와 성별이 다른 개체를 노린다. 상대를 우선하고, 없으면 **아군도** 친다.
     for (const owner of [foe, side]) {
       const hit = alive(owner.minions).find(x => {
         if (x.m === entity) return false;
-        if (!isCycleSubject(x.m)) return false;       // 개체가 아니면 성별이 없다
-        return readCycleRole(x.m) !== mine;
+        if (!isSexSubject(x.m)) return false;         // 개체가 아니면 성별이 없다
+        return readCardSex(x.m) !== mine;
       });
       if (hit) return { key: asKey(owner, hit.i), name: hit.m.name, spec: rule.spec };
     }
