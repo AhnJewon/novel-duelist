@@ -14,8 +14,6 @@
 // ============================================================
 
 import { readRaces, getAllowedRaces, RACE_CONFIG } from './races.js';   // 🧬 종족 (DECISIONS #106)
-// 🔑 키워드 덱 — card-keywords.js는 import가 0이라 순환이 없다 (DECISIONS #150)
-import { hasCardKeyword, isCardKeyword, CARD_KEYWORDS, CARD_KEYWORD_KEYS } from './card-keywords.js';
 
 /** 서로 상극인 속성 쌍. 단일·이중 카드군은 이 조합을 가질 수 없다. */
 export const ELEMENT_OPPOSITES = {
@@ -419,7 +417,7 @@ export function comboScopeEnum() { return Object.keys(COMBO_SCOPES).join('|'); }
 /** 범위가 `comboScopeValue`를 읽는다면 그 값의 선택지. 안 읽으면 빈 문자열. */
 export function comboScopeValueEnum(scope) {
   if (scope === 'cardType') return CARD_TYPE_SCOPE_VALUES.join('|');
-  if (scope === 'keyword') return CARD_KEYWORD_KEYS.join('|');
+
   return '';
 }
 
@@ -537,15 +535,13 @@ export const COMBO_SCOPES = {
       return (card.cardType || 'unit') === want;
     }
   },
-  // 🔑 키워드 덱 — 카드군·속성·종족을 **넘나든다** (DECISIONS #150).
-  //    "관통을 가진 카드끼리", "흡혈을 가진 카드끼리" 반응한다. 유희왕의 "카운터 함정"
-  //    묶음 같은 자리다 — 소속이 아니라 **무엇을 하는 카드인가**로 묶인다.
-  //    ⚠️ 키워드는 예산을 먹으므로 한 덱에 모으기가 속성보다 어렵다. 그래서 감산이 거의 없다.
-  keyword: {
-    label: '같은 규칙 키워드',
-    desc: '지정한 키워드(관통·흡혈·드로우…)를 가진 카드끼리 반응한다. 카드군·속성·종족을 넘나드는 덱이 성립한다. "comboScopeValue"에 키워드 키를 적는다.',
-    match: (card, theme) => hasCardKeyword(card, theme && theme.comboScopeValue)
-  },
+  // 🗑️ `keyword` 범위는 **만들었다가 제거했다** (DECISIONS #151).
+  //    효과 키워드(관통·흡혈)로 카드를 묶어 "관통 덱"을 카드군으로 만들었는데, 유저 판단:
+  //    *"키워드 덱도 좋은데 그건 일종의 굿스터프로 만들어야 하는 거지 카드군화는 아닌 것
+  //    같아. 대신 카드군의 컨셉이 관통덱인 건 좋아."*
+  //    맞는 판단이다 — 관통을 가진 카드는 소속이 달라도 그냥 좋은 카드(굿스터프)이고,
+  //    그걸 소속으로 묶으면 카드군 정체성이 사라진다. 카드군이 관통 **컨셉**을 갖는 것은
+  //    `comboKeywords`(부여)로 표현한다. 이 자리에 되살리지 마세요.
   any: {
     label: '모든 아군 카드',
     desc: '무엇이든 기여한다. 범용 카드 중심 덱에 어울린다. 대신 위력이 낮다.',
@@ -577,11 +573,6 @@ export function normalizeComboScopePair(scope, value) {
     return { comboScope: s,
              comboScopeValue: CARD_TYPE_SCOPE_VALUES.includes(value) ? value : 'unit' };
   }
-  if (s === 'keyword') {
-    if (isCardKeyword(value)) return { comboScope: s, comboScopeValue: value };
-    return { comboScope: 'archetype', comboScopeValue: null,
-             demoted: `키워드 "${value}"를 알 수 없어 범위를 카드군으로 내렸습니다` };
-  }
   // 나머지 범위는 값을 보지 않는다 — 있어도 무해하므로 그대로 둔다
   return { comboScope: s, comboScopeValue: value || null };
 }
@@ -601,9 +592,6 @@ export const SCOPE_POWER_MULT = {
   element: 0.8,
   race: 0.85,      // 종족 없는 카드는 기여 못 하므로 속성보다 조금 좁다
   cardType: 0.8,
-  // 🔑 키워드는 **예산을 먹는다** — 관통·흡혈을 여러 장에 넣으려면 그만큼 다른 것을 포기해야
-  //    한다. 속성·타입처럼 공짜로 맞출 수 있는 축이 아니므로 감산이 거의 없다.
-  keyword: 0.95,
   any: 0.6          // 아무 카드나 → 위력 크게 감소
 };
 

@@ -598,8 +598,6 @@ ${comboTriggerGuide()}
 ${comboScopeGuide()}
   💡 범위가 넓을수록 위력이 낮아진다. 조건이 쉬운 만큼 값을 치르는 것이다.
   💡 element / cardType / any를 쓰면 범용 카드도 연계에 기여하므로 덱 구성이 다양해진다.
-  💡 "keyword"는 **소속이 아니라 하는 일**로 묶는다 — 관통 덱·흡혈 덱·드로우 덱.
-     "comboScopeValue"를 반드시 키워드 키로 적을 것. 안 적으면 카드군 범위로 내려간다.
 - "comboStatus" (무슨 상태이상) — inflict·spread·harvest 액션이 읽는다. 카드군 컨셉에 맞게 고르라:
 ${comboStatusGuide()}
   💡 "역병" 카드군이면 poison, "뇌전"이면 shock, "부패"면 corrosion, "기생충"이면 parasite처럼
