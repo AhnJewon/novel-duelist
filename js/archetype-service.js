@@ -799,10 +799,16 @@ export function enforceKeywordInName(cardName = '', theme = null, cardType = 'un
 
   if (theme && theme.name) {
     const full = String(theme.name).trim();
-    if (full && name.length > full.length && name.startsWith(full)) {
+    // ⚠️ **어절 경계에서만** 뗀다. 접두 바로 뒤가 구분자여야 한다.
+    //    🐛 그냥 `startsWith`로 떼다가 카드군 "천계기둥"의 이름 "천계기둥의 심판"이
+    //       **"의 심판"** 이 됐다 (유저 신고). "천계기둥의"는 한 어절이라 그 중간을
+    //       자르면 조사만 남는다. 경계를 지키면 이런 이름은 손대지 않고 그대로 둔다 —
+    //       카드군이 이름에 녹아 있는 것은 군더더기가 아니라 정상적인 작명이다.
+    const boundary = name.charAt(full.length);
+    if (full && name.length > full.length && name.startsWith(full) && /[\s\-–—:]/.test(boundary)) {
       const rest = name.slice(full.length).replace(/^[\s\-–—:]+/, '').trim();
-      // 남은 부분이 이름 구실을 할 때만 벗긴다
-      if (rest.length >= 2) name = rest;
+      // 남은 부분이 이름 구실을 할 때만 벗긴다 (조사로 시작하면 이름이 아니다)
+      if (rest.length >= 2 && !/^[의은는이가을를에와과로]\s*/.test(rest)) name = rest;
     }
 
     // 🐛 카드 이름이 **카드군 이름 그 자체**인 경우.

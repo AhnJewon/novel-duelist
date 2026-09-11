@@ -1026,7 +1026,14 @@ Return ONLY JSON:
     cardName = fixed;
   }
   // 🏷️ 카드군 소속 카드는 이름에 키워드를 포함해야 덱 서치 콤보가 잡아낸다
-  cardName = enforceKeywordInName(cardName, themeObj, cardType);
+  // 🏷️ 이 교정만 조용했다 — 옆의 `fixCardName`·`retuneNameToElement`는 둘 다 찍는데
+  //    여기만 안 찍어서, 이름이 "의 심판"으로 잘려 나와도 **콘솔에 아무것도 안 떴다**
+  //    (유저 신고). 이름을 바꾸는 곳은 전부 남긴다.
+  {
+    const before = cardName;
+    cardName = enforceKeywordInName(cardName, themeObj, cardType);
+    if (cardName !== before) console.info(`[작명] 카드군 접두 정리: "${before}" → "${cardName}"`);
+  }
   // 🎨 이름의 속성 낱말을 **최종** 속성에 맞춘다 (DECISIONS #112).
   //    이름은 카드군·속성이 확정되기 **전에** 지어지므로, 흡수·교정 뒤에는 모순이 남는다.
   //    실측: "화염 …"인데 소속이 [심연의 그림자단]인 카드가 계속 나왔다.
