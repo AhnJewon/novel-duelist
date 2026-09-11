@@ -981,3 +981,11 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     🐛 `canReceiveCycleStatus(e, isCycle)`가 불리언만 받아 **어느 래퍼로 판정할지 알 수
     없었습니다.** 표시 문구도 래퍼가 들고 있습니다 — 조건이 바뀌었는데 문구만 그대로면
     거짓말이 됩니다. → [DECISIONS #142](docs/DECISIONS.md)
+
+186. **카드 그림은 모드별로 두 벌입니다** (`js/card-art.js`). 기본용은 기존 평면 필드
+    (`imageUrl`·`crop`·`prompt`·`promptSpec`), 성인용은 `card.artAdult`에 묶입니다.
+    ⚠️ **`card.imageUrl`을 직접 읽지 마세요 — `cardImage(card)`/`cardCrop(card)`를 쓰세요.**
+    직접 읽으면 팩을 켜도 기본 그림이 나옵니다. 크롭·프롬프트도 **같은 변형**의 것이어야
+    합니다 — 남의 크롭을 씌우면 화면이 어긋납니다. 기본 모드에서는 성인 그림이 보이지
+    않고, 성인 모드에서 성인 그림이 없으면 기본 그림을 빌립니다.
+    → [DECISIONS #143](docs/DECISIONS.md)

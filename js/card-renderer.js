@@ -4,6 +4,7 @@ import { ELEMENT_CONFIG, RARITY_STYLE, CARD_TYPES } from './config.js';
 import { RACE_CONFIG, readRaces, describeRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { bodyBadge } from './card-sex.js';
 import { gateFor } from './cycle-roles.js';   // 🔄 표시 문구는 사이클 래퍼를 따른다 (DECISIONS #142)
+import { cardImage, cardCrop } from './card-art.js';   // 🖼️ 모드별 일러스트 (DECISIONS #143)
 import { escapeHtml, escapeJsString } from './dom-utils.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
@@ -180,7 +181,8 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
   const skill = (card.skills && card.skills[0]) ? card.skills[0] : { name: '기본 효과', description: `${card.attack || 0} 효과` };
 
   // 크롭/확대/위치 스타일 계산 (0% ~ 100% object-position 기반)
-  const crop = card.crop || { scale: 1.0, x: 50, y: 35 };
+  // 🖼️ 그림과 크롭은 **같은 변형**에서 온다 — 팩이 켜지면 성인용을 본다 (DECISIONS #143)
+  const crop = cardCrop(card);
   const posX = (crop.x !== undefined) ? crop.x : 50;
   const posY = (crop.y !== undefined) ? crop.y : 35;
   const scale = crop.scale || 1.0;
@@ -272,7 +274,7 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
     <!-- ⬛ 카드 일러스트 프레임 — 1:1. 🐛 예전엔 135px 고정(약 4:3)이라 카드 세로에 52px가 남아 justify-between이
          구역 사이를 빈 띠로 벌렸다("이미지와 효과 사이 베젤이 너무 넓다"). 정사각형이면 남는 세로가 거의 0이다 (DECISIONS #101) -->
     <div class="card-art-frame relative rounded-xl overflow-hidden border border-slate-700/80 bg-black aspect-square w-full shadow-inner shrink-0 group/frame">
-      <img class="card-art-img w-full h-full object-cover block pointer-events-none" style="${cropStyle}" src="${card.imageUrl}" alt="${safeName}">
+      <img class="card-art-img w-full h-full object-cover block pointer-events-none" style="${cropStyle}" src="${cardImage(card)}" alt="${safeName}">
       <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none"></div>
 
       <!-- 더블 클릭 힌트 아이콘 (호버 시 살짝 표시) -->

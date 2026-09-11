@@ -135,6 +135,46 @@ function pickConceptForType(concepts, cardType, seedIdx = 0) {
   return pool[seedIdx % pool.length];
 }
 
+// ============================================================
+// 🖼️ 등급별 이미지 생성 선택 (DECISIONS #143)
+// ------------------------------------------------------------
+// 팩 한 번에 5장인데 NovelAI 생성은 장당 수십 초다. 유저가 "레전더리만 그린다"처럼
+// 고를 수 있게 한다. 끈 등급은 목업으로 나오고, 크롭 모달에서 언제든 뽑을 수 있다.
+//
+// ⚠️ 선택지는 `RARITY_STYLE` 표에서 유도한다 — 등급을 추가해도 화면이 따라온다 (규칙 26).
+// ============================================================
+
+/** 기본값: 전부 생성 (지금까지의 동작) */
+export function packImageRarities() {
+  const saved = state.settings && state.settings.packImageRarities;
+  if (Array.isArray(saved)) return saved;
+  return Object.keys(RARITY_STYLE);
+}
+
+export function shouldGenerateImageFor(rarity) {
+  return packImageRarities().includes(rarity || 'common');
+}
+
+/** 체크박스를 표에서 그린다. 팩 화면을 열 때마다 설정과 맞춘다. */
+export function refreshPackImageRarityUI() {
+  const host = document.getElementById('pack-image-rarities');
+  if (!host) return;
+  const on = packImageRarities();
+  host.innerHTML = Object.entries(RARITY_STYLE).map(([key, spec]) => `
+    <label class="flex items-center gap-1 cursor-pointer select-none" title="${escapeHtml(key)}">
+      <input type="checkbox" data-rarity="${key}" ${on.includes(key) ? 'checked' : ''} class="accent-emerald-500">
+      <span class="px-1 rounded ${spec.badge || 'bg-slate-700 text-slate-200'} text-[9px] font-bold">${escapeHtml(spec.name || key)}</span>
+    </label>`).join('');
+  host.querySelectorAll('input[data-rarity]').forEach(box => {
+    box.addEventListener('change', () => {
+      const picked = [...host.querySelectorAll('input[data-rarity]')]
+        .filter(b => b.checked).map(b => b.dataset.rarity);
+      state.settings.packImageRarities = picked;
+      saveSettingsToStorage();
+    });
+  });
+}
+
 const MOCK_PACK_IMAGES = {
   fire: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=600&auto=format&fit=crop&q=80',
   water: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80',
@@ -153,6 +193,8 @@ export function renderPackShop() {
   const shopGrid = document.getElementById('pack-shop-grid');
   if (!shopGrid) return;
   shopGrid.innerHTML = '';
+
+  refreshPackImageRarityUI();   // 🖼️ 등급별 이미지 생성 체크 (DECISIONS #143)
 
   // 팩 해상도 선택기 현재 상태 동기화
   const packResSelect = document.getElementById('pack-resolution-select');
@@ -840,7 +882,15 @@ Return ONLY JSON:
   const isPortrait = chosenRes.includes('portrait');
   const defaultCrop = isPortrait ? { scale: 1.0, x: 50, y: 15 } : { scale: 1.0, x: 50, y: 50 };
 
-  if (!fastMode && state.settings.apiKey) {
+  // 🖼️ 등급별 이미지 생성 선택 (DECISIONS #143). 팩 한 번에 5장이라 전부 뽑으면 오래 걸린다 —
+  //    "레전더리만 그린다" 같은 선택을 유저가 한다. 안 뽑은 카드는 목업으로 두고, 나중에
+  //    크롭 모달에서 언제든 뽑을 수 있다.
+  const wantImage = shouldGenerateImageFor(rarity);
+  if (!wantImage && progressText) {
+    progressText.innerText = `[${cardIndex + 1}/5] 🖼️ ${rarity} 등급은 이미지 생성을 건너뜁니다 (설정).`;
+  }
+
+  if (wantImage && !fastMode && state.settings.apiKey) {
     if (loadingLabel) loadingLabel.innerText = `🎨 [${cardIndex + 1}/5] NovelAI V4.5 연성 중...`;
     if (progressText) progressText.innerText = `[${cardIndex + 1}/5] 🎨 NovelAI V4.5로 '${cardName}' 일러스트 연성 중 (${chosenRes})...`;
     try {

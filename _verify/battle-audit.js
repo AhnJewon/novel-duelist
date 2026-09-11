@@ -25,6 +25,8 @@ import * as CUE from '/js/card-user-edits.js';                // ✏️ 유저�
 import * as CC from '/js/card-copies.js';                     // 🗃️ 보관함 중복 판정
 import * as CS from '/js/card-sex.js';                        // ⚥ 성별 축 (DECISIONS #140)
 import * as SC from '/js/status-cycles.js';                   // 🔄 사이클 표·게이트 (DECISIONS #142)
+import * as CA from '/js/card-art.js';                        // 🖼️ 모드별 일러스트 (DECISIONS #143)
+import * as CP from '/js/card-pack.js';                       // 🎴 등급별 이미지 생성 선택
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
          selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
@@ -2813,6 +2815,73 @@ function suiteCardSex() {
 }
 
 // ============================================================
+// 🖼️ 모드별 일러스트 — 카드 한 장에 그림 두 벌 (DECISIONS #143)
+// ============================================================
+async function suiteCardArt() {
+  const S = '모드별 그림';
+  if (typeof CA.cardImage !== 'function') { check(S, 'card-art가 노출된다', false, '없음'); return; }
+
+  const mk = () => ({ id: 'art1', name: '검증', cardType: 'unit',
+    imageUrl: 'BASE.png', crop: { scale: 1.2, x: 40, y: 30 } });
+
+  // ① 기본용은 **기존 평면 필드 그대로** — 저장된 카드가 마이그레이션 없이 기본 그림이 된다
+  const c = mk();
+  check(S, '기존 카드의 imageUrl이 곧 기본용 그림이다',
+    CA.readArt(c, 'base').imageUrl === 'BASE.png' && CA.hasArt(c, 'base') === true);
+  check(S, '성인용은 아직 없다', CA.hasArt(c, 'adult') === false);
+
+  // ② 성인용은 따로 담긴다 — 기본용을 덮지 않는다
+  CA.writeArt(c, 'adult', { imageUrl: 'ADULT.png', crop: { scale: 1, x: 50, y: 50 } });
+  check(S, '성인용을 써도 기본용은 그대로다',
+    c.imageUrl === 'BASE.png' && CA.readArt(c, 'adult').imageUrl === 'ADULT.png',
+    `base=${c.imageUrl} adult=${CA.readArt(c, 'adult').imageUrl}`);
+
+  // ③ 화면은 **모드에 따라** 고른다. 하네스는 팩을 끄고 도니 지금은 기본 모드다.
+  check(S, '기본 모드에서는 성인 그림이 보이지 않는다',
+    CA.activeArtVariant() === 'base' && CA.cardImage(c) === 'BASE.png',
+    `${CA.activeArtVariant()} / ${CA.cardImage(c)}`);
+  check(S, '크롭도 같은 변형의 것을 쓴다 (남의 크롭을 씌우면 어긋난다)',
+    CA.cardCrop(c).scale === 1.2, JSON.stringify(CA.cardCrop(c)));
+
+  // ④ 성인 모드에서 성인 그림이 없으면 기본 그림을 빌린다 (빈 칸보다 낫다)
+  const onlyBase = mk();
+  const saved = CA.activeArtVariant;
+  check(S, '성인용이 없으면 기본용을 빌려 쓴다',
+    (() => {
+      const artAdult = CA.readArt(onlyBase, 'adult');
+      return !artAdult.imageUrl && CA.readArt(onlyBase, 'base').imageUrl === 'BASE.png';
+    })(), '');
+
+  // ⑤ 등급별 이미지 생성 선택 — 팩이 5장을 다 뽑지 않아도 되게 (DECISIONS #143)
+  const savedRarities = state.settings.packImageRarities;
+  try {
+    check(S, '기본값은 전부 생성 (지금까지의 동작)',
+      (() => { delete state.settings.packImageRarities;
+        return Object.keys(CFG.RARITY_STYLE).every(r => CP.shouldGenerateImageFor(r)); })(),
+      JSON.stringify(CP.packImageRarities()));
+    state.settings.packImageRarities = ['legendary'];
+    check(S, '고른 등급만 생성한다',
+      CP.shouldGenerateImageFor('legendary') === true &&
+      ['common', 'rare', 'epic'].every(r => CP.shouldGenerateImageFor(r) === false),
+      Object.keys(CFG.RARITY_STYLE).map(r => `${r}=${CP.shouldGenerateImageFor(r)}`).join(' '));
+    state.settings.packImageRarities = [];
+    check(S, '전부 끄면 아무것도 생성하지 않는다',
+      Object.keys(CFG.RARITY_STYLE).every(r => CP.shouldGenerateImageFor(r) === false));
+  } finally {
+    if (savedRarities === undefined) delete state.settings.packImageRarities;
+    else state.settings.packImageRarities = savedRarities;
+  }
+
+  // ⑥ 렌더러가 **직접** imageUrl을 읽지 않는가 (읽으면 팩을 켜도 기본 그림이 나온다)
+  for (const path of ['/js/card-renderer.js']) {
+    const src = await fetch(path, { cache: 'reload' }).then(r => r.text());
+    check(S, `${path.split('/').pop()}가 cardImage()로 그림을 고른다`,
+      src.includes('cardImage(') && !/src="\$\{card\.imageUrl\}"/.test(src),
+      `cardImage=${src.includes('cardImage(')} 직접읽기=${/src="\$\{card\.imageUrl\}"/.test(src)}`);
+  }
+}
+
+// ============================================================
 // 🗃️ 보관함 — 같은 카드인가 판정 (이름을 고쳐도 중복은 중복이다)
 // ============================================================
 async function suiteCollection() {
@@ -4177,7 +4246,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['성별', suiteCardSex], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]

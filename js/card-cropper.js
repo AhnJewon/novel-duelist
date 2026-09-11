@@ -16,6 +16,8 @@ import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData } from '.
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
 import { markUserEdits, rememberOriginalName } from './card-user-edits.js';   // ✏️ 고친 항목을 기록 (DECISIONS #138)
+// 🖼️ 모드별 일러스트 — 크롭 모달은 **지금 모드의 변형**을 편집한다 (DECISIONS #143)
+import { cardImage, cardCrop, readArt, writeArt, activeArtVariant, describeActiveVariant } from './card-art.js';
 
 // 🃏 카드 일러스트 프레임 **안쪽**(img 요소 박스) 크기 — 카드 205px − 좌우 여백 2×10 − 테두리 2×1 = 183, 높이 135 − 2 = 133.
 //    🐛 처음엔 205×135로 잡아 세로가 11% 어긋났다(실측 h 0.244 vs 0.274). 미리보기 카드가 있으면 그 DOM에서 직접 잰다.
@@ -96,16 +98,13 @@ export function openCardCropModal(card) {
   if (!card) return;
   activeCroppingCard = card;
 
-  // 기존 크롭 정보 복사 또는 상반신 기본값(1.0x, 50%, 35%)
-  if (card.crop) {
-    currentCrop = {
-      scale: card.crop.scale !== undefined ? card.crop.scale : 1.0,
-      x: card.crop.x !== undefined ? card.crop.x : 50,
-      y: card.crop.y !== undefined ? card.crop.y : 35
-    };
-  } else {
-    currentCrop = { scale: 1.0, x: 50, y: 35 };
-  }
+  // 🖼️ 지금 모드의 변형을 편집한다 (DECISIONS #143). 팩이 켜져 있으면 성인용이다.
+  const openCrop = cardCrop(card);
+  currentCrop = {
+    scale: openCrop.scale !== undefined ? openCrop.scale : 1.0,
+    x: openCrop.x !== undefined ? openCrop.x : 50,
+    y: openCrop.y !== undefined ? openCrop.y : 35
+  };
 
   const modal = document.getElementById('card-crop-modal');
   if (!modal) return;
@@ -116,7 +115,14 @@ export function openCardCropModal(card) {
   const fullImg = document.getElementById('crop-full-art-img');
   
   if (nameEl) nameEl.innerText = card.name;
-  if (metaEl) metaEl.innerText = `[${(card.rarity || 'common').toUpperCase()}] ${card.element?.toUpperCase()} | ${card.cardType?.toUpperCase() || 'UNIT'}`;
+  // 🖼️ 지금 어느 그림을 편집하는지 밝힌다 — 안 밝히면 "왜 그림이 안 바뀌지"가 된다 (#143)
+  if (metaEl) {
+    const v = describeActiveVariant();
+    const borrowed = activeArtVariant() === 'adult' && !readArt(card, 'adult').imageUrl;
+    metaEl.innerText = `[${(card.rarity || 'common').toUpperCase()}] ${card.element?.toUpperCase()} | `
+      + `${card.cardType?.toUpperCase() || 'UNIT'} | 🖼️ ${v}용 그림`
+      + (borrowed ? ' (아직 없어 기본용을 보는 중 — 새로 뽑으면 여기에 저장됩니다)' : '');
+  }
   // ✏️ 성능과 무관한 항목 편집 칸 채우기
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
   setVal('crop-card-name-input', card.name);
@@ -131,7 +137,8 @@ export function openCardCropModal(card) {
   //       "제안"처럼 보였고, 유저가 무엇을 적어도 생성 때 통째로 확장돼 원하는 그림이 안 나왔다.
   //       이제 비어 있으면 **비운 채로** 둔다 — 비어 있음이 곧 "TIPO가 알아서" 라는 뜻이다.
   const promptHost = document.getElementById('crop-prompt-editor');
-  if (promptHost) renderPromptEditor(promptHost, readPromptSpec(card), { idPrefix: 'crop-ipe' });
+  //    🖼️ 명세도 **그 변형의 것**을 띄운다 — 모드마다 다른 그림을 원하니 프롬프트도 따로다 (#143)
+  if (promptHost) renderPromptEditor(promptHost, readPromptSpec(readArt(card)), { idPrefix: 'crop-ipe' });
   
   const resSelect = document.getElementById('crop-resolution-select');
   if (resSelect) {
@@ -141,7 +148,7 @@ export function openCardCropModal(card) {
   if (fullImg) {
     // 원본 크기를 알아야 가이드 프레임을 정확히 그린다 — 로드된 뒤 한 번 더 그린다
     fullImg.onload = () => updateCropPreview();
-    fullImg.src = card.imageUrl;
+    fullImg.src = cardImage(card);
   }
 
   // 슬라이더 및 수치 UI 동기화
@@ -332,9 +339,9 @@ export async function rerollCardImageAI(isMock = false) {
     const pool = MOCK_ELEMENT_ARTS[element] || MOCK_ELEMENT_ARTS.fire;
     const nextMock = pool[Math.floor(Math.random() * pool.length)];
     
-    activeCroppingCard.imageUrl = nextMock;
-    activeCroppingCard.promptSpec = spec;      // 목업이어도 유저가 적은 명세는 남긴다
-    activeCroppingCard.prompt = userPrompt;
+    // 🖼️ 지금 모드의 변형에 쓴다 — 팩을 켠 채 뽑으면 성인용이 채워진다 (DECISIONS #143)
+    writeArt(activeCroppingCard, activeArtVariant(),
+      { imageUrl: nextMock, promptSpec: spec, prompt: userPrompt });   // 목업이어도 유저 명세는 남긴다
     activeCroppingCard.resolution = chosenRes;
     await applyUpdatedCardArt(activeCroppingCard);
     audio.playSlash();
@@ -354,15 +361,14 @@ export async function rerollCardImageAI(isMock = false) {
       // 🖼️ 진짜 보낸 프롬프트를 칸과 카드에 되쓴다 — 칸이 기록이 되는 지점 (DECISIONS #120)
       onResolved: (used) => {
         const nextSpec = recordUsedPrompt(spec, used);
-        activeCroppingCard.promptSpec = nextSpec;
-        activeCroppingCard.prompt = nextSpec.positive;
+        writeArt(activeCroppingCard, activeArtVariant(),
+          { promptSpec: nextSpec, prompt: nextSpec.positive });
         if (promptHost) writeUsedPrompt(promptHost, used, 'crop-ipe');
       }
     });
 
     const optimized = await optimizeCardImage(rawImage);
-    activeCroppingCard.imageUrl = optimized;
-    activeCroppingCard.prompt = userPrompt;
+    writeArt(activeCroppingCard, activeArtVariant(), { imageUrl: optimized, prompt: userPrompt });
     activeCroppingCard.resolution = chosenRes;
 
     await applyUpdatedCardArt(activeCroppingCard);
@@ -525,14 +531,13 @@ function paintRaceRoleWarning(card) {
 async function applyUpdatedCardArt(card) {
   // 1. 대형 뷰어 및 미리보기 업데이트
   const fullImg = document.getElementById('crop-full-art-img');
-  if (fullImg) fullImg.src = card.imageUrl;
+  if (fullImg) fullImg.src = cardImage(card);
 
   // 2. cardsCollection 동기화
   const targetCard = state.cardsCollection.find(c => c.id === card.id);
   if (targetCard) {
-    targetCard.imageUrl = card.imageUrl;
-    targetCard.prompt = card.prompt;
-    targetCard.promptSpec = card.promptSpec;   // 🖼️ 실제 쓴 명세도 함께 (DECISIONS #120)
+    // 🖼️ 방금 뽑은 **그 변형**만 옮긴다 — 반대쪽 모드의 그림을 덮으면 안 된다 (#143)
+    writeArt(targetCard, activeArtVariant(), readArt(card, activeArtVariant()));
   }
 
   // 3. IndexedDB & localStorage 저장
@@ -605,23 +610,28 @@ export async function saveCardCropSettings() {
   const promptHost = document.getElementById('crop-prompt-editor');
   if (promptHost) {
     const spec = readPromptEditor(promptHost, 'crop-ipe');
-    activeCroppingCard.promptSpec = spec;
-    if (spec.positive) activeCroppingCard.prompt = spec.positive;
+    writeArt(activeCroppingCard, activeArtVariant(),
+      { promptSpec: spec, prompt: spec.positive || undefined });
   }
 
   // ✏️ 이름·영문 제목·플레이버 — 성능(수치·효과·코스트)은 여기서 안 건드린다
   const infoChanges = readCardInfoEdits(activeCroppingCard);
   applyCardInfoEdits(activeCroppingCard, infoChanges);
 
-  // 카드 객체에 크롭 메타데이터 영구 저장
-  activeCroppingCard.crop = { ...currentCrop };
+  // 🖼️ 크롭·프롬프트는 **지금 편집 중인 변형**에 저장한다 (DECISIONS #143).
+  //    ⚠️ 크롭을 평면 필드에 쓰면 성인 그림의 크롭이 기본 그림에 씌워져 화면이 어긋난다.
+  const variant = activeArtVariant();
+  const artPatch = { crop: { ...currentCrop } };
+  const editedArt = readArt(activeCroppingCard, variant);
+  if (editedArt.imageUrl) artPatch.imageUrl = editedArt.imageUrl;
+  if (editedArt.prompt) artPatch.prompt = editedArt.prompt;
+  if (editedArt.promptSpec) artPatch.promptSpec = editedArt.promptSpec;
+  writeArt(activeCroppingCard, variant, artPatch);
 
   // 1. cardsCollection 동기화
   const targetCard = state.cardsCollection.find(c => c.id === activeCroppingCard.id);
   if (targetCard) {
-    targetCard.crop = { ...currentCrop };
-    if (activeCroppingCard.prompt) targetCard.prompt = activeCroppingCard.prompt;
-    if (activeCroppingCard.promptSpec) targetCard.promptSpec = activeCroppingCard.promptSpec;
+    writeArt(targetCard, variant, artPatch);
     applyCardInfoEdits(targetCard, infoChanges);
 
     // 🧬 종족·역할은 **게임플레이에 영향이 있다** — 사이클을 걸 수 있는지, 종족 시너지가
@@ -657,9 +667,9 @@ export async function saveCardCropSettings() {
 }
 
 export function downloadOriginalArt() {
-  if (!activeCroppingCard || !activeCroppingCard.imageUrl) return;
+  if (!activeCroppingCard || !cardImage(activeCroppingCard)) return;
   const link = document.createElement('a');
-  link.href = activeCroppingCard.imageUrl;
+  link.href = cardImage(activeCroppingCard);
   link.download = `${activeCroppingCard.name}_original_art.png`;
   document.body.appendChild(link);
   link.click();

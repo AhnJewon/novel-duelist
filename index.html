@@ -978,6 +978,16 @@
             </select>
           </div>
 
+          <!-- 🖼️ 등급별 이미지 생성 선택 (DECISIONS #143) — 팩 한 번에 5장이라 전부 뽑으면 오래 걸린다.
+               체크는 card-pack.js가 설정에서 채운다. 끈 등급은 목업으로 나오고 크롭 모달에서 언제든 뽑을 수 있다. -->
+          <div class="flex items-center gap-2 bg-[#121629] px-3.5 py-2.5 rounded-2xl border border-slate-700 text-xs shadow-md">
+            <span class="font-bold text-slate-300 flex items-center gap-1">
+              <i data-lucide="image" class="w-4 h-4 text-emerald-400"></i>
+              <span>그림:</span>
+            </span>
+            <div id="pack-image-rarities" class="flex items-center gap-2"></div>
+          </div>
+
           <!-- 🧠 팩 LLM 추론 모드 선택기 -->
           <div class="flex items-center gap-2 bg-[#121629] px-3.5 py-2.5 rounded-2xl border border-slate-700 text-xs shadow-md">
             <span class="font-bold text-slate-300 flex items-center gap-1">
