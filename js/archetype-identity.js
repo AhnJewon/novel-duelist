@@ -362,8 +362,30 @@ export const COMBO_TRIGGERS = {
     label: '컨셉 키워드를 깔았을 때',
     desc: '내 전장에 이 카드군이 다루는 키워드(comboKeywords)를 가진 카드가 있을 때만',
     test: (ctx) => conceptKeywordCount(ctx) >= 1
+  },
+  // ⚡ 충전이 쌓였을 때만 (DECISIONS #154). `stockpile`이 쌓은 것을 조건으로 읽는다 —
+  //    액션끼리 자원을 주고받는 고리다.
+  charged: {
+    label: '충전이 쌓였을 때',
+    desc: '이 카드군의 충전이 1 이상일 때만 (stockpile이 쌓는다)',
+    test: (ctx) => chargeOf(ctx) >= 1
   }
 };
+
+/**
+ * ⚡ 이 카드군에 쌓인 충전. 조건·비례가 함께 읽는다 (DECISIONS #154).
+ *
+ * 충전은 진영 버프(`side.buffs.charges`)에 살고 게임 뷰에는 없다. 그래서 **헬퍼**를 경유한다 —
+ * `runArchetypeCombo`의 ctx에 helpers가 들어 있다.
+ * ⚠️ 못 읽으면 0이다. NaN이 위력으로 새면 카드가 "NaN 피해"를 찍는다 (규칙 200).
+ */
+function chargeOf(ctx) {
+  const c = ctx && ctx.helpers && ctx.helpers.charge;
+  const id = ctx && ctx.theme && ctx.theme.id;
+  if (!c || typeof c.get !== 'function' || !id) return 0;
+  const n = c.get(id);
+  return Number.isFinite(n) ? n : 0;
+}
 
 /** 이 전장에 걸려 있는 상태이상의 총 개수. 비례·조건이 함께 읽는다. */
 function countBoardStatuses(minions) {
@@ -525,6 +547,13 @@ export const COMBO_SCALINGS = {
     label: '컨셉 키워드 보유 카드 수 비례',
     desc: '내 전장에 이 카드군의 컨셉 키워드를 가진 카드가 많을수록 강해진다',
     value: (base, ctx) => base + conceptKeywordCount(ctx) * Math.max(2, Math.round(base * 0.35))
+  },
+  // ⚡ 쌓아 둔 충전에 비례 (DECISIONS #154). `stockpile`이 쌓고 이 비례가 값으로 바꾼다 —
+  //    방출(`discharge`) 없이도 충전이 값을 하는 두 번째 출구다.
+  perCharge: {
+    label: '쌓인 충전 비례',
+    desc: '이 카드군의 충전이 많을수록 강해진다 (stockpile이 쌓는다 — 소모하지는 않는다)',
+    value: (base, ctx) => base + chargeOf(ctx) * Math.max(3, Math.round(base * 0.5))
   }
 };
 
@@ -879,7 +908,10 @@ export const PLAYSTYLE_BY_ACTION = {
   cleanse: 'turtle',         // 걷어내고 버틴다
   fusion: 'ace',             // 둘을 합쳐 하나의 에이스로
   // 🎯 컨셉 키워드 축 (DECISIONS #153)
-  empower: 'ace'             // 한 기에 컨셉을 입혀 뚫는다 — 에이스를 키우는 방향
+  empower: 'ace',            // 한 기에 컨셉을 입혀 뚫는다 — 에이스를 키우는 방향
+  // ⚡ 충전 경제 (DECISIONS #154)
+  stockpile: 'turtle',       // 쌓는 동안 아무것도 안 한다 — 버티는 덱의 일이다
+  discharge: 'burn'          // 모아서 한 번에 태운다
 };
 
 export function normalizePlaystyle(p) {

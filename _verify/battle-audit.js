@@ -967,6 +967,8 @@ async function suiteCombos() {
       state.playerMaxMana = 5;
       state.bossMana = 2; state.bossMaxMana = 5;   // 상대도 manaCharge가 바꿀 여지가 있어야 한다
       const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
+      // ⚡ 충전을 소비하는 액션은 쌓인 것이 있어야 발동한다 (DECISIONS #154)
+      BE.__test.helpers(side).charge.set('th-test', 2);
       const before = snapshot();
       const beforeBuffs = JSON.stringify(BE.__test.buffs());
       // 상대 진영은 거울 뷰 + 진영 상대적 헬퍼로 **같은 구현**을 돈다 (DECISIONS #94)
@@ -1002,7 +1004,9 @@ async function suiteCombos() {
     keywordSynergy: [
       { theme: { comboKeywords: ['pierceShield'] }, myCards: [{ name: '관통병', skills: [{ pierceShield: true }] }] },
       { theme: { comboKeywords: ['pierceShield'] }, myCards: [{ name: '맨몸병', skills: [{}] }] }
-    ]
+    ],
+    // ⚡ 충전이 쌓였을 때만 (DECISIONS #154) — stockpile이 쌓은 것을 조건으로 읽는다
+    charged: [{ charge: 2 }, { charge: 0 }]
   };
   // 조건 표에 항목을 추가하면 **검사 케이스도** 있어야 한다 — 없으면 조용히 안 재진다
   check(S, '모든 발동조건에 검사 케이스가 있다',
@@ -1047,6 +1051,8 @@ async function suiteCombos() {
             minion(Object.assign({ themeId: 'th-test', themeName: '검증군' },
               typeof c === 'string' ? { name: c } : c)));
         }
+        // ⚡ 충전 조건은 풀을 직접 세팅해야 판정할 수 있다
+        if (cfg.charge !== undefined) BE.__test.helpers(side).charge.set('th-test', cfg.charge);
         const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
         // 항상 상태를 바꾸는 액션으로 고정 (조건 판정만 보기 위해)
         return runArchetypeCombo(themeOf({ comboAction: 'chainDamage', comboTrigger: trigger, ...(cfg.theme || {}) }),
@@ -1065,14 +1071,18 @@ async function suiteCombos() {
   {
     const st = { burn: { turns: 2, value: 3 }, shock: { turns: 1, value: 2 } };
     // 🏷️ 이름으로 세는 비례(perKeywordKind)까지 재려면 ctx에 theme과 **이름**이 있어야 한다
-    const kwTheme = { keyword: '서리', keywords: ['서리', '뇌정'], comboKeywords: ['pierceShield'] };
+    // ⚠️ `id`가 있어야 한다 — 충전은 카드군마다 따로라 `chargeOf`가 `theme.id`로 찾는다
+    const kwTheme = { id: 'th-test', keyword: '서리', keywords: ['서리', '뇌정'], comboKeywords: ['pierceShield'] };
     const lean = { game: { turnCount: 1, playerHand: [], playerMinions: [], bossMinions: [] },
-                   allies: 0, theme: kwTheme };
+                   allies: 0, theme: kwTheme,
+                   helpers: { charge: { get: () => 0, set: () => {} } } };
     const rich = { game: { turnCount: 9, playerHand: [card(), card(), card()],
                            playerMinions: [minion({ name: '서리의 검사', skills: [{ pierceShield: true }] }),
                                            minion({ name: '뇌정의 술사', skills: [{ pierceShield: true }] })],
                            bossMinions: [minion({ statuses: st }), minion({ statuses: st })] },
-                   allies: 3, theme: kwTheme };
+                   allies: 3, theme: kwTheme,
+                   // ⚡ 충전은 헬퍼를 경유해 읽는다 — 순수 검사에서는 가짜 헬퍼로 준다
+                   helpers: { charge: { get: () => 4, set: () => {} } } };
     for (const [key, spec] of Object.entries(COMBO_SCALINGS)) {
       const lo = spec.value(10, lean), hi = spec.value(10, rich);
       check(S, `비례 ${key}: 빈 판 ${lo} → 꽉 찬 판 ${hi}`,
@@ -1088,7 +1098,7 @@ async function suiteCombos() {
   //    ⚠️ 아래 비례는 위 순수 검사에서 잰다:
   //       · 상대 판을 읽는 것(perFoeMinion·perStatus) — 여기서는 본체 체력 차이로 재기 때문
   //       · 이름을 읽는 것(perKeywordKind) — 이 루프의 픽스처는 다중 키워드를 표현하지 못한다
-  const PURE_ONLY = new Set(['perFoeMinion', 'perStatus', 'perKeywordKind', 'perThemeKeyword']);
+  const PURE_ONLY = new Set(['perFoeMinion', 'perStatus', 'perKeywordKind', 'perThemeKeyword', 'perCharge']);
   for (const scaling of Object.keys(COMBO_SCALINGS).filter(k => !PURE_ONLY.has(k))) {
     for (const side of ['player', 'boss']) {
       const measure = (rich) => {
@@ -1272,6 +1282,63 @@ async function suiteCombos() {
       JSON.stringify([...CK.GRANTABLE_KEYWORDS].sort()) === JSON.stringify(['directAttack', 'pierceShield']),
       JSON.stringify(CK.GRANTABLE_KEYWORDS));
     check(S, 'empower 액션이 있다', !!ARCHETYPE_COMBO_ACTIONS.empower);
+  }
+
+  // ── ⚡ 충전 경제 (DECISIONS #154)
+  //    유저 선택: *"충전 경제 — 액션끼리 자원을 주고받는다"*
+  //    🐛 `charges` 풀은 이미 있었는데 `overload` **하나**만 썼다. 나머지 24개는
+  //       fire-and-forget이라 "가짓수는 많은데 유기적이지 않다"는 감각의 원인이었다.
+  for (const k of ['stockpile', 'discharge']) {
+    check(S, `${k} 액션이 있다`, !!ARCHETYPE_COMBO_ACTIONS[k], JSON.stringify(Object.keys(ARCHETYPE_COMBO_ACTIONS).slice(-4)));
+  }
+  if (ARCHETYPE_COMBO_ACTIONS.stockpile && ARCHETYPE_COMBO_ACTIONS.discharge) {
+    const H = () => BE.__test.helpers('player');
+    const ch = () => H().charge.get('th-test');
+    const runAct = (action) => {
+      const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
+      return runArchetypeCombo(themeOf({ comboAction: action }), src, state, H());
+    };
+
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    check(S, '충전은 0에서 시작한다', ch() === 0, `${ch()}`);
+    runAct('stockpile');
+    check(S, 'stockpile: 충전을 쌓는다', ch() === 1, `${ch()}`);
+    runAct('stockpile'); runAct('stockpile');
+    check(S, 'stockpile: 쌓인 충전이 누적된다 (턴을 넘어 남는다)', ch() === 3, `${ch()}`);
+    // 상한 — 무한 축적은 눈덩이가 된다
+    for (let i = 0; i < 10; i++) runAct('stockpile');
+    check(S, `stockpile: 상한 ${AC.CHARGE_CAP}을 넘지 않는다`, ch() === AC.CHARGE_CAP, `${ch()}`);
+    check(S, 'stockpile: 상한에 닿으면 더는 발동하지 않는다 (헛발동 없음)',
+      runAct('stockpile') === null);
+
+    // 🔗 조건·비례가 **같은 풀**을 읽는다 — 이게 경제가 되는 지점이다
+    check(S, '조건 charged: 충전이 쌓였을 때만 통과',
+      COMBO_TRIGGERS.charged.test({ theme: themeOf({}), helpers: H() }) === true);
+    const 소비전 = ch();
+    const before = state.currentBoss.currentHp;
+    const out = runAct('discharge');
+    const dealt = before - state.currentBoss.currentHp;
+    check(S, 'discharge: 충전을 전부 소비한다', ch() === 0, `${소비전} → ${ch()}`);
+    check(S, 'discharge: 충전량만큼 값을 한다', !!out && dealt > 0, `피해 ${dealt}`);
+    check(S, '조건 charged: 충전이 없으면 차단',
+      COMBO_TRIGGERS.charged.test({ theme: themeOf({}), helpers: H() }) === false);
+    check(S, 'discharge: 충전이 없으면 발동하지 않는다 (빈손으로 터지지 않는다)',
+      runAct('discharge') === null);
+
+    // 비례 perCharge — 충전이 많을수록 세다
+    const withCharge = (n) => { H().charge.set('th-test', n);
+      return COMBO_SCALINGS.perCharge.value(10, { theme: themeOf({}), helpers: H(), game: state }); };
+    const c0 = withCharge(0), c4 = withCharge(4);
+    check(S, '비례 perCharge: 충전량에 비례한다', c4 > c0, `0=${c0} 4=${c4}`);
+    H().charge.set('th-test', 0);
+    check(S, '비례 perCharge: 충전을 못 읽어도 NaN이 안 샌다',
+      Number.isFinite(COMBO_SCALINGS.perCharge.value(10, { game: {} })),
+      `${COMBO_SCALINGS.perCharge.value(10, { game: {} })}`);
+
+    // 🚫 음성 통제 — 충전은 **카드군마다 따로**다 (한 풀을 공유하면 다른 카드군이 남의 충전을 쓴다)
+    H().charge.set('th-test', 3);
+    check(S, '충전은 카드군마다 따로 쌓인다', H().charge.get('다른군') === 0, `${H().charge.get('다른군')}`);
+    H().charge.set('th-test', 0);
   }
 
   // ── 범위 판정

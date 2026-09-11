@@ -118,6 +118,13 @@ const COMBO_STATUS_TURNS = 2;
 // ⚡ 새 축 액션의 상수. 액션 정의보다 **앞에** 둔다 — 뒤에 두면 TDZ를 밟기 쉽다.
 /** overload가 방출되기까지 필요한 발동 횟수 */
 export const OVERLOAD_THRESHOLD = 3;
+/**
+ * ⚡ 충전 상한 (DECISIONS #154). 무한 축적은 눈덩이가 된다 —
+ * 상한에 닿으면 `stockpile`은 **발동하지 않는다**(헛발동으로 로그만 더럽히지 않는다).
+ */
+export const CHARGE_CAP = 5;
+/** `discharge` 충전 1당 피해. 상한 5 × 6 = 30 — overload 1회 방출(30)과 같은 천장이다. */
+export const DISCHARGE_PER_CHARGE = 6;
 /** pact가 사는 마나와 치르는 취약 턴 */
 export const PACT_MANA = 2;
 export const PACT_TURNS = 2;
@@ -678,6 +685,60 @@ export const ARCHETYPE_COMBO_ACTIONS = {
       addBattleLog(comboLog('yellow', `🎯 [${escapeHtml(who(theme, helpers))} 컨셉 부여]`,
         `${given.join(' · ')}.`));
       return { name: `${theme.name} 컨셉 부여`, triggered: true };
+    }
+  },
+
+  // ── ⚡ 충전 경제 (DECISIONS #154) ─────────────────────────────
+  //
+  // 🐛 `charges` 풀은 #135부터 있었는데 `overload` **하나**만 썼다. 그래서 액션 24개가
+  //    서로를 모르는 fire-and-forget이었다 — 유저가 말한 "다채로운데 유기적이지 않다"의 정체다.
+  //
+  // 이제 같은 풀을 **생산·조건·비례·소비** 넷이 함께 읽는다:
+  //      stockpile(생산) → charged(조건) / perCharge(비례) → discharge(소비)
+  //    `overload`는 자기 임계치로 자동 방출하는 **닫힌** 형태로 남는다 — 둘은 다른 맛이다.
+  //
+  // ⚠️ 충전은 **카드군마다 따로**다(`charge.get(theme.id)`). 한 풀을 공유하면 다른 카드군이
+  //    남의 충전을 써 버린다 — 덱에 카드군을 섞을수록 이득이 되면 정체성이 무너진다.
+
+  // 🔋 축적 — 쌓는 것만 한다. 이번 턴에는 아무 일도 일어나지 않는다.
+  //    ⚠️ 여기에 즉발 이득(방어막 등)을 얹지 마세요 — "콤보 하나는 효과 하나만" 원칙입니다.
+  //       쌓는 동안 아무것도 안 하는 것이 이 액션이 치르는 값입니다.
+  stockpile: {
+    label: '충전 축적', tier: 2,
+    hint: '축적: 발동마다 충전 +1 (턴을 넘어 남는다). charged 조건·perCharge 비례·discharge가 쓴다',
+    run({ theme, helpers }) {
+      const { addBattleLog, audio, charge } = helpers;
+      if (!charge) return null;
+      const cur = charge.get(theme.id);
+      if (cur >= CHARGE_CAP) return null;   // 상한 — 헛발동으로 로그를 더럽히지 않는다
+      const next = cur + 1;
+      charge.set(theme.id, next);
+      audio.playShield();
+      addBattleLog(comboLog('cyan', `🔋 [${escapeHtml(who(theme, helpers))} 충전 축적]`,
+        `충전 <b>${next}/${CHARGE_CAP}</b> — 쌓아 둡니다.`));
+      return { name: `${theme.name} 충전 축적`, triggered: true };
+    }
+  },
+
+  // 💥 소비 — 쌓인 충전을 **전부** 써서 그만큼 때린다. 없으면 발동하지 않는다.
+  //    overload와 다른 점: 터뜨릴 **시점을 고른다**. 1충전에 쓰면 약하고, 5까지 참으면 세다.
+  discharge: {
+    label: '충전 방출', tier: 3,
+    hint: '소비: 쌓인 충전을 전부 소모해 충전량만큼 피해 (언제 터뜨릴지 고른다)',
+    run({ theme, helpers, scale }) {
+      const { addBattleLog, audio, dealDamageToFoe, charge } = helpers;
+      if (!charge) return null;
+      const stacks = charge.get(theme.id);
+      if (stacks <= 0) return null;   // 빈손으로 터지지 않는다
+      charge.set(theme.id, 0);
+      // ⚠️ 로그에는 **실제로 들어간 값**을 찍는다 (규칙 30)
+      const dealt = dealDamageToFoe(scale(stacks * DISCHARGE_PER_CHARGE), `${theme.name} 충전 방출`);
+      audio.playCrit();
+      addBattleLog(comboLog('red', `💥 [${escapeHtml(who(theme, helpers))} 충전 방출]`,
+        dealt > 0
+          ? `충전 ${stacks}을(를) 모두 소모 — ${foeLabel(helpers)}에게 <b>${dealt}</b> 피해!`
+          : `충전 ${stacks}을(를) 모두 소모 — 그러나 ${foeLabel(helpers)}의 방어가 받아냈습니다.`));
+      return { name: `${theme.name} 충전 방출`, triggered: true };
     }
   }
 };

@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (946항목):
+전투 로직은 **하네스가 있습니다** (969항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1152,3 +1152,16 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     얹으면 아무도 읽지 않습니다 — 화면에는 부여됐다고 뜨는 **죽은 기능**이 됩니다(규칙 92·163).
     목록을 늘리려면 **읽는 자리를 먼저** 만드세요. 부여는 소환수당 한 번입니다(규칙 102).
     → [DECISIONS #153](docs/DECISIONS.md)
+
+211. **충전(`side.buffs.charges`)은 카드군마다 따로인 공용 자원입니다.** 생산(`stockpile`) ·
+    조건(`charged`) · 비례(`perCharge`) · 소비(`discharge`)가 같은 풀을 읽습니다 —
+    🐛 예전엔 `overload` 하나만 써서 액션 24개가 서로를 모르는 fire-and-forget이었습니다.
+    한 풀을 카드군끼리 **공유하게 만들지 마세요** — 덱에 카드군을 섞을수록 이득이 되어
+    정체성이 무너집니다. 조건·비례는 `ctx.helpers.charge`를 경유해 읽습니다(게임 뷰에 없습니다).
+    → [DECISIONS #154](docs/DECISIONS.md)
+
+212. **같은 자원을 쓰는 액션끼리 천장을 맞추세요.** `discharge`(5충전×6=30)와 `overload`
+    (1회 방출 30)가 같은 천장입니다 — 다르면 한쪽이 상위호환이 됩니다. 그리고 **쌓는 액션에
+    즉발 이득을 얹지 마세요**: 쌓는 동안 아무것도 안 하는 것이 그 액션이 치르는 값입니다
+    ("콤보 하나는 효과 하나만"). 상한에 닿으면 **발동하지 마세요** — 헛발동은 로그만 더럽힙니다.
+    → [DECISIONS #154](docs/DECISIONS.md)
