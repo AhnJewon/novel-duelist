@@ -17,7 +17,7 @@ import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
 import { markUserEdits, rememberOriginalName } from './card-user-edits.js';   // ✏️ 고친 항목을 기록 (DECISIONS #138)
 // 🖼️ 모드별 일러스트 — 크롭 모달은 **지금 모드의 변형**을 편집한다 (DECISIONS #143)
-import { cardImage, cardCrop, readArt, writeArt, activeArtVariant, describeActiveVariant } from './card-art.js';
+import { cardImage, cardCrop, readArt, writeArt, activeArtVariant, describeActiveVariant, DEFAULT_CROP } from './card-art.js';
 
 // 🃏 카드 일러스트 프레임 **안쪽**(img 요소 박스) 크기 — 카드 205px − 좌우 여백 2×10 − 테두리 2×1 = 183, 높이 135 − 2 = 133.
 //    🐛 처음엔 205×135로 잡아 세로가 11% 어긋났다(실측 h 0.244 vs 0.274). 미리보기 카드가 있으면 그 DOM에서 직접 잰다.
@@ -525,6 +525,74 @@ function paintRaceRoleWarning(card) {
   const stName = (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].name) || type;
   box.textContent = `⚠️ 숙주가 될 수 없는 몸으로 저장하면 [${stName}] 효과가 정산에서 떼입니다 (스스로 품는 효과입니다).`;
   box.classList.remove('hidden');
+}
+
+// ============================================================
+// 🖼️ 내 이미지 올리기 (DECISIONS #144)
+// ------------------------------------------------------------
+// 생성이 실패하거나(오프라인·API 키 없음·검열) 결과가 마음에 안 들 때의 **탈출구**다.
+// 지금까지는 다시 뽑는 것 말고는 방법이 없었다 — 유저 제안으로 열었다.
+//
+// 올린 그림은 **지금 보고 있는 변형**(기본/성인)에 저장된다. 최적화 경로는 생성 그림과
+// 같은 것을 쓴다(`optimizeCardImage`) — 원본 그대로 두면 base64가 저장소를 터뜨린다.
+// ============================================================
+
+/** 브라우저가 멈추지 않는 선. 최적화가 800px로 줄이지만 **읽기 전에** 걸러야 한다. */
+export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+
+/**
+ * 올린 파일이 쓸 만한가. **순수 함수**라 하네스가 파일 없이 검사한다.
+ * @returns {{ok:boolean, reason?:string}}
+ */
+export function validateUploadedArt(file) {
+  if (!file) return { ok: false, reason: '파일이 선택되지 않았습니다.' };
+  if (!String(file.type || '').startsWith('image/')) {
+    return { ok: false, reason: `이미지 파일이 아닙니다 (${file.type || '알 수 없음'}).` };
+  }
+  if ((file.size || 0) > MAX_UPLOAD_BYTES) {
+    const mb = (MAX_UPLOAD_BYTES / 1024 / 1024).toFixed(0);
+    return { ok: false, reason: `파일이 너무 큽니다 (최대 ${mb}MB). 줄여서 다시 올려 주세요.` };
+  }
+  return { ok: true };
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
+    fr.readAsDataURL(file);
+  });
+}
+
+/** 파일 입력의 onchange 핸들러 */
+export async function uploadCardArt(input) {
+  const file = input && input.files && input.files[0];
+  const label = document.getElementById('crop-upload-label');
+  const setLabel = (t) => { if (label) label.innerText = t; };
+  if (input) input.value = '';   // 같은 파일을 다시 골라도 onchange가 뜨게
+
+  const gate = validateUploadedArt(file);
+  if (!gate.ok) { alert(`🖼️ ${gate.reason}`); return; }
+  if (!activeCroppingCard) return;
+
+  setLabel('🖼️ 불러오는 중...');
+  try {
+    const raw = await readFileAsDataUrl(file);
+    const optimized = await optimizeCardImage(raw);
+    // 올린 그림은 **크롭을 기본값으로** 되돌린다 — 남의 그림에 이전 크롭을 씌우면 어긋난다 (#143)
+    writeArt(activeCroppingCard, activeArtVariant(), { imageUrl: optimized, crop: { ...DEFAULT_CROP } });
+    currentCrop = { ...DEFAULT_CROP };
+    syncInputsFromCurrentCrop();
+    await applyUpdatedCardArt(activeCroppingCard);
+    audio.playVictory();
+    setLabel(`🖼️ 올렸습니다 (${describeActiveVariant()}용)`);
+    setTimeout(() => setLabel('🖼️ 내 이미지 올리기'), 2500);
+  } catch (e) {
+    console.warn('[Upload] 실패:', e);
+    alert(`🖼️ 이미지를 불러오지 못했습니다: ${e.message}`);
+    setLabel('🖼️ 내 이미지 올리기');
+  }
 }
 
 // 🖼️ 업데이트된 카드 이미지 적용 및 저장 헬퍼

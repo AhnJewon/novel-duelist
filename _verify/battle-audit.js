@@ -27,6 +27,7 @@ import * as CS from '/js/card-sex.js';                        // ⚥ 성별 축 
 import * as SC from '/js/status-cycles.js';                   // 🔄 사이클 표·게이트 (DECISIONS #142)
 import * as CA from '/js/card-art.js';                        // 🖼️ 모드별 일러스트 (DECISIONS #143)
 import * as CP from '/js/card-pack.js';                       // 🎴 등급별 이미지 생성 선택
+import * as CC2 from '/js/card-cropper.js';                   // 🖼️ 업로드 검증 (DECISIONS #144)
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
          selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
@@ -2872,7 +2873,25 @@ async function suiteCardArt() {
     else state.settings.packImageRarities = savedRarities;
   }
 
-  // ⑥ 렌더러가 **직접** imageUrl을 읽지 않는가 (읽으면 팩을 켜도 기본 그림이 나온다)
+  // ⑥ 🖼️ 내 이미지 올리기 (DECISIONS #144) — 생성이 실패하거나 마음에 안 들 때의 탈출구
+  if (typeof CC2.validateUploadedArt !== 'function') {
+    check(S, '업로드 검증이 노출된다', false, '없음');
+  } else {
+    const v = CC2.validateUploadedArt;
+    check(S, '업로드: 이미지가 아니면 거절한다',
+      v({ type: 'application/pdf', size: 1000, name: 'a.pdf' }).ok === false);
+    check(S, '업로드: 너무 큰 파일은 거절한다 (브라우저가 멈춘다)',
+      v({ type: 'image/png', size: CC2.MAX_UPLOAD_BYTES + 1, name: 'big.png' }).ok === false,
+      `${CC2.MAX_UPLOAD_BYTES}`);
+    check(S, '업로드: 평범한 이미지는 통과한다',
+      v({ type: 'image/png', size: 400 * 1024, name: 'art.png' }).ok === true);
+    check(S, '업로드: 파일이 없으면 거절한다', v(null).ok === false);
+    check(S, '업로드 거절에는 이유가 붙는다',
+      typeof v({ type: 'text/plain', size: 10, name: 'x.txt' }).reason === 'string' &&
+      v({ type: 'text/plain', size: 10, name: 'x.txt' }).reason.length > 0);
+  }
+
+  // ⑦ 렌더러가 **직접** imageUrl을 읽지 않는가 (읽으면 팩을 켜도 기본 그림이 나온다)
   for (const path of ['/js/card-renderer.js']) {
     const src = await fetch(path, { cache: 'reload' }).then(r => r.text());
     check(S, `${path.split('/').pop()}가 cardImage()로 그림을 고른다`,

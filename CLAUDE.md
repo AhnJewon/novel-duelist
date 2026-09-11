@@ -989,3 +989,9 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     합니다 — 남의 크롭을 씌우면 화면이 어긋납니다. 기본 모드에서는 성인 그림이 보이지
     않고, 성인 모드에서 성인 그림이 없으면 기본 그림을 빌립니다.
     → [DECISIONS #143](docs/DECISIONS.md)
+
+187. **그림을 얻는 길은 생성 말고 업로드도 있습니다** (`uploadCardArt`). 올린 그림은
+    **지금 보고 있는 변형**에 저장되고 크롭은 기본값으로 초기화됩니다(남의 그림에 이전
+    크롭을 씌우면 어긋납니다). 원본 base64를 그대로 저장하지 마세요 — `optimizeCardImage`를
+    반드시 지나야 합니다. 파일 입력은 쓰고 나서 `value`를 비우세요, 안 그러면 같은 파일을
+    다시 골랐을 때 `change`가 뜨지 않습니다. → [DECISIONS #144](docs/DECISIONS.md)

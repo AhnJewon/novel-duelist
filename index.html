@@ -1797,6 +1797,15 @@
               <span>💾 이 위치로 크롭 저장 및 적용</span>
             </button>
             
+            <!-- 🖼️ 내 이미지 올리기 (DECISIONS #144) — 생성이 실패하거나 마음에 안 들 때의 탈출구.
+                 지금 보고 있는 변형(기본/성인)에 저장된다. -->
+            <label class="w-full py-2 rounded-xl bg-emerald-900/60 hover:bg-emerald-800/70 text-emerald-200 font-bold text-xs border border-emerald-600/60 transition flex items-center justify-center gap-1.5 cursor-pointer">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span id="crop-upload-label">🖼️ 내 이미지 올리기</span>
+              <input type="file" id="crop-upload-input" accept="image/*" class="hidden"
+                     onchange="uploadCardArt(this)">
+            </label>
+
             <div class="flex gap-2">
               <button onclick="downloadOriginalArt()" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-600 transition flex items-center justify-center gap-1.5">
                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
