@@ -63,7 +63,8 @@ export function slimTheme(theme) {
     comboScaling: theme.comboScaling,
     comboScope: theme.comboScope,
     comboScopeValue: theme.comboScopeValue,
-    comboStatus: theme.comboStatus        // 💫 상태이상 축 (DECISIONS #136)
+    comboStatus: theme.comboStatus,       // 💫 상태이상 축 (DECISIONS #136)
+    comboKeywords: theme.comboKeywords    // 🎯 컨셉 키워드 축 (규칙 172)
   };
 }
 

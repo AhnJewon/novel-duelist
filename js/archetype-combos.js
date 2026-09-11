@@ -22,7 +22,9 @@
 
 import { applyStatus, clearStatus, STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
+import { isGrantableKeyword, describeCardKeyword } from './card-keywords.js';
 import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope,
+         readThemeConceptKeywords,
          normalizeComboStatus } from './archetype-identity.js';
 import { SLOT_CAP, HAND_CAP } from './battle-rules.js';
 // 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
@@ -631,6 +633,51 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         `[${escapeHtml(fodder.name)}]이(가) [${escapeHtml(base.name)}]에 융합 — ` +
         `${base.attack}/${base.defense}/${base.currentHp}.`));
       return { name: `${theme.name} 융합`, triggered: true };
+    }
+  },
+
+  // ── 🎯 컨셉 키워드 축 (DECISIONS #153) ────────────────────────
+  //
+  // 🎁 부여 — 카드군이 다루는 키워드를 자기 카드에 **입힌다**.
+  //    카드군이 "관통 덱 컨셉"이라는 말이 실제 규칙이 되는 지점이다.
+  //
+  // ⚠️ **엔진이 읽는 것만 부여한다** (`GRANTABLE_KEYWORDS`). 13종 중 둘뿐이다 —
+  //    나머지는 카드 효과 해석기 전용이라 소환수에 얹어도 아무도 읽지 않는다.
+  //    화면에는 부여됐다고 뜨는데 아무 일도 없는 죽은 기능이 되므로 넣지 않는다 (규칙 163).
+  //      · directAttack → 소환수에 직접 (canAttackFace가 읽는다)
+  //      · pierceShield → **진영 버프** (dealFaceDamage가 소모한다)
+  // ⚠️ 소환수당 **한 번만** 부여한다 (`keywordGranted`). 영구 중첩은 눈덩이가 된다 (규칙 102).
+  empower: {
+    label: '컨셉 부여', tier: 3, usesConcept: true,
+    hint: '부여: 카드군이 다루는 키워드(관통·직접공격)를 내 카드군 소환수에 입힌다',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio, setSelfBuff } = helpers;
+      const concept = readThemeConceptKeywords(theme).filter(isGrantableKeyword);
+      if (concept.length === 0) return null;   // 부여할 수 있는 컨셉이 없으면 조용히 불발
+
+      const given = [];
+      for (const k of concept) {
+        if (k === 'pierceShield') {
+          // 진영 버프다 — 소환수에 얹으면 아무도 안 읽는다 (위 주석 참고)
+          if (!setSelfBuff) continue;
+          setSelfBuff('pierceShield', true);
+          given.push(describeCardKeyword(k));
+          continue;
+        }
+        // directAttack — 아직 못 받은 같은 카드군 소환수 하나에만
+        const target = (game.playerMinions || []).find(m =>
+          m && m.currentHp > 0 && belongsToTheme(m, theme) && !(m.keywordGranted && m.keywordGranted[k]));
+        if (!target) continue;
+        if (!target.keywordGranted) target.keywordGranted = {};
+        target.keywordGranted[k] = true;
+        target.directAttack = true;   // canAttackFace가 읽는 자리
+        given.push(`${escapeHtml(target.name)}에 ${describeCardKeyword(k)}`);
+      }
+      if (given.length === 0) return null;
+      audio.playShield();
+      addBattleLog(comboLog('yellow', `🎯 [${escapeHtml(who(theme, helpers))} 컨셉 부여]`,
+        `${given.join(' · ')}.`));
+      return { name: `${theme.name} 컨셉 부여`, triggered: true };
     }
   }
 };

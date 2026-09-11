@@ -9,7 +9,7 @@ import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed,
-         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords,
+         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag } from './archetype-identity.js';
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
@@ -453,6 +453,10 @@ export async function registerNewArchetype(themeData) {
     comboStatus: themeData.comboStatus || themeData.themeComboStatus
       ? normalizeComboStatus(themeData.comboStatus || themeData.themeComboStatus)
       : inferComboStatusFromText(`${trimmedName} ${trimmedKeyword} ${themeData.description || themeData.themeComboDesc || ''}`),
+    // 🎯 컨셉 키워드 — 이 카드군이 다루는 효과 키워드 (DECISIONS #153). 모르는 값은 걸러진다.
+    ...sanitizeThemeConceptKeywords({
+      comboKeywords: themeData.comboKeywords || themeData.themeComboKeywords
+    }),
     comboValue: themeData.comboValue || 8,
 
     synergy: {

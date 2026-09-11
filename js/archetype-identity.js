@@ -14,6 +14,8 @@
 // ============================================================
 
 import { readRaces, getAllowedRaces, RACE_CONFIG } from './races.js';   // 🧬 종족 (DECISIONS #106)
+// 🎯 카드군 컨셉 키워드 — card-keywords.js는 import가 0이라 순환이 없다 (DECISIONS #153)
+import { isCardKeyword, readCardKeywords } from './card-keywords.js';
 
 /** 서로 상극인 속성 쌍. 단일·이중 카드군은 이 조합을 가질 수 없다. */
 export const ELEMENT_OPPOSITES = {
@@ -188,6 +190,41 @@ export function sanitizeThemeKeywords(theme) {
   return { keyword: keywords[0] || rep || '', keywords };
 }
 
+// ============================================================
+// 🎯 카드군 **컨셉 키워드** (DECISIONS #153)
+// ------------------------------------------------------------
+// 유저: *"카드군의 컨셉이 관통덱인 건 좋아"* / *"컨셉은 관통 말고도 많은 거 알지?"*
+//
+// #151에서 확인한 경계: 효과 키워드로 카드를 **묶는** 것(소속)은 아니다 — 그건 굿스터프다.
+// 대신 카드군이 그 키워드를 **다룬다**고 선언하고, 연계가 "그걸 실제로 깔았는가"를 읽는다.
+// 그래서 관통 덱·흡혈 덱·드로우 덱·처형 덱… 13종 전부가 카드군 컨셉이 될 수 있다.
+//
+// ⚠️ 이 축은 새 엔진 훅이 필요 없다 — `readCardKeywords`로 전장을 읽을 뿐이다.
+//    **부여**(`empower`)는 다르다: 엔진이 읽는 둘(`GRANTABLE_KEYWORDS`)만 가능하다.
+// ============================================================
+
+/** 한 카드군이 다룰 수 있는 컨셉 키워드 수. 둘을 넘으면 "무슨 덱인지" 말할 수 없게 된다. */
+export const THEME_CONCEPT_CAP = 2;
+
+/** 카드군이 다루는 효과 키워드. 없으면 빈 배열 — 컨셉을 안 밝힌 카드군이다. */
+export function readThemeConceptKeywords(theme) {
+  if (!theme) return [];
+  const list = Array.isArray(theme.comboKeywords) ? theme.comboKeywords : [];
+  return [...new Set(list.map(k => String(k || '').trim()).filter(isCardKeyword))];
+}
+
+export function sanitizeThemeConceptKeywords(theme) {
+  return { comboKeywords: readThemeConceptKeywords(theme).slice(0, THEME_CONCEPT_CAP) };
+}
+
+/** 내 전장에서 이 카드군의 컨셉 키워드를 **실제로 가진** 카드 수 */
+function conceptKeywordCount(ctx) {
+  const concept = readThemeConceptKeywords(ctx && ctx.theme);
+  if (concept.length === 0) return 0;
+  return selfView(ctx).minions
+    .filter(m => readCardKeywords(m).some(k => concept.includes(k))).length;
+}
+
 /** 이 이름이 카드군의 키워드 중 **하나라도** 담고 있는가 */
 export function nameHasThemeKeyword(name, theme) {
   const n = String(name || '');
@@ -317,6 +354,14 @@ export const COMBO_TRIGGERS = {
     label: '키워드를 2종 이상 모았을 때',
     desc: '내 전장에 이 카드군의 서로 다른 이름 키워드가 2종 이상 있을 때만 (다중 키워드 카드군용)',
     test: (ctx) => keywordKindsOnBoard(ctx) >= 2
+  },
+  // 🎯 컨셉 키워드를 **실제로 깔았는가** (DECISIONS #153).
+  //    "관통 덱 컨셉"이라고 선언만 하고 관통 카드를 안 넣으면 연계가 안 터진다 —
+  //    선언과 덱이 맞아야 값을 하는 유일한 조건이다.
+  keywordSynergy: {
+    label: '컨셉 키워드를 깔았을 때',
+    desc: '내 전장에 이 카드군이 다루는 키워드(comboKeywords)를 가진 카드가 있을 때만',
+    test: (ctx) => conceptKeywordCount(ctx) >= 1
   }
 };
 
@@ -473,6 +518,13 @@ export const COMBO_SCALINGS = {
     label: '모은 키워드 종류 수 비례',
     desc: '내 전장에 모인 이 카드군 키워드의 종류가 많을수록 강해진다 (같은 키워드 여러 장은 1종)',
     value: (base, ctx) => base + keywordKindsOnBoard(ctx) * Math.max(3, Math.round(base * 0.5))
+  },
+  // 🎯 컨셉 키워드를 가진 카드 **수**에 비례 (DECISIONS #153).
+  //    선언한 컨셉대로 덱을 짜면 보상받는다 — 관통 덱이 관통을 많이 넣을 이유가 생긴다.
+  perThemeKeyword: {
+    label: '컨셉 키워드 보유 카드 수 비례',
+    desc: '내 전장에 이 카드군의 컨셉 키워드를 가진 카드가 많을수록 강해진다',
+    value: (base, ctx) => base + conceptKeywordCount(ctx) * Math.max(2, Math.round(base * 0.35))
   }
 };
 
@@ -825,7 +877,9 @@ export const PLAYSTYLE_BY_ACTION = {
   spread: 'control',         // 판 전체를 물들인다
   harvest: 'burn',           // 깔아 둔 디버프를 본체 피해로 회수한다
   cleanse: 'turtle',         // 걷어내고 버틴다
-  fusion: 'ace'              // 둘을 합쳐 하나의 에이스로
+  fusion: 'ace',             // 둘을 합쳐 하나의 에이스로
+  // 🎯 컨셉 키워드 축 (DECISIONS #153)
+  empower: 'ace'             // 한 기에 컨셉을 입혀 뚫는다 — 에이스를 키우는 방향
 };
 
 export function normalizePlaystyle(p) {

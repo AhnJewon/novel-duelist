@@ -17,6 +17,7 @@ import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, 
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
+import { cardKeywordEnum } from './card-keywords.js';
 import { isCardSex } from './card-sex.js';        // ⚥ 성별 축 (DECISIONS #140)
 import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement, MAX_CARD_NAME_LEN, rollNameShape } from './card-naming.js';
 import { battleRng, seedBattleRng } from './rng.js';
@@ -647,6 +648,7 @@ Return ONLY JSON:
   "comboScaling": "${comboScalingEnum()}",
   "comboScope": "${comboScopeEnum()}",
   "comboStatus": "${comboStatusEnum()}",
+  "comboKeywords": ["🎯 이 카드군이 다루는 효과 키워드, 최대 2종. 컨셉이 관통 덱이면 [\"pierceShield\"], 흡혈 덱이면 [\"lifesteal\"]. 고를 수 있는 값: ${cardKeywordEnum()}. 컨셉이 없으면 빈 배열"],
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",
   "sex": "⚥ 이 몸의 성별 — **컨셉으로** 정한다(종족만 보고 정하지 마라). female|male|futa|neuter. 사람 모습이면 female·male·futa, 위습·구체·기계처럼 몸이 임신과 무관한 형상만 neuter. 그림의 인물 태그(1girl/1boy)가 여기서 나오므로 남성 컨셉이면 반드시 male",
@@ -824,6 +826,7 @@ Return ONLY JSON:
           name: cardJson.themeName,
           keyword: cardJson.themeKeyword,
           keywords: cardJson.themeKeywords,   // 🏷️ 다중 이름 키워드 (규칙 42 — 프롬프트에 요구했으면 읽어야 한다)
+          comboKeywords: cardJson.comboKeywords,   // 🎯 컨셉 키워드 (규칙 42)
           element: element,
           playstyle: cardJson.themePlaystyle,   // 🎭 LLM이 고른 플레이스타일
           comboAction: cardJson.themeComboAction,

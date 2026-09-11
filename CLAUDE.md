@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (929항목):
+전투 로직은 **하네스가 있습니다** (946항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1140,3 +1140,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     버려집니다. 정책은 맞지만 조용하면 유저가 원인을 찾을 수 없습니다. 게이트를
     **키워드 집합 비교로 바꾸지 마세요** — 유사 카드군이 다시 불어납니다(#97·#112).
     → [DECISIONS #152](docs/DECISIONS.md)
+
+209. **"관통 덱 컨셉"은 소속이 아니라 `comboKeywords`(다루는 것)입니다.** 카드군이 무엇을
+    다루는지 선언하고 `keywordSynergy`·`perThemeKeyword`가 "그걸 실제로 깔았는가"를 읽습니다 —
+    **선언과 덱이 맞아야 값을 합니다.** 13종 전부가 컨셉이 될 수 있습니다(규칙 204와 짝).
+    → [DECISIONS #153](docs/DECISIONS.md)
+
+210. **부여할 수 있는 키워드는 `GRANTABLE_KEYWORDS` 둘뿐입니다** — 엔진이 전투 중에 읽는
+    것이 그 둘이기 때문입니다(`directAttack`은 `canAttackFace`가 소환수에서, `pierceShield`는
+    `dealFaceDamage`가 **진영 버프**에서). 나머지 11종은 카드 효과 해석기 전용이라 소환수에
+    얹으면 아무도 읽지 않습니다 — 화면에는 부여됐다고 뜨는 **죽은 기능**이 됩니다(규칙 92·163).
+    목록을 늘리려면 **읽는 자리를 먼저** 만드세요. 부여는 소환수당 한 번입니다(규칙 102).
+    → [DECISIONS #153](docs/DECISIONS.md)

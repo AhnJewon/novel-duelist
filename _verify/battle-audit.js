@@ -932,7 +932,10 @@ function suiteTraps() {
 function themeOf(over = {}) {
   return Object.assign({
     id: 'th-test', name: '검증군', keyword: '검증', element: 'fire', elements: ['fire'],
-    comboAction: 'chainDamage', comboTrigger: 'always', comboScaling: 'flat', comboScope: 'archetype'
+    comboAction: 'chainDamage', comboTrigger: 'always', comboScaling: 'flat', comboScope: 'archetype',
+    // 🎯 컨셉 키워드 기본값 — `empower`가 부여할 것이 없으면 불발한다 (DECISIONS #153).
+    //    부여 가능한 둘 중 진영 버프 쪽을 기본으로 둔다: 전장이 비어도 발동한다.
+    comboKeywords: ['pierceShield']
   }, over);
 }
 
@@ -994,6 +997,11 @@ async function suiteCombos() {
     keywordVariety: [
       { theme: { keyword: '서리', keywords: ['서리', '뇌정'] }, myNames: ['서리의 검사', '뇌정의 술사'] },
       { theme: { keyword: '서리', keywords: ['서리', '뇌정'] }, myNames: ['서리의 검사', '서리의 궁수'] }
+    ],
+    // 🎯 컨셉 키워드를 **실제로 깔았는가** (DECISIONS #153). 선언만으로는 안 터진다.
+    keywordSynergy: [
+      { theme: { comboKeywords: ['pierceShield'] }, myCards: [{ name: '관통병', skills: [{ pierceShield: true }] }] },
+      { theme: { comboKeywords: ['pierceShield'] }, myCards: [{ name: '맨몸병', skills: [{}] }] }
     ]
   };
   // 조건 표에 항목을 추가하면 **검사 케이스도** 있어야 한다 — 없으면 조용히 안 재진다
@@ -1033,9 +1041,11 @@ async function suiteCombos() {
           if (cfg.foeStatus) state[foeKey][0].statuses = { burn: { turns: 2, value: 3 } };
         }
         // 🏷️ 이름으로 판정하는 조건(keywordVariety)은 전장의 **이름**을 지정해야 한다
-        if (cfg.myNames) {
+        if (cfg.myNames || cfg.myCards) {
           const key = side === 'player' ? 'playerMinions' : 'bossMinions';
-          state[key] = cfg.myNames.map(n => minion({ name: n, themeId: 'th-test', themeName: '검증군' }));
+          state[key] = (cfg.myNames || cfg.myCards).map(c =>
+            minion(Object.assign({ themeId: 'th-test', themeName: '검증군' },
+              typeof c === 'string' ? { name: c } : c)));
         }
         const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
         // 항상 상태를 바꾸는 액션으로 고정 (조건 판정만 보기 위해)
@@ -1055,11 +1065,12 @@ async function suiteCombos() {
   {
     const st = { burn: { turns: 2, value: 3 }, shock: { turns: 1, value: 2 } };
     // 🏷️ 이름으로 세는 비례(perKeywordKind)까지 재려면 ctx에 theme과 **이름**이 있어야 한다
-    const kwTheme = { keyword: '서리', keywords: ['서리', '뇌정'] };
+    const kwTheme = { keyword: '서리', keywords: ['서리', '뇌정'], comboKeywords: ['pierceShield'] };
     const lean = { game: { turnCount: 1, playerHand: [], playerMinions: [], bossMinions: [] },
                    allies: 0, theme: kwTheme };
     const rich = { game: { turnCount: 9, playerHand: [card(), card(), card()],
-                           playerMinions: [minion({ name: '서리의 검사' }), minion({ name: '뇌정의 술사' })],
+                           playerMinions: [minion({ name: '서리의 검사', skills: [{ pierceShield: true }] }),
+                                           minion({ name: '뇌정의 술사', skills: [{ pierceShield: true }] })],
                            bossMinions: [minion({ statuses: st }), minion({ statuses: st })] },
                    allies: 3, theme: kwTheme };
     for (const [key, spec] of Object.entries(COMBO_SCALINGS)) {
@@ -1077,7 +1088,7 @@ async function suiteCombos() {
   //    ⚠️ 아래 비례는 위 순수 검사에서 잰다:
   //       · 상대 판을 읽는 것(perFoeMinion·perStatus) — 여기서는 본체 체력 차이로 재기 때문
   //       · 이름을 읽는 것(perKeywordKind) — 이 루프의 픽스처는 다중 키워드를 표현하지 못한다
-  const PURE_ONLY = new Set(['perFoeMinion', 'perStatus', 'perKeywordKind']);
+  const PURE_ONLY = new Set(['perFoeMinion', 'perStatus', 'perKeywordKind', 'perThemeKeyword']);
   for (const scaling of Object.keys(COMBO_SCALINGS).filter(k => !PURE_ONLY.has(k))) {
     for (const side of ['player', 'boss']) {
       const measure = (rich) => {
@@ -1202,6 +1213,65 @@ async function suiteCombos() {
     const asrc2 = await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text());
     check(S, '흡수로 버려지는 키워드를 콘솔에 남긴다 (조용히 버리지 않는다)',
       /흡수로 버려진 키워드/.test(asrc2), '없음');
+  }
+
+  // ── 🎯 카드군 **컨셉 키워드** (DECISIONS #153)
+  //    유저: *"카드군의 컨셉이 관통덱인 건 좋아"* + *"컨셉은 관통 말고도 많은 거 알지?"*
+  //    → 13종 전부가 컨셉이 될 수 있다. 소속으로 묶는 게 아니라(#151) 카드군이 **다루는 것**이다.
+  if (typeof AI.readThemeConceptKeywords !== 'function') {
+    check(S, '컨셉 키워드 판독기가 노출된다', false, '없음');
+  } else {
+    const rc = AI.readThemeConceptKeywords, sc = AI.sanitizeThemeConceptKeywords;
+    check(S, '컨셉 키워드는 13종 전부에서 고를 수 있다',
+      CK.CARD_KEYWORD_KEYS.every(k => sc({ comboKeywords: [k] }).comboKeywords[0] === k),
+      JSON.stringify(CK.CARD_KEYWORD_KEYS.filter(k => sc({ comboKeywords: [k] }).comboKeywords[0] !== k)));
+    check(S, '모르는 키워드는 걸러낸다',
+      JSON.stringify(sc({ comboKeywords: ['pierceShield', '없는것', ''] }).comboKeywords) === '["pierceShield"]',
+      JSON.stringify(sc({ comboKeywords: ['pierceShield', '없는것', ''] }).comboKeywords));
+    check(S, `컨셉 키워드 상한 ${AI.THEME_CONCEPT_CAP}종`,
+      sc({ comboKeywords: ['pierceShield', 'lifesteal', 'crit', 'drawCards'] }).comboKeywords.length === AI.THEME_CONCEPT_CAP);
+    check(S, '없으면 빈 배열 (undefined가 안 샌다)',
+      JSON.stringify(rc({})) === '[]' && JSON.stringify(rc(null)) === '[]');
+
+    // 컨셉 축은 **전장에 그 키워드를 실제로 깔았는가**를 읽는다 — 13종 전부 동작한다
+    const ct = themeOf({ comboKeywords: ['pierceShield'] });
+    const bd = (cards) => ({ game: { playerMinions: cards }, theme: ct, allies: cards.length });
+    const 관통소환수 = minion({ name: '관통병', skills: [{ pierceShield: true }] });
+    const 맨몸소환수 = minion({ name: '맨몸병', skills: [{}] });
+    check(S, '조건 keywordSynergy: 컨셉 키워드를 가진 카드가 전장에 있을 때만',
+      COMBO_TRIGGERS.keywordSynergy.test(bd([관통소환수])) === true &&
+      COMBO_TRIGGERS.keywordSynergy.test(bd([맨몸소환수])) === false,
+      `있음=${COMBO_TRIGGERS.keywordSynergy.test(bd([관통소환수]))} 없음=${COMBO_TRIGGERS.keywordSynergy.test(bd([맨몸소환수]))}`);
+    // 컨셉을 안 밝히면 만족할 수 없다 (전부 통과시키면 `always`의 상위호환이 된다)
+    check(S, '조건 keywordSynergy: 컨셉을 안 밝힌 카드군은 만족할 수 없다',
+      COMBO_TRIGGERS.keywordSynergy.test({ game: { playerMinions: [관통소환수] },
+        theme: themeOf({ comboKeywords: [] }) }) === false);
+    const s0 = COMBO_SCALINGS.perThemeKeyword.value(10, bd([맨몸소환수]));
+    const s2 = COMBO_SCALINGS.perThemeKeyword.value(10, bd([관통소환수, 관통소환수]));
+    check(S, '비례 perThemeKeyword: 컨셉 키워드를 가진 카드 수에 비례',
+      s2 > s0, `0장=${s0} 2장=${s2}`);
+    // 13종 전부가 조건으로 성립하는지 — 한 종이라도 안 되면 죽은 선택지다 (규칙 163)
+    const dead = CK.CARD_KEYWORD_KEYS.filter(k => {
+      const th = themeOf({ comboKeywords: [k] });
+      const probe = k === 'directAttack'
+        ? minion({ name: 'p', directAttack: true, skills: [{}] })
+        : minion({ name: 'p', skills: [{ [({ multiHit: 'multiHit', lifesteal: 'lifestealPercent',
+            pierceShield: 'pierceShield', crit: 'critChance', drawCards: 'drawCards',
+            manaGain: 'manaGain', doubleCast: 'doubleCastNext', invulnerable: 'invulnerableTurns',
+            execute: 'executeThreshold', destroy: 'destroy', searchDeck: 'searchDeck',
+            summonToken: 'summonToken' })[k]]: k === 'multiHit' ? 2 : (k === 'pierceShield' || k === 'doubleCast' ? true : 1) }] });
+      return COMBO_TRIGGERS.keywordSynergy.test({ game: { playerMinions: [probe] }, theme: th }) !== true;
+    });
+    check(S, '13종 전부가 컨셉 조건으로 성립한다 (죽은 선택지 없음)', dead.length === 0, JSON.stringify(dead));
+
+    // 🎁 부여(empower) — **엔진이 실제로 읽는 것만** 부여한다 (규칙 92·163)
+    check(S, '부여 가능 키워드가 표에 선언돼 있다',
+      Array.isArray(CK.GRANTABLE_KEYWORDS) && CK.GRANTABLE_KEYWORDS.length > 0,
+      JSON.stringify(CK.GRANTABLE_KEYWORDS));
+    check(S, '부여 목록은 엔진이 소환수·진영에서 읽는 둘뿐이다',
+      JSON.stringify([...CK.GRANTABLE_KEYWORDS].sort()) === JSON.stringify(['directAttack', 'pierceShield']),
+      JSON.stringify(CK.GRANTABLE_KEYWORDS));
+    check(S, 'empower 액션이 있다', !!ARCHETYPE_COMBO_ACTIONS.empower);
   }
 
   // ── 범위 판정

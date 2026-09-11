@@ -67,6 +67,34 @@ export const CARD_KEYWORDS = {
 
 export const CARD_KEYWORD_KEYS = Object.keys(CARD_KEYWORDS);
 
+/**
+ * 🎁 **연계로 부여할 수 있는** 키워드 (DECISIONS #153).
+ *
+ * 13종 중 둘뿐이다. 엔진이 전투 중에 읽는 것이 그 둘밖에 없기 때문이다 — 실측:
+ *   · `directAttack`  → `canAttackFace(defenderMinions, attacker)`가 **소환수에서** 읽는다
+ *   · `pierceShield`  → `dealFaceDamage`가 **진영 버프**(`side.buffs.pierceShield`)에서 소모한다
+ *   · 나머지 11종(연타·흡혈·치명타·드로우·마나·더블캐스트·무적·처형·파괴·덱서치·토큰)은
+ *     **카드 효과 해석기 전용**이다. 소환수에 얹어도 아무도 읽지 않는다.
+ *
+ * ⚠️ 여기에 "읽히지 않는" 키워드를 넣지 마세요 — 화면에는 부여됐다고 뜨는데 아무 일도
+ *    일어나지 않는 죽은 기능이 됩니다 (규칙 92·163). 읽는 자리를 먼저 만들고 넣으세요.
+ * ⚠️ 무적은 넣지 마세요 — legendary 전용 프리미엄이고, 매 턴 터지는 연계에 얹으면
+ *    밸런스를 잡을 수 없습니다 (archetype-combos.js의 설계 원칙).
+ *
+ * 컨셉(`comboKeywords`)은 13종 전부를 쓸 수 있다 — 그쪽은 **부여**가 아니라
+ * "그 키워드를 실제로 깔았는가"를 읽는 조건·비례이므로 새 엔진 훅이 필요 없다.
+ */
+export const GRANTABLE_KEYWORDS = ['pierceShield', 'directAttack'];
+
+export function isGrantableKeyword(key) {
+  return GRANTABLE_KEYWORDS.includes(key);
+}
+
+/** 프롬프트 enum — 표에서 파생한다 (규칙 199) */
+export function cardKeywordEnum() {
+  return CARD_KEYWORD_KEYS.join('|');
+}
+
 export function isCardKeyword(key) {
   return Object.prototype.hasOwnProperty.call(CARD_KEYWORDS, key);
 }
