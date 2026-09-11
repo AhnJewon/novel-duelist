@@ -655,18 +655,18 @@ export function enforcePowerBudget(cardData, skill) {
   //    사이클(기생·성장)도 본체에 못 걸리므로 bodyStatus 할증을 받지 않는다 (DECISIONS #104)
   if (out.bodyStatus && out.statusEffect
       && (BLOCKING_STATUSES.has(out.statusEffect.type) || BODY_BLOCKED_STATUSES.has(out.statusEffect.type))) delete out.bodyStatus;
-  // 🌾 버프 사이클(공생·결실)은 **내 몸에 받아들이는** 것이라 가임인 몸만 들고 다닌다.
+  // 🌾 버프 사이클(공생·결실)은 **내 몸에 받아들이는** 것이라 숙주가 될 수 있는 몸만 들고 다닌다.
   //    실행 시에 막으면 손에 든 순간부터 죽은 카드가 되므로 **설계 시**에 뗀다 (규칙 119).
   //    ⚠️ 멱등하다: 한 번 떼면 두 번째 호출에서는 걸릴 것이 없다.
   //
-  //    🐛 예전에는 해로운 사이클(기생·성장)도 `canSeedCycle`로 막았다. 그런데 매개 여부는
-  //       이제 **효과를 가졌는가**에서 파생되므로(DECISIONS #140) 그 검사는 늘 참이 되어
-  //       의미가 없다 — 유저 지적("기생 능력도 없는데 매개·양쪽을 달고 있다")의 반대편이다.
-  //       거는 쪽 제약이 필요하면 `cycleImmune`으로 명시한다.
+  //    🐛 예전에는 해로운 사이클(기생·성장)도 몸을 보고 막았다. 그런데 **기생시키는 것은 몸이
+  //       아니라 하는 일**이다 — 기계·골렘도 포자를 뿌리고 인공 생명체를 살포하고 마법으로
+  //       기생시킬 수 있다 (유저 지적 → DECISIONS #141). 그래서 해로운 사이클은 설계 시에
+  //       떼지 않는다. 걸리는 쪽은 실행 시 관문(`pickCycleHost`)이 가린다.
   if (out.statusEffect && CYCLE_STATUSES.has(out.statusEffect.type)) {
     const okToCarry = BENEFICIAL_STATUSES.has(out.statusEffect.type)
       ? canHostCycle(cardData)
-      : cardData.cycleImmune !== true;
+      : true;   // 해로운 사이클은 몸을 보지 않는다 — 기계도 포자를 뿌린다 (#141)
     if (!okToCarry) out.statusEffect = { type: 'none', duration: 0, value: 0 };
   }
   // 🔢 위력이 곧 효과인 상태이상(화상·맹독·감전·빙결·부식…)에 value 0이 오면 **아무 일도 안 하는 카드**가 된다.

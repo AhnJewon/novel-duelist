@@ -2645,9 +2645,9 @@ function suiteCardSex() {
     sex({ cardType: 'unit', name: '강철의 군주 발론' }));
   check(S, '영어 시드도 본다 (LLM이 쓰는 자리)',
     sex({ cardType: 'unit', name: '이름없음', visualSeeds: 'a lone knight, 1boy, plate armor' }) === 'male');
-  check(S, '단서가 없으면 가임 쪽 기본값 (성인 기준: 대부분 임신 가능)',
+  check(S, '단서가 없으면 숙주가 될 수 있는 쪽이 기본값 (성인 기준)',
     sex({ cardType: 'unit', name: '방랑하는 검사' }) === CS.DEFAULT_CARD_SEX &&
-    CS.CARD_SEXES[CS.DEFAULT_CARD_SEX].fertile === true);
+    CS.CARD_SEXES[CS.DEFAULT_CARD_SEX].canHost === true);
   check(S, '개체가 아닌 카드(주문·함정·건축물)는 무성',
     ['spell', 'trap', 'structure'].every(t => sex({ cardType: t, name: '무엇' }) === 'neuter'));
   // 🐛 실측: "tower shield"(방패)를 든 병사가 `tower` 힌트에 걸려 무성이 됐다 — 규칙 133과 같은 함정.
@@ -2671,10 +2671,32 @@ function suiteCardSex() {
   check(S, '유저가 고른 성별이 컨셉 추론을 이긴다',
     sex({ cardType: 'unit', name: '떠도는 위습', sex: 'female' }) === 'female');
 
-  // ③ 화면은 **가임/불임 한 낱말**만 — 4분류는 그림용 저장값이다
-  check(S, '뱃지는 가임/불임만 보인다 (성별 자체는 숨긴다)',
-    CS.bodyBadge({ cardType: 'unit', sex: 'male' }).includes('불임') &&
-    CS.bodyBadge({ cardType: 'unit', sex: 'futa' }).includes('가임') &&
+  // ②-b 두 축은 **상충하지 않는다** (유저 지적: "기생 능력을 가져도 기생 당할 수 있다")
+  const seederFemale = { cardType: 'unit', sex: 'female',
+    skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }] };
+  check(S, '기생을 옮기면서 스스로 숙주도 될 수 있다',
+    CR.canSeedCycle(seederFemale) === true && CR.canHostCycle(seederFemale) === true,
+    `seed=${CR.canSeedCycle(seederFemale)} host=${CR.canHostCycle(seederFemale)}`);
+  // 🐛 `cycleImmune` 하나가 두 축을 함께 막고 있었다 — "안 걸리는 몸"과 "못 옮기는 몸"은 다르다.
+  const immuneSeeder = { cardType: 'unit', sex: 'female', hostImmune: true,
+    skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }] };
+  check(S, '숙주 면역은 **숙주만** 막는다 (옮기는 능력은 남는다)',
+    CR.canHostCycle(immuneSeeder) === false && CR.canSeedCycle(immuneSeeder) === true,
+    `host=${CR.canHostCycle(immuneSeeder)} seed=${CR.canSeedCycle(immuneSeeder)}`);
+  check(S, '남성체는 숙주가 못 되어도 옮길 수는 있다 (임신시키는 쪽)',
+    CR.canHostCycle(parasiteMale) === false && CR.canSeedCycle(parasiteMale) === true);
+
+  // ③ 화면 문구 — "가임"은 임신**시키는** 것까지 포함하는 말이라 과하다 (유저 지적).
+  //    규칙이 실제로 정하는 것은 **숙주가 될 수 있는가**뿐이므로 그렇게만 적는다.
+  check(S, '뱃지가 "가임/불임"이라 단정하지 않는다',
+    !/가임|불임/.test(CS.bodyBadge({ cardType: 'unit', sex: 'female' })) &&
+    !/가임|불임/.test(CS.bodyBadge({ cardType: 'unit', sex: 'male' })),
+    `${CS.bodyBadge({ cardType: 'unit', sex: 'female' })} / ${CS.bodyBadge({ cardType: 'unit', sex: 'male' })}`);
+
+  // ③-b 화면은 **한 낱말**만 — 4분류는 그림용 저장값이다
+  check(S, '뱃지는 숙주 가능 여부만 보인다 (성별 자체는 숨긴다)',
+    CS.bodyBadge({ cardType: 'unit', sex: 'male' }) !== CS.bodyBadge({ cardType: 'unit', sex: 'futa' }) &&
+    CS.bodyBadge({ cardType: 'unit', sex: 'male' }) === CS.bodyBadge({ cardType: 'unit', sex: 'neuter' }) &&
     !/여성체|남성체|양성체/.test(CS.bodyBadge({ cardType: 'unit', sex: 'female' })),
     `${CS.bodyBadge({ cardType: 'unit', sex: 'male' })} / ${CS.bodyBadge({ cardType: 'unit', sex: 'futa' })}`);
   check(S, '개체가 아니면 뱃지가 없다', CS.bodyBadge({ cardType: 'spell' }) === '');
@@ -2882,8 +2904,9 @@ function suiteCycleRoles() {
     `인간+기생=${canSeed(withParasite({ races: ['human'] }))} 이형+무효과=${canSeed({ races: ['aberration'], cardType: 'unit', skills: [{ damage: 5 }] })}`);
   check(S, '기생하는 기계도 만들 수 있다 (효과를 가지면 매개)',
     canSeed(withParasite({ races: ['construct'] })) === true);
-  check(S, 'cycleImmune은 효과가 있어도 매개가 아니다',
-    canSeed(withParasite({ races: ['human'], cycleImmune: true })) === false);
+  // 🔁 재기준선 (#141): 숙주 면역은 **옮기는 능력을 막지 않는다.** 기계·골렘도 포자를 뿌린다.
+  check(S, '숙주 면역이어도 옮길 수는 있다 (두 축은 상충하지 않는다)',
+    canSeed(withParasite({ races: ['construct'], hostImmune: true })) === true);
 
   // ② 숙주 여부는 **성별**이 정한다 — 종족·역할이 아니다
   check(S, '숙주 가능 여부는 성별에서 온다',
@@ -2959,14 +2982,25 @@ function suiteCycleRoles() {
   //    그 능력을 가졌다는 것이 곧 매개다. 예전에는 종족 역할로 여기서 뗐다.
   check(S, '인간도 기생을 옮길 수 있다 (매개는 능력이다)', hSt.type === 'parasite', JSON.stringify(hSt));
 
-  const immuneSeeder = sanitizeAndClampCardData({
-    name: '봉인된 인형', cardType: 'unit', rarity: 'rare', cost: 3, attack: 8, defense: 2, hp: 20,
-    races: ['construct'], cycleImmune: true,
+  // 🔁 재기준선 (#141): 기계·골렘도 **포자 살포·인공 생명체·마법으로 기생시킬 수 있다.**
+  //    그래서 해로운 사이클은 설계 시에 떼지 않는다 — 몸이 아니라 하는 일의 문제다.
+  const machineSeeder = sanitizeAndClampCardData({
+    name: '포자 살포기', cardType: 'unit', rarity: 'rare', cost: 3, attack: 8, defense: 2, hp: 20,
+    races: ['construct'], hostImmune: true,
     skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }]
   }, 'rare');
-  const iSt = (immuneSeeder.skills && immuneSeeder.skills[0] && immuneSeeder.skills[0].statusEffect) || {};
-  check(S, 'cycleImmune 카드에서는 사이클 효과를 뗀다 (설계 시 — 규칙 119)',
-    iSt.type === 'none', JSON.stringify(iSt));
+  const iSt = (machineSeeder.skills && machineSeeder.skills[0] && machineSeeder.skills[0].statusEffect) || {};
+  check(S, '숙주가 못 되는 기계도 기생 효과를 들고 다닌다 (포자 살포)',
+    iSt.type === 'parasite', JSON.stringify(iSt));
+  // 반대로 **이로운** 사이클(스스로 품는 것)은 여전히 몸을 본다
+  const machineSym = sanitizeAndClampCardData({
+    name: '강철 공생기', cardType: 'unit', rarity: 'rare', cost: 3, attack: 8, defense: 2, hp: 20,
+    races: ['construct'],
+    skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
+  }, 'rare');
+  const mSt2 = (machineSym.skills && machineSym.skills[0] && machineSym.skills[0].statusEffect) || {};
+  check(S, '스스로 품는 효과(공생)는 숙주가 될 수 있는 몸만 (설계 시 — 규칙 119)',
+    mSt2.type === 'none', JSON.stringify(mSt2));
 
   const vectorSeeder = sanitizeAndClampCardData({
     name: '벌레 군체', cardType: 'unit', rarity: 'rare', cost: 3, attack: 8, defense: 2, hp: 20,
@@ -2986,20 +3020,24 @@ function suiteCycleRoles() {
   check(S, '사이클이 아닌 상태이상은 숙주 카드에서도 남는다', bSt.type === 'burn', JSON.stringify(bSt));
 
   // ⑫ 멱등 — 카드 연성은 sanitize를 두 번 돈다 (규칙 76)
-  const twice = sanitizeAndClampCardData(immuneSeeder, 'rare');
+  const twice = sanitizeAndClampCardData(machineSym, 'rare');
   const tSt = (twice.skills && twice.skills[0] && twice.skills[0].statusEffect) || {};
   check(S, '두 번 돌려도 같다 (멱등)', tSt.type === 'none', JSON.stringify(tSt));
 
-  // ⑬ 부화한 토큰은 다시 숙주가 되지 않는다 — 안 그러면 사이클이 무한히 자란다
-  //    🔁 재기준선 (#140): 예전엔 `cycleRole: 'vector'`가 그 일을 했다. 숙주 여부가 성별로
-  //       옮겨가면서 토큰이 추론으로 가임이 될 수 있게 돼, `cycleImmune`으로 못을 박았다.
+  // ⑬ 부화한 토큰은 다시 숙주가 되지 않는다 — 안 그러면 사이클이 무한히 자란다.
+  //    🔁 재기준선 (#141): 예전 `cycleRole: 'vector'`가 하던 일을 `hostImmune`이 한다.
+  //       ⚠️ **받는 쪽만** 막는다 — 태어난 기생체가 남에게 옮기는 것은 막지 않는다.
   resetBoard({ playerMinions: [minion({ name: '숙주', currentHp: 60, maxHp: 60, races: ['human'], statuses: {} })], bossMinions: [] });
   applyStatus(state.playerMinions[0].statuses, 'gestation', 1, 5);
   BE.__test.startTurn('player');
   const born = state.bossMinions[0];
+  const bornSeeder = born ? { ...born, skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }] } : null;
   check(S, '부화한 토큰은 숙주가 되지 않는다 (무한 사이클 방지)',
-    !!born && born.cycleImmune === true && !canHost(born),
-    born ? `immune=${born.cycleImmune} host=${canHost(born)}` : '토큰 없음');
+    !!born && born.hostImmune === true && !canHost(born),
+    born ? `immune=${born.hostImmune} host=${canHost(born)}` : '토큰 없음');
+  check(S, '그래도 토큰이 남에게 옮기는 것은 막지 않는다 (예전 vector의 뜻)',
+    !!bornSeeder && canSeed(bornSeeder) === true,
+    bornSeeder ? `seed=${canSeed(bornSeeder)}` : '토큰 없음');
 }
 
 // ============================================================

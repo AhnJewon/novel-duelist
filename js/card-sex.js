@@ -5,17 +5,20 @@
 //   그게 "역할(성별)"로 보였고, 기생 카드가 적다 보니 대부분이 `숙주`나 `무관`이 됐다.
 //   성인 팩을 켜면 그 값이 그대로 성별 노릇을 해서 **성별이 완전히 어긋났다** (유저 신고).
 //
-//   두 축은 원래 다른 것이다:
-//     · 성별  = 몸의 성질. 숙주가 될 수 있는가(가임), 그림에 어떤 인물 태그를 쓸 것인가.
-//     · 기생  = 능력. 남에게 사이클을 **옮길 수 있는가**(매개) — 그건 효과를 가졌는지의 문제다.
+//   두 축은 원래 다른 것이다 (DECISIONS #141에서 경계를 다시 그었다):
+//     · 성별 = **받는 쪽**. 임신은 몸의 문제다 — 여성체·양성체만 숙주가 된다.
+//     · 파종 = **하는 일**. 몸과 무관하다 — 기계·골렘도 포자를 뿌리고 인공 생명체를
+//              살포하고 마법으로 기생시킬 수 있다. 그래서 이 표에 `canSeed`가 없다.
 //
-//   그래서 저장도 적용도 완전히 가른다. 기생 여부는 기생 여부대로, 성별은 성별대로.
+//   ⚠️ 둘은 **상충하지 않는다.** 옮길 수 있으면서 자기도 걸릴 수 있다.
+//      "안 걸리는 몸"은 그것대로 따로 있고(`hostImmune`), 그건 옮기는 능력을 막지 않는다.
 //
-// ⚠️ 성별은 **기본 모드에서도 정해진다.** 값은 성인 기준(대부분 가임)으로 잡되 화면에는
-//    `가임/불임` 한 낱말로만 보인다 — 유저에게 필요한 정보는 그것뿐이다. 4분류를 저장하는
-//    이유는 **그림** 때문이다: 남성 컨셉 카드에 `1girl`이 붙는 사고를 막는다.
+// ⚠️ 성별은 **기본 모드에서도 정해진다.** 화면에는 `숙주 가능/불가` 한 낱말로만 보인다 —
+//    4분류를 저장하는 이유는 **그림** 때문이다: 남성 컨셉 카드에 `1girl`이 붙는 사고를 막는다.
+//    ⚠️ 이 뱃지를 "가임/불임"이라 쓰지 마세요 — 가임은 임신**시키는** 쪽까지 포함하는 말이라
+//       남성체에 붙으면 거짓이 됩니다 (유저 지적 → #141).
 //
-// 🎭 팩은 이름·아이콘·태그를 덮을 수 있다 (속성·종족·역할과 같은 경로). `fertile`은 규칙이라
+// 🎭 팩은 이름·아이콘·태그를 덮을 수 있다 (속성·종족과 같은 경로). `canHost`는 규칙이라
 //    덮을 수 없다 — 팩이 전투 규칙을 건드리면 안 된다 (규칙 109).
 
 import { readRaces } from './races.js';
@@ -23,23 +26,27 @@ import { readRaces } from './races.js';
 /**
  * 성별 표.
  *
- * `fertile`이 곧 **숙주가 될 수 있는가**다. 성인물의 관례대로 대부분을 가임으로 두고,
- * 불임은 **진짜로 임신과 무관한 몸**에만 준다 — 종족이 아니라 **형태**로 판단한다
- * (사람 모습의 정령은 가임, 위습 모양은 불임).
+ * `canHost`가 곧 **받을 수 있는가**다. 성인물의 관례대로 대부분을 받을 수 있게 두고,
+ * 못 받는 몸은 남성체와 **진짜로 임신과 무관한 형상**뿐이다 — 종족이 아니라 **형태**로
+ * 판단한다 (사람 모습의 정령은 받고, 위습 모양은 못 받는다).
  */
+// ⚠️ 여기 있는 것은 **받는 쪽(숙주)** 하나뿐이다.
+//    옮기는 쪽(파종)은 몸이 아니라 **능력**이라 이 표에 없다 — 기계·골렘도 포자를 뿌리거나
+//    인공 생명체를 살포하거나 마법으로 기생시킬 수 있다 (유저 지적 → DECISIONS #141).
+//    임신은 몸의 문제이고, 기생시키는 것은 하는 일의 문제다.
 export const CARD_SEXES = {
-  female: { name: '여성체', icon: '♀', fertile: true,  personTag: '1girl', tags: [],
-            desc: '숙주가 될 수 있다. 그림에 여성 인물 태그를 쓴다.' },
-  futa:   { name: '양성체', icon: '⚥', fertile: true,  personTag: '1girl', tags: ['androgynous'],
-            desc: '숙주가 될 수 있다. 마족·슬라임처럼 양쪽을 겸하는 몸.' },
-  male:   { name: '남성체', icon: '♂', fertile: false, personTag: '1boy',  tags: [],
-            desc: '숙주가 될 수 없다. 그림에 남성 인물 태그를 쓴다.' },
-  neuter: { name: '무성',   icon: '⊘', fertile: false, personTag: null,    tags: [],
-            desc: '몸이 임신과 무관하다 (기계·구조물·위습 같은 형상).' }
+  female: { name: '여성체', icon: '♀', canHost: true,  personTag: '1girl', tags: [],
+            desc: '받을 수 있다. 그림에 여성 인물 태그를 쓴다.' },
+  futa:   { name: '양성체', icon: '⚥', canHost: true,  personTag: '1girl', tags: ['androgynous'],
+            desc: '받을 수 있다 (마족·슬라임처럼 양쪽을 겸하는 몸).' },
+  male:   { name: '남성체', icon: '♂', canHost: false, personTag: '1boy',  tags: [],
+            desc: '받지 못한다. 옮기는 것은 능력이 있으면 할 수 있다.' },
+  neuter: { name: '무성',   icon: '⊘', canHost: false, personTag: null,    tags: [],
+            desc: '몸이 임신과 무관하다 (기계·구조물·위습). 단 포자 살포 같은 파종은 가능하다.' }
 };
 
 export const CARD_SEX_KEYS = Object.keys(CARD_SEXES);
-/** 아무 단서가 없을 때. 성인 기준으로 "대부분 가임"이므로 여성체다. */
+/** 아무 단서가 없을 때. 성인 기준으로 "대부분 받을 수 있다"이므로 여성체다. */
 export const DEFAULT_CARD_SEX = 'female';
 
 export function isCardSex(key) {
@@ -48,8 +55,8 @@ export function isCardSex(key) {
 
 // ── 컨셉 사전 ────────────────────────────────────────────────
 // ⚠️ 한 글자 낱말을 넣지 마세요 (규칙 133) — "왕"은 "왕관·여왕·왕국"을 잡습니다.
-// ⚠️ **종족이 아니라 형태**를 봅니다. "정령"은 여기 없습니다 — 사람 모습이면 가임,
-//    위습 모양이면 불임이라 종족만으로는 정할 수 없기 때문입니다 (유저 지적).
+// ⚠️ **종족이 아니라 형태**를 봅니다. "정령"은 여기 없습니다 — 사람 모습이면 숙주가 되고,
+//    위습 모양이면 못 되므로 종족만으로는 정할 수 없기 때문입니다 (유저 지적).
 const SEX_HINTS = [
   // 🐛 여기 낱말은 **주어**여야 한다. `tower`를 넣었더니 "tower shield"(방패)를 든 병사가
   //    무성이 됐다 (실측). `orb`·`sphere`도 "구체를 든 마법사"를 잡으므로 넣지 않는다.
@@ -118,38 +125,45 @@ export function readCardSex(card) {
 }
 
 /**
- * 숙주가 될 수 있는가(= 가임).
+ * **숙주가 될 수 있는가** — 사이클을 받을 수 있는가.
  *
- * ⚠️ 이게 **사이클을 받을 수 있는가**의 유일한 근거다. 예전에는 `cycleRole.canHost`였다.
- *    `cycleImmune`은 성별과 무관하게 사이클에서 빼는 예외 문이다 (성녀 모습의 자동인형 등).
+ * ⚠️ 이걸 "가임"이라 부르지 마세요. 가임은 임신**시키는** 쪽까지 포함하는 말이라,
+ *    남성체를 "불임"으로 찍으면 뜻이 어긋납니다 (유저 지적 → DECISIONS #141).
+ *    규칙이 실제로 정하는 것은 **받을 수 있는가** 하나뿐입니다.
+ *
+ * `hostImmune`은 성별과 무관하게 **숙주만** 막는 예외 문이다 (부화한 기생체·특수 개체).
+ * 🐛 예전 `cycleImmune`은 옮기는 능력까지 함께 막았다 — 그 둘은 상충하지 않는다.
  */
-export function isFertile(card) {
+export function canBeHost(card) {
   if (!card) return false;
-  if (card.cycleImmune === true) return false;
+  if (card.hostImmune === true || card.cycleImmune === true) return false;   // cycleImmune은 유산 별칭
   const spec = CARD_SEXES[readCardSex(card)];
-  return !!(spec && spec.fertile);
+  return !!(spec && spec.canHost);
 }
 
 /** 화면에 보일 한 낱말. 유저에게 필요한 것은 4분류가 아니라 이것뿐이다. */
-export function describeFertility(card) {
-  return isFertile(card) ? '가임' : '불임';
+export function describeHostability(card) {
+  return canBeHost(card) ? HOST_LABELS.host.name : HOST_LABELS.immune.name;
 }
 
 /**
- * 카드에 찍을 몸 뱃지. **유저에게는 4분류가 아니라 가임/불임 한 낱말만** 보인다 —
+ * 카드에 찍을 몸 뱃지. **유저에게는 4분류가 아니라 한 낱말만** 보인다 —
  * 성별 자체는 그림을 맞추기 위한 저장값이고, 게임에서 의미 있는 것은 숙주 가능 여부뿐이다.
  * (성인 팩은 이름 표를 덮어 자기 낱말을 쓸 수 있다)
  */
 export function bodyBadge(card) {
   if (!isSexSubject(card)) return '';
-  return isFertile(card) ? `${FERTILITY_LABELS.fertile.icon} ${FERTILITY_LABELS.fertile.name}`
-                         : `${FERTILITY_LABELS.infertile.icon} ${FERTILITY_LABELS.infertile.name}`;
+  const spec = canBeHost(card) ? HOST_LABELS.host : HOST_LABELS.immune;
+  return `${spec.icon} ${spec.name}`;
 }
 
-/** 🎭 팩이 덮을 수 있는 표시 낱말 */
-export const FERTILITY_LABELS = {
-  fertile:   { name: '가임', icon: '🥚' },
-  infertile: { name: '불임', icon: '⊘' }
+/**
+ * 🎭 팩이 덮을 수 있는 표시 낱말.
+ * ⚠️ "가임/불임"으로 되돌리지 마세요 — 뜻이 넓어서 남성체에 붙으면 거짓이 됩니다 (#141).
+ */
+export const HOST_LABELS = {
+  host:   { name: '숙주 가능', icon: '🥚' },
+  immune: { name: '숙주 불가', icon: '⊘' }
 };
 
 /** 성인 팩 등에서 4분류를 그대로 보여줄 때 */

@@ -17,7 +17,7 @@
 //    빠지면 그 항목만 조용히 초기화됩니다 — 이 파일이 그걸 막는 유일한 자리입니다.
 
 /** 유저가 고칠 수 있는 카드 항목. 크롭 모달(card-cropper.js)의 편집 칸과 한 쌍이다. */
-export const USER_EDITABLE_CARD_FIELDS = ['name', 'title', 'flavorText', 'races', 'sex', 'cycleImmune'];
+export const USER_EDITABLE_CARD_FIELDS = ['name', 'title', 'flavorText', 'races', 'sex', 'hostImmune'];
 
 /** 플레이버는 스킬 안에 산다 — 읽는 자리를 한 곳으로 모은다 */
 export function readFlavorText(card) {

@@ -409,9 +409,9 @@ function readCardInfoEdits(card) {
   const sex = sexEl ? String(sexEl.value || '').trim() : null;
   if (sex !== null && sex !== (card.sex || '')) changes.sex = sex || undefined;
 
-  const immuneEl = document.getElementById('crop-card-cycle-immune');
-  if (immuneEl && !!immuneEl.checked !== (card.cycleImmune === true)) {
-    changes.cycleImmune = immuneEl.checked ? true : undefined;
+  const immuneEl = document.getElementById('crop-card-host-immune');
+  if (immuneEl && !!immuneEl.checked !== (card.hostImmune === true)) {
+    changes.hostImmune = immuneEl.checked ? true : undefined;
   }
   return changes;
 }
@@ -437,9 +437,9 @@ function applyCardInfoEdits(card, changes) {
     if (changes.sex) card.sex = changes.sex;
     else delete card.sex;         // 비우면 컨셉 추론으로 되돌린다
   }
-  if (Object.prototype.hasOwnProperty.call(changes, 'cycleImmune')) {
-    if (changes.cycleImmune) card.cycleImmune = true;
-    else delete card.cycleImmune;
+  if (Object.prototype.hasOwnProperty.call(changes, 'hostImmune')) {
+    if (changes.hostImmune) card.hostImmune = true;
+    else delete card.hostImmune;
   }
 }
 
@@ -458,11 +458,11 @@ function fillRaceRoleSelects(card) {
   fill('crop-card-race-input', '🚫 종족 없음', Object.entries(RACE_CONFIG), readRaces(card)[0] || '');
   // ⚥ 성별 — 기생과 **다른 축**이다 (DECISIONS #140). 비우면 컨셉에서 추론한다.
   fill('crop-card-sex-input', '🎲 컨셉에서 추론', Object.entries(CARD_SEXES), card.sex || '');
-  const immune = document.getElementById('crop-card-cycle-immune');
-  if (immune) immune.checked = card.cycleImmune === true;
+  const immune = document.getElementById('crop-card-host-immune');
+  if (immune) immune.checked = card.hostImmune === true;
   paintCycleInfo(card);
   paintRaceRoleWarning(card);
-  ['crop-card-race-input', 'crop-card-sex-input', 'crop-card-cycle-immune'].forEach(id => {
+  ['crop-card-race-input', 'crop-card-sex-input', 'crop-card-host-immune'].forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.dataset.warnBound) {
       el.dataset.warnBound = '1';
@@ -478,10 +478,11 @@ function fillRaceRoleSelects(card) {
 function paintCycleInfo(card) {
   const el = document.getElementById('crop-card-cycle-info');
   if (!el) return;
-  const probe = { ...card, sex: sexSelectValue() || card.sex, cycleImmune: immuneChecked() };
-  const host = canHostCycle(probe) ? '숙주 가능(가임)' : '숙주 불가(불임)';
-  const vector = canSeedCycle(probe) ? '매개 가능(사이클 효과 보유)' : '매개 아님';
-  el.innerText = `🦠 기생: ${host} · ${vector}`;
+  const probe = { ...card, sex: sexSelectValue() || card.sex, hostImmune: immuneChecked() };
+  // 두 축은 상충하지 않는다 — 옮기면서 걸릴 수도 있다 (#141)
+  const host = canHostCycle(probe) ? '걸릴 수 있음(숙주)' : '걸리지 않음';
+  const vector = canSeedCycle(probe) ? '옮길 수 있음(사이클 효과 보유)' : '옮기지 못함';
+  el.innerText = `🦠 기생 — 받는 쪽: ${host} / 옮기는 쪽: ${vector}`;
 }
 
 function sexSelectValue() {
@@ -490,7 +491,7 @@ function sexSelectValue() {
 }
 
 function immuneChecked() {
-  const el = document.getElementById('crop-card-cycle-immune');
+  const el = document.getElementById('crop-card-host-immune');
   return !!(el && el.checked);
 }
 
@@ -507,18 +508,16 @@ function paintRaceRoleWarning(card) {
   if (!type || !CYCLE_STATUSES.has(type)) { box.classList.add('hidden'); return; }
 
   const raceSel = document.getElementById('crop-card-race-input');
-  const probe = { ...card, sex: sexSelectValue() || card.sex, cycleImmune: immuneChecked(),
+  const probe = { ...card, sex: sexSelectValue() || card.sex, hostImmune: immuneChecked(),
                   races: (raceSel && raceSel.value) ? [raceSel.value] : [] };
   delete probe.race;
-  // 🌾 이로운 사이클(공생)은 **스스로 품는** 것이라 가임이어야 하고, 해로운 사이클은
-  //    `cycleImmune`으로만 막힌다 — 매개는 효과에서 파생되므로 따로 막을 것이 없다 (#140).
-  const ok = BENEFICIAL_STATUSES.has(type) ? canHostCycle(probe) : (probe.cycleImmune !== true);
+  // 🌾 이로운 사이클(공생)은 **스스로 품는** 것이라 숙주가 될 수 있어야 한다.
+  //    해로운 사이클은 몸을 보지 않는다 — 기계도 포자를 뿌린다 (#141).
+  const ok = BENEFICIAL_STATUSES.has(type) ? canHostCycle(probe) : true;
   paintCycleInfo(probe);
   if (ok) { box.classList.add('hidden'); return; }
   const stName = (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].name) || type;
-  box.textContent = BENEFICIAL_STATUSES.has(type)
-    ? `⚠️ 불임인 몸으로 저장하면 [${stName}] 효과가 정산에서 떼입니다 (스스로 품을 수 없습니다).`
-    : `⚠️ 사이클 무관으로 저장하면 [${stName}] 효과가 정산에서 떼입니다.`;
+  box.textContent = `⚠️ 숙주가 될 수 없는 몸으로 저장하면 [${stName}] 효과가 정산에서 떼입니다 (스스로 품는 효과입니다).`;
   box.classList.remove('hidden');
 }
 
@@ -630,7 +629,7 @@ export async function saveCardCropSettings() {
     //    🐛 태우지 않으면 "파종체가 아닌데 기생을 들고 있는" 카드가 남아 규칙 119가 깨진다.
     //       정산은 멱등하므로(규칙 76) 안 바뀐 카드에는 아무 일도 없다.
     if (infoChanges.races !== undefined || infoChanges.sex !== undefined
-        || Object.prototype.hasOwnProperty.call(infoChanges, 'cycleImmune')) {
+        || Object.prototype.hasOwnProperty.call(infoChanges, 'hostImmune')) {
       const before = JSON.stringify((targetCard.skills && targetCard.skills[0]) || {});
       const fixed = sanitizeAndClampCardData(targetCard);
       Object.assign(targetCard, fixed);

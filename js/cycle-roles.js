@@ -20,7 +20,7 @@
 
 import { RACE_CONFIG, readRaces } from './races.js';
 // ⚥ 숙주 가능 여부는 성별이 정한다 (DECISIONS #140). card-sex는 races만 import하므로 순환이 없다.
-import { isFertile, readCardSex, isSexSubject } from './card-sex.js';
+import { canBeHost, readCardSex, isSexSubject } from './card-sex.js';
 // 🦠 매개는 "사이클 효과를 실제로 가졌는가"다. status-cycles는 status-effects·battle-rules만 본다.
 import { isCycleStatus } from './status-cycles.js';
 
@@ -93,7 +93,7 @@ export function roleFor(canGive, canHost) {
  *    기생 여부라, 성인 팩에서 성별이 통째로 어긋났다. 몸의 문제는 몸이 정한다.
  */
 export function canHostCycle(entity) {
-  return isFertile(entity);
+  return canBeHost(entity);
 }
 
 /**
@@ -103,10 +103,13 @@ export function canHostCycle(entity) {
  *    매개·양쪽**을 달고 있었다 (유저 지적). 매개는 표시가 아니라 **능력의 결과**다 —
  *    사이클 상태이상을 실제로 거는 카드만 매개다.
  *
- * `cycleImmune`은 성별과 무관하게 사이클에서 빼는 예외 문이다.
+ * ⚠️ **몸을 보지 않는다.** 기계·골렘도 포자를 뿌리고 인공 생명체를 살포하고 마법으로
+ *    기생시킬 수 있다 (유저 지적 → DECISIONS #141). 임신은 몸의 문제지만 기생시키는 것은
+ *    하는 일의 문제다 — 그래서 성별도, 숙주 면역도 여기에 영향을 주지 않는다.
+ *    🐛 예전 `cycleImmune`은 두 축을 함께 막아, 부화한 기생체가 남에게 옮기지도 못했다.
  */
 export function canSeedCycle(card) {
-  if (!card || card.cycleImmune === true) return false;
+  if (!card) return false;
   return hasCycleSeedingEffect(card);
 }
 
