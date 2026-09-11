@@ -1527,6 +1527,58 @@ async function suiteCombos() {
         (() => { state.playerMinions = [minion({ name: '고참', themeId: 'th-test', summonedTurn: 1, canAttack: true })];
                  return run3('ephemeral') === null; })());
     }
+
+    // ── 🃏 비용 축 — 덱에서 마나 없이 시전 (DECISIONS #161)
+    //    유저 선택: *"덱에서 바로 시전 — 손을 거치지 않는다"*
+    check(S, 'deckCast 액션이 있다', !!ARCHETYPE_COMBO_ACTIONS.deckCast);
+    if (ARCHETYPE_COMBO_ACTIONS.deckCast) {
+      check(S, '덱 시전 헬퍼가 있다 (연계는 엔진을 import할 수 없다 — 주입이다)',
+        typeof H3().castFromDeck === 'function');
+
+      resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+      state.playerMana = 0; state.playerMaxMana = 5;   // 💰 마나 0 — 공짜가 아니면 못 낸다
+      state.playerMinions = [];
+      // 덱의 **끝**이 맨 위다 (규칙 215)
+      state.playerDeck = [card({ name: '바닥' }),
+        card({ name: '덱탑 화염구', themeId: 'th-test', cardType: 'spell', cost: 4,
+               skills: [{ name: '화염구', damage: 11, targetSide: 'foe' }] })];
+      const 덱전 = state.playerDeck.length;
+      const 손패전 = state.playerHand.length;
+      const hp전 = state.currentBoss.currentHp;
+      const outD = run3('deckCast');
+      check(S, 'deckCast: 마나가 0이어도 덱 맨 위를 시전한다 (공짜다)',
+        !!outD && state.currentBoss.currentHp < hp전 && state.playerMana === 0,
+        `피해 ${hp전 - state.currentBoss.currentHp}, 마나 ${state.playerMana}`);
+      check(S, 'deckCast: 덱에서 빠지고 **손을 거치지 않는다**',
+        state.playerDeck.length === 덱전 - 1 && state.playerHand.length === 손패전,
+        `덱 ${덱전}→${state.playerDeck.length} 손 ${손패전}→${state.playerHand.length}`);
+
+      // 🚧 재귀 가드 — 덱 시전이 또 덱 시전을 부르면 덱이 통째로 터진다
+      resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+      state.playerMana = 0;
+      state.playerDeck = Array.from({ length: 6 }, (_, i) => card({
+        name: `연쇄${i}`, themeId: 'th-test', cardType: 'spell', cost: 3,
+        skills: [{ name: 'x', damage: 3, targetSide: 'foe' }]
+      }));
+      const 덱전2 = state.playerDeck.length;
+      run3('deckCast');
+      check(S, 'deckCast: 한 번에 한 장만 나간다 (덱이 통째로 터지지 않는다)',
+        state.playerDeck.length === 덱전2 - 1, `덱 ${덱전2} → ${state.playerDeck.length}`);
+
+      // 전장이 꽉 찼으면 소환수는 못 낸다 — 관문을 우회하지 않는다
+      resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+      state.playerMana = 0;
+      state.playerMinions = Array.from({ length: BR.SLOT_CAP }, (_, i) => minion({ name: `벽${i}` }));
+      state.playerDeck = [card({ name: '덱탑 병사', themeId: 'th-test', cardType: 'unit',
+        cost: 3, attack: 3, defense: 0, hp: 8, skills: [{}] })];
+      check(S, 'deckCast: 전장이 꽉 찼으면 소환수는 못 낸다 (마나만 공짜다)',
+        run3('deckCast') === null && state.playerDeck.length === 1,
+        `덱 ${state.playerDeck.length}, 전장 ${state.playerMinions.length}`);
+
+      resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+      state.playerDeck = [];
+      check(S, 'deckCast: 덱이 비면 발동하지 않는다', run3('deckCast') === null);
+    }
   }
 
   // ── 범위 판정

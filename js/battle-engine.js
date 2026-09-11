@@ -131,6 +131,8 @@ let _pendingPicked = null;
 
 // 🪤 함정 연쇄 방지 — 함정이 함정을 부르는 무한 루프를 한 단계에서 끊는다
 let _trapChainGuard = false;
+// 🚧 덱 시전이 덱 시전을 부르지 않게 막는 문 (DECISIONS #161). 모듈 지역 — 한 판에 하나다.
+let _deckCastGuard = false;
 
 /** 세트된 함정 목록 (UI/디버깅용) */
 export function getTrapZone(sideKey) {
@@ -204,6 +206,31 @@ function helpersFor(side) {
     // 💰 **내** 손패를 버린다 — 활성 비용이 쓴다 (DECISIONS #158).
     //    ⚠️ battleRng를 거친다: 무작위 파기는 PvP 락스텝에 영향을 준다 (규칙 5).
     discardFromSelf: () => discardRandom(side, battleRng()),
+    /**
+     * 🃏 덱 맨 위를 **마나 없이** 시전한다 (DECISIONS #161 — `deckCast` 연계).
+     *
+     * ⚠️ 연계(`archetype-combos`)는 엔진을 import할 수 없다(순환) — 그래서 **주입**한다.
+     *    `pvp-battle`·`boss-ai`가 같은 방식으로 엔진 연산을 받는다.
+     * 🚧 **재귀 가드가 여기 있다.** 시전된 카드가 또 자기 카드군 연계를 터뜨리므로,
+     *    그 연계가 다시 `deckCast`면 덱이 통째로 나간다. 한 번에 한 장만 나가게 막는다.
+     * ⚠️ 덱의 **끝**이 맨 위다 (규칙 215).
+     * @returns 시전한 카드, 못 하면 null
+     */
+    castFromDeck: () => {
+      if (_deckCastGuard) return null;
+      const top = side.deck[side.deck.length - 1];
+      if (!top) return null;
+      _deckCastGuard = true;
+      try {
+        side.deck.pop();
+        // 마나만 공짜다 — 전장 상한 같은 다른 관문은 playCardFor가 그대로 지킨다
+        const ok = playCardFor(side, top, { freeCast: true });
+        if (!ok) { side.deck.push(top); return null; }   // 못 냈으면 덱으로 되돌린다
+        return top;
+      } finally {
+        _deckCastGuard = false;
+      }
+    },
     // ⚡ 카드군 연계 충전 — 이 진영의 것만 읽고 쓴다 (overload 연계).
     //    버프에 사는 이유: 전투 전용 상태이므로 저장에 새지 않고, initBattle이 함께 비운다.
     charge: {
@@ -1099,7 +1126,12 @@ export function playCard(handIdx) {
  *                     내 미러 마나로 거절하면 판이 어긋난다. 단 전장 만석은 어느 쪽이든 놓지 않는다.
  * @returns {boolean} 시전됐는가
  */
-export function playCardFor(side, card, { slot = null, picked = null, trusted = false } = {}) {
+/**
+ * @param opts.freeCast 🃏 **마나를 치르지 않는다** (DECISIONS #161 — 덱 시전).
+ *   ⚠️ 마나만 공짜다. 전장 상한 같은 **다른 관문은 그대로 지난다** — 그걸 우회하면
+ *      "슬롯 5기"가 생겨 규칙이 무너진다.
+ */
+export function playCardFor(side, card, { slot = null, picked = null, trusted = false, freeCast = false } = {}) {
   if (!card) return false;
   const foe = sides[opponentOf(side.key)];
   if (side.hp <= 0 || foe.hp <= 0) return false;
@@ -1107,7 +1139,12 @@ export function playCardFor(side, card, { slot = null, picked = null, trusted = 
   const cardType = card.cardType || 'unit';
   const occupies = cardType === 'unit' || cardType === 'structure';
 
-  const check = canPlayCard(side, card);
+  // 🃏 공짜 시전은 마나 검사를 건너뛴다. 전장 상한은 아래에서 그대로 걸린다.
+  const check = freeCast
+    ? (occupies && side.minions.length >= side.maxMinions
+        ? { ok: false, reason: `전장이 가득 참 (최대 ${side.maxMinions})` }
+        : { ok: true })
+    : canPlayCard(side, card);
   if (!check.ok) {
     if (!trusted || (occupies && side.minions.length >= side.maxMinions)) {
       addBattleLog(`<span class="text-red-400">${mine ? '' : `${escapeHtml(side.name)}: `}${escapeHtml(check.reason)}</span>`);
@@ -1119,12 +1156,12 @@ export function playCardFor(side, card, { slot = null, picked = null, trusted = 
   // 🪤 함정: 뒷면으로 세트만 한다. 구역이 꽉 차면 아무것도 소모하지 않는다.
   if (cardType === 'trap') {
     if (!setTrap(side.key, card)) return false;
-    spendCard(side, card);
+    spendCard(side, card, freeCast);
     renderBattleUI();
     return true;
   }
 
-  spendCard(side, card);
+  spendCard(side, card, freeCast);
   if (!mine) logFoeCast(side, card);
 
   // 🪤 상대가 세트한 함정이 내 행동에 반응한다 (세트 자체는 반응 대상이 아니다 — 위에서 이미 return)
@@ -1179,8 +1216,13 @@ export function playCardFor(side, card, { slot = null, picked = null, trusted = 
 }
 
 /** 시전 대가 — 마나 차감, 손패에서 제거(같은 객체 또는 같은 instanceId), 마지막 시전 기록 */
-function spendCard(side, card) {
-  side.mana = Math.max(0, side.mana - (card.cost || 0));
+/**
+ * @param freeCast 🃏 마나를 치르지 않는다 (덱 시전 — DECISIONS #161).
+ *   손패 제거는 그대로 시도한다: 덱에서 온 카드는 손에 없으므로 `findIndex`가 -1이고
+ *   조용히 넘어간다 — 그래서 덱 시전에 별도 분기가 필요 없다.
+ */
+function spendCard(side, card, freeCast = false) {
+  if (!freeCast) side.mana = Math.max(0, side.mana - (card.cost || 0));
   const i = side.hand.findIndex(c => c === card || (card.instanceId && c.instanceId === card.instanceId));
   if (i >= 0) side.hand.splice(i, 1);
   side.lastCastCard = card;

@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1044항목):
+전투 로직은 **하네스가 있습니다** (1053항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1232,3 +1232,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     `foeMinionAttack(slotIdx, minion, targetKey)`입니다. 🐛 계획서 시그니처를 코드 확인 없이
     써서 "피해 0"이 나왔고 기능이 깨진 것으로 오판했습니다. **계획서는 코드가 아닙니다.**
     → [DECISIONS #160](docs/DECISIONS.md)
+
+225. **공짜 시전(`freeCast`)은 마나만 건너뜁니다.** 전장 상한 같은 다른 관문은 그대로
+    지나야 합니다 — 우회하면 "슬롯 5기"가 생겨 규칙이 무너집니다. `spendCard(side, card,
+    freeCast)`는 손패 제거를 그대로 시도하세요: 덱에서 온 카드는 손에 없어 `findIndex`가
+    -1이고 조용히 넘어갑니다(별도 분기가 필요 없습니다).
+    → [DECISIONS #161](docs/DECISIONS.md)
+
+226. **연계가 카드를 내게 하려면 헬퍼로 주입하고 거기에 가드를 두세요.**
+    `archetype-combos`는 엔진을 import할 수 없습니다(순환) — `helpers.castFromDeck`처럼
+    주입합니다(`pvp-battle`·`boss-ai`와 같은 방식). 🚧 시전된 카드가 **또 자기 카드군
+    연계를 터뜨리므로**, 그게 다시 같은 액션이면 덱이 통째로 나갑니다. 가드는 헬퍼 쪽에 두고,
+    못 냈으면 **덱으로 되돌리세요**. → [DECISIONS #161](docs/DECISIONS.md)

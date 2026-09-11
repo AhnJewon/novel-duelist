@@ -939,6 +939,36 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         + `대신 이번 턴이 끝나면 사라집니다.`));
       return { name: `${theme.name} 찰나 전개`, triggered: true };
     }
+  },
+
+  // ── 🃏 비용 축 — 덱에서 마나 없이 시전 (DECISIONS #161) ────────
+  //
+  // 유저 요청: *"덱에서 바로 시전 — 손을 거치지 않는다."*
+  //
+  // 이 게임의 카드는 **손에서, 마나를 치르고** 낸다. 이 축은 둘을 동시에 비튼다 —
+  // 손패 상한과 마나 곡선이 함께 뜻을 잃는다. 그래서 플레이가 달라진다:
+  // 손패를 모을 이유가 줄고, 덱 맨 위가 무엇인지가 중요해진다.
+  //
+  // 🔗 `stackDeck`(맨 위를 고른다)과 이으면 **고른 카드를 공짜로 낸다** — 이 저장소에서
+  //    가장 강한 조합이다. 그래서 tier 4이고, `stackDeck`은 한 턴을 기다려야 한다.
+  // ⚠️ 대가는 **모른다는 것**이다. 무엇이 나올지 모르고, 낼 수 없는 것(꽉 찬 전장의 소환수)이
+  //    나오면 그냥 불발한다. 덱을 갈아 쓰는 것도 대가다 — `deckLow`가 다가온다.
+  // 🚧 재귀 가드는 **헬퍼 쪽**에 있다(`castFromDeck`). 시전된 카드가 또 자기 연계를
+  //    터뜨리므로, 그게 다시 `deckCast`면 덱이 통째로 나간다.
+  deckCast: {
+    label: '덱 시전', tier: 4,
+    hint: '비용: 덱 맨 위 카드를 **마나 없이** 즉시 시전한다 (손을 거치지 않는다)',
+    run({ theme, helpers }) {
+      const { addBattleLog, audio, castFromDeck } = helpers;
+      if (typeof castFromDeck !== 'function') return null;   // 엔진이 안 주면 조용히 불발
+      const played = castFromDeck();
+      if (!played) return null;
+      audio.playMagic();
+      addBattleLog(comboLog('purple', `🃏 [${escapeHtml(who(theme, helpers))} 덱 시전]`,
+        `덱 맨 위 <b>[${escapeHtml(played.name)}]</b>(${played.cost || 0}마나)을(를) `
+        + `마나 없이 시전했습니다.`));
+      return { name: `${theme.name} 덱 시전`, triggered: true };
+    }
   }
 };
 

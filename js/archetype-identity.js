@@ -920,7 +920,9 @@ export const PLAYSTYLE_BY_ACTION = {
   // ♻️ 순환 축 (DECISIONS #159)
   recycle: 'turtle',         // 몸을 잃지 않고 버틴다 — 교환을 두려워하지 않는 쪽
   // ⏳ 영속 축 (DECISIONS #160)
-  ephemeral: 'swarm'         // 매 턴 폈다 접는다 — 전개로 밀어붙이는 쪽
+  ephemeral: 'swarm',        // 매 턴 폈다 접는다 — 전개로 밀어붙이는 쪽
+  // 🃏 비용 축 (DECISIONS #161)
+  deckCast: 'ace'            // 덱 맨 위를 공짜로 꺼낸다 — 한 방을 노리는 쪽
 };
 
 export function normalizePlaystyle(p) {
