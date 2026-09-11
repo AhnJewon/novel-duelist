@@ -1,0 +1,146 @@
+// activation-cost.js - 💰 효과의 **활성 비용**: 손패나 필드를 치르고 효과를 쓴다
+//
+// 유저 요청: *"효과에 코스트 같은 게 있으면 좋겠네. 필드 카드나 손패나."*
+//            *"코스트의 정도에 따라 카드의 성능 포인트에도 영향을 줄 수 있잖아?"*
+//
+// 지금까지 카드의 대가는 **마나 하나**였다. 그래서 모든 카드가 "몇 마나인가"로만 갈렸고,
+// 실제 TCG의 "이 카드를 쓰려면 손패를 버려라 / 필드를 바쳐라" 같은 축이 없었다.
+// (예외가 하나 있었다 — 연계 `sacrificeStrike`. 하지만 그건 액션 하나에 박힌 것이라
+//  다른 효과는 대가를 붙일 방법이 없었다.)
+//
+// ── 두 가지 일을 한다 ────────────────────────────────────────
+//   ① **예산 할인**: 비용을 치르는 효과는 파워 포인트를 덜 먹는다. 그래서 **같은 마나로
+//      더 센 효과**를 쓸 수 있다 — 이게 유저가 말한 "성능 포인트에 영향"이다.
+//   ② **실행 시 관문**: 치를 것이 없으면 효과가 **발동하지 않는다**.
+//
+// ⚠️ 이 파일은 아무것도 import하지 않는다. `config.js`(예산)와 `skill-effects.js`(실행)가
+//    양쪽에서 읽어야 하는데, 그 둘은 서로를 import하고 있어 여기에 두지 않으면 순환이 된다
+//    (card-keywords.js와 같은 사정).
+
+/**
+ * 비용 표.
+ *
+ *   discount — 효과 파워에 곱하는 값. **낮을수록 크게 할인**된다.
+ *   canPay   — 지금 치를 수 있는가 (실행 시 관문)
+ *   pay      — 실제로 치른다. 치른 것의 설명을 돌려준다 (로그용). 못 치르면 null.
+ *
+ * 💰 할인 폭을 정한 근거:
+ *   · 손패 1장(0.75) — 카드 한 장은 대체로 "1드로우"의 값이다. `drawCards` 효과가 cost 2인
+ *     것과 짝을 맞춰, 중간 크기 효과 하나쯤을 덜 먹게 했다.
+ *   · 소환수 1체(0.6) — 필드의 몸은 손패 한 장보다 비싸다. 이미 마나를 치르고 놓은
+ *     것이고 다음 턴에 공격할 수 있었기 때문이다.
+ *
+ * ⚠️ 할인을 더 키우지 마세요. 0.5 밑으로 내리면 "비용을 붙이고 효과를 두 배로"가 늘
+ *    이득이 되어 **모든 카드가 비용 카드**가 됩니다. 비용은 선택지여야 합니다.
+ */
+export const ACTIVATION_COSTS = {
+  none: {
+    label: '없음',
+    discount: 1.0,
+    desc: '대가 없이 발동한다 (기본).',
+    canPay: () => true,
+    pay: () => ''
+  },
+  discardHand: {
+    label: '손패 1장',
+    discount: 0.75,
+    desc: '내 손패 1장을 무작위로 버리고 발동한다. 손이 비면 발동하지 않는다.',
+    // ⚠️ 발동 카드 자신은 이미 손에서 빠진 뒤다(playCardFor가 먼저 제거한다) —
+    //    그래서 "손패 1장"이 자기 자신을 먹는 일은 없다.
+    canPay: (ctx) => handOf(ctx).length > 0,
+    pay: (ctx) => {
+      const discard = ctx && ctx.helpers && ctx.helpers.discardFromSelf;
+      if (typeof discard !== 'function') return null;
+      const gone = discard();
+      return gone ? `손패 [${gone.name}]` : null;
+    }
+  },
+  sacrificeMinion: {
+    label: '내 소환수 1체',
+    discount: 0.6,
+    desc: '내 소환수 1체를 희생하고 발동한다. 전장이 비면 발동하지 않는다.',
+    canPay: (ctx) => aliveMinions(ctx).length > 0,
+    pay: (ctx) => {
+      const field = (ctx && ctx.game && ctx.game.playerMinions) || [];
+      const alive = aliveMinions(ctx);
+      if (alive.length === 0) return null;
+      // 🩸 **가장 약한 것**을 바친다. 무작위면 에이스가 사라져 카드가 도박이 되고,
+      //    "가장 센 것"이면 아무도 안 쓴다. 약한 것부터가 유일하게 쓸 만한 규칙이다.
+      //    ⚠️ 무작위를 쓰지 않으므로 PvP 락스텝과 무관하다 (규칙 5·217).
+      let victim = alive[0];
+      for (const m of alive) {
+        if ((m.attack || 0) + (m.currentHp || 0) < (victim.attack || 0) + (victim.currentHp || 0)) victim = m;
+      }
+      const idx = field.indexOf(victim);
+      if (idx === -1) return null;
+      field.splice(idx, 1);
+      return `소환수 [${victim.name}]`;
+    }
+  }
+};
+
+function handOf(ctx) {
+  return (ctx && ctx.game && ctx.game.playerHand) || [];
+}
+function aliveMinions(ctx) {
+  return ((ctx && ctx.game && ctx.game.playerMinions) || []).filter(m => m && m.currentHp > 0);
+}
+
+export const ACTIVATION_COST_KEYS = Object.keys(ACTIVATION_COSTS);
+export const DEFAULT_ACTIVATION_COST = 'none';
+
+export function isActivationCost(key) {
+  return Object.prototype.hasOwnProperty.call(ACTIVATION_COSTS, key);
+}
+
+/** 이 스킬의 활성 비용. 모르는 값이면 '없음'으로 떨어진다. */
+export function readActivationCost(skill) {
+  const k = skill && skill.activationCost;
+  return isActivationCost(k) ? k : DEFAULT_ACTIVATION_COST;
+}
+
+/**
+ * 💰 효과 파워에 곱할 할인율. `config.js`의 `evaluateCardPower`가 읽는다.
+ * 비용이 클수록 작은 값이 나오고, 그만큼 같은 마나로 더 센 효과를 담을 수 있다.
+ */
+export function activationDiscount(skill) {
+  return ACTIVATION_COSTS[readActivationCost(skill)].discount;
+}
+
+/** 지금 이 비용을 치를 수 있는가 (실행 시 관문) */
+export function canPayActivation(skill, ctx) {
+  return ACTIVATION_COSTS[readActivationCost(skill)].canPay(ctx);
+}
+
+/** 실제로 치른다. 치른 것의 설명(로그용)을 돌려준다. 비용이 없으면 빈 문자열. */
+export function payActivation(skill, ctx) {
+  return ACTIVATION_COSTS[readActivationCost(skill)].pay(ctx);
+}
+
+/**
+ * 사람이 읽는 문구. 규칙 텍스트가 이걸 앞에 붙인다 — 안 적으면 조용히 불발하는 카드가 된다.
+ *
+ * ⚠️ 조사를 붙이지 않는다. 🐛 처음엔 `"…을(를) 치르고"`라고 썼는데 실기에서
+ *    **`"내 종속체 1체을(를) 치르고"`** 가 화면에 그대로 나왔다 — `을(를)`은 사람이 읽을
+ *    글이 아니다. 받침에 따라 갈리는 조사를 쓰려면 `korean-grammar.js`를 거쳐야 하는데
+ *    (규칙 170) 이 파일은 import가 0이어야 한다(순환 회피). 그래서 **조사가 필요 없는
+ *    문장**으로 바꿨다 — 애초에 조사가 붙지 않게 쓰는 것이 가장 안전하다.
+ */
+export function describeActivationCost(skill) {
+  const key = readActivationCost(skill);
+  if (key === DEFAULT_ACTIVATION_COST) return '';
+  return `[비용: ${ACTIVATION_COSTS[key].label}]`;
+}
+
+/** 프롬프트 enum·안내문 — 표에서 파생한다 (규칙 199) */
+export function activationCostEnum() {
+  return ACTIVATION_COST_KEYS.join('|');
+}
+export function activationCostGuide() {
+  return ACTIVATION_COST_KEYS.map(k => {
+    const s = ACTIVATION_COSTS[k];
+    const pct = Math.round((1 - s.discount) * 100);
+    return `  * "${k}" — ${s.label}: ${s.desc}`
+      + (pct > 0 ? ` (효과 예산 ${pct}% 할인 — 같은 마나로 더 센 효과를 담을 수 있다)` : '');
+  }).join('\n');
+}

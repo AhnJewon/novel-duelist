@@ -17,6 +17,7 @@ import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, 
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
+import { activationCostEnum, activationCostGuide, isActivationCost } from './activation-cost.js';
 import { cardKeywordEnum } from './card-keywords.js';
 import { isCardSex } from './card-sex.js';        // ⚥ 성별 축 (DECISIONS #140)
 import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement, MAX_CARD_NAME_LEN, rollNameShape } from './card-naming.js';
@@ -662,6 +663,7 @@ Return ONLY JSON:
   "targetSide": "foe|ally|self|any",
   "targetScope": "single|multi|all|random",
   "targetCount": 1-3,
+  "activationCost": "${activationCostEnum()}",
   "damageTarget": "body|field|any — 💥 피해를 어디에 꽂는가. body(상대 본체만·비쌈) / field(전장 기물만·쌈) / any(둘 다)",
   "damage": 0-24,
   "shield": 0-18,
@@ -714,6 +716,11 @@ Return ONLY JSON:
 - **건축물**은 공격하지 않으므로 체력이 싸다 → 지속 패시브 + 효과 1개 정도.
 - **마법**은 스탯이 없어 예산 전부가 효과로 가지만, 일회용이라 총량이 낮다 → **1~2개**.
 - **함정**은 조건부라 총량 보상을 받는다 → 같은 마나에서 가장 많은 효과 (**2~3개**).
+💰 ACTIVATION COST (활성 비용) — 손패나 필드를 치르면 **같은 마나로 더 센 효과**를 담을 수 있다:
+${activationCostGuide()}
+   💡 컨셉에 맞을 때만 쓰라 ("제물을 바치는" 카드군, "패를 태우는" 카드군).
+   ⚠️ 치를 것이 없으면 효과가 **발동하지 않는다** — 그 대가로 할인을 받는 것이다.
+
 ⚠️ 효과를 많이 넣으면 시스템이 **마나를 올리거나 효과를 잘라낸다.**
    반대로 효과가 너무 적으면 **마나를 내린다** — 값을 치를 것이 없는 고코스트 카드는
    死카드이기 때문이다. 마나와 효과량을 애초에 맞춰서 내라.
@@ -811,6 +818,8 @@ Return ONLY JSON:
       }
       if (num(cardJson.invulnerableTurns, 3) > 0) llmEffects.invulnerableTurns = Math.round(num(cardJson.invulnerableTurns, 3));
       if (cardJson.hpTarget === 'minion' || cardJson.hpTarget === 'body') llmEffects.hpTarget = cardJson.hpTarget;
+      // 💰 활성 비용 (규칙 42 — 프롬프트에 요구했으면 응답에서 읽어야 한다)
+      if (isActivationCost(cardJson.activationCost)) llmEffects.activationCost = cardJson.activationCost;
       const st = cardJson.statusEffect;
       if (st && st.type && st.type !== 'none') {
         llmEffects.statusEffect = {

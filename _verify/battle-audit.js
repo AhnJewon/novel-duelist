@@ -3640,6 +3640,158 @@ async function suiteVanillaDisplay() {
 }
 
 // ============================================================
+// 💰 활성 비용 — 손패·필드를 치르고 효과를 쓴다 (DECISIONS #158)
+// ------------------------------------------------------------
+// 유저: *"효과에 코스트 같은 게 있으면 좋겠네 필드 카드나 손패나"*
+//       *"코스트의 정도에 따라 카드의 성능 포인트에도 영향을 줄 수 있잖아?"*
+// 두 가지를 함께 검사한다: **예산 할인**(성능 포인트)과 **실행 시 관문**(못 치르면 불발).
+// ============================================================
+async function suiteActivationCost() {
+  const S = '활성 비용';
+  const AX = await import('/js/activation-cost.js?v=' + Date.now());
+  const keys = AX.ACTIVATION_COST_KEYS;
+
+  // ① 표 계약
+  check(S, '비용 종류에 손패·필드가 있다',
+    keys.includes('discardHand') && keys.includes('sacrificeMinion') && keys.includes('none'),
+    JSON.stringify(keys));
+  check(S, '모르는 값은 "없음"으로 떨어진다',
+    AX.readActivationCost({ activationCost: '없는것' }) === 'none' &&
+    AX.readActivationCost({}) === 'none' && AX.readActivationCost(null) === 'none');
+  check(S, '비용이 클수록 할인이 크다 (없음 > 손패 > 소환수)',
+    AX.activationDiscount({ activationCost: 'none' }) >
+    AX.activationDiscount({ activationCost: 'discardHand' }) &&
+    AX.activationDiscount({ activationCost: 'discardHand' }) >
+    AX.activationDiscount({ activationCost: 'sacrificeMinion' }),
+    keys.map(k => `${k}=${AX.ACTIVATION_COSTS[k].discount}`).join(' '));
+  // ⚠️ 0.5 밑으로 내리면 "비용 붙이고 효과 두 배"가 늘 이득이 되어 전부 비용 카드가 된다
+  check(S, '할인이 절반을 넘지 않는다 (비용은 선택지여야 한다)',
+    keys.every(k => AX.ACTIVATION_COSTS[k].discount >= 0.5),
+    keys.map(k => `${k}=${AX.ACTIVATION_COSTS[k].discount}`).join(' '));
+
+  // ② 💰 예산 할인 — 같은 카드가 비용을 붙이면 파워 포인트를 덜 먹는다
+  const mk = (activationCost) => ({
+    name: '검증카드', cardType: 'spell', rarity: 'rare', cost: 3,
+    attack: 0, defense: 0, hp: 0,
+    skills: [{ name: 'x', damage: 12, targetSide: 'foe', activationCost }]
+  });
+  const 없음 = CFG.evaluateCardPower(mk('none'));
+  const 손패 = CFG.evaluateCardPower(mk('discardHand'));
+  const 희생 = CFG.evaluateCardPower(mk('sacrificeMinion'));
+  check(S, '예산: 비용을 치르면 효과 파워가 줄어든다',
+    손패.effectPower < 없음.effectPower && 희생.effectPower < 손패.effectPower,
+    `없음 ${없음.effectPower} / 손패 ${손패.effectPower} / 희생 ${희생.effectPower}`);
+  check(S, '예산: 그래서 같은 마나로 예산 여유가 생긴다 (더 센 효과를 담을 수 있다)',
+    희생.balance > 없음.balance, `없음 ${없음.balance} → 희생 ${희생.balance}`);
+  check(S, '예산: 비용이 없으면 예전과 값이 같다 (회귀 방지)',
+    없음.effectPower === CFG.evaluateCardPower({ ...mk('none'),
+      skills: [{ name: 'x', damage: 12, targetSide: 'foe' }] }).effectPower);
+
+  // ③ 📜 설명문이 비용을 밝힌다 — 안 적으면 조용히 불발하는 카드가 된다
+  const desc = (c) => CFG.describeSkillFromData({ damage: 12, targetSide: 'foe', activationCost: c }, 'spell');
+  check(S, '설명문이 비용을 앞에 적는다',
+    /손패/.test(desc('discardHand')) && /비용/.test(desc('sacrificeMinion')),
+    `${desc('discardHand')} | ${desc('sacrificeMinion')}`);
+  // 🐛 실기에서 잡힌 것 — `"내 종속체 1체을(를) 치르고"`가 화면에 그대로 나왔다.
+  //    `을(를)`·`은(는)` 같은 리터럴은 사람이 읽을 글이 아니다 (규칙 170).
+  check(S, '설명문에 조사 리터럴이 남지 않는다',
+    ['none', 'discardHand', 'sacrificeMinion'].every(c => !/[을은이가와](\(|\／)/.test(desc(c))
+      && !/\(를\)|\(는\)|\(과\)|\(가\)/.test(desc(c))),
+    `${desc('discardHand')} | ${desc('sacrificeMinion')}`);
+  check(S, '비용이 없으면 설명문이 예전과 같다', desc('none') === desc(undefined),
+    `${desc('none')} | ${desc(undefined)}`);
+
+  // ④ 🚧 실행 시 관문 — 치를 것이 없으면 **발동하지 않는다**
+  const H = () => BE.__test.helpers('player');
+  check(S, '자기 손패를 버리는 헬퍼가 있다', typeof H().discardFromSelf === 'function');
+
+  resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+  state.playerHand = []; state.playerMinions = [];
+  const 빈손ctx = { game: state, helpers: H() };
+  check(S, '손패가 비면 손패 비용을 치를 수 없다',
+    AX.canPayActivation({ activationCost: 'discardHand' }, 빈손ctx) === false);
+  check(S, '전장이 비면 희생 비용을 치를 수 없다',
+    AX.canPayActivation({ activationCost: 'sacrificeMinion' }, 빈손ctx) === false);
+  check(S, '비용이 없으면 언제나 치를 수 있다',
+    AX.canPayActivation({ activationCost: 'none' }, 빈손ctx) === true);
+
+  // 실제로 치른다 — 손패 1장이 줄고, 가장 약한 소환수가 사라진다
+  state.playerHand = [card({ name: '버려질카드' })];
+  const paidHand = AX.payActivation({ activationCost: 'discardHand' }, { game: state, helpers: H() });
+  check(S, '손패 비용: 실제로 1장이 줄고 무엇을 버렸는지 알려준다',
+    state.playerHand.length === 0 && /버려질카드/.test(paidHand || ''), `${paidHand}`);
+
+  state.playerMinions = [
+    minion({ name: '에이스', attack: 9, currentHp: 20 }),
+    minion({ name: '약골', attack: 1, currentHp: 2 })
+  ];
+  const paidMin = AX.payActivation({ activationCost: 'sacrificeMinion' }, { game: state, helpers: H() });
+  check(S, '희생 비용: **가장 약한** 소환수를 바친다 (에이스가 사라지면 도박이 된다)',
+    state.playerMinions.length === 1 && state.playerMinions[0].name === '에이스' && /약골/.test(paidMin || ''),
+    `${paidMin} / 남은 ${state.playerMinions.map(m => m.name)}`);
+
+  // ⑤ sanitize가 모르는 값을 정리한다 (멱등)
+  const out1 = CFG.sanitizeAndClampCardData({ ...mk('없는것'), rarity: 'rare' });
+  check(S, 'sanitize: 모르는 비용은 정리된다',
+    AX.readActivationCost(out1.skills[0]) === 'none', `${out1.skills[0].activationCost}`);
+  const out2 = CFG.sanitizeAndClampCardData(JSON.parse(JSON.stringify({ ...mk('sacrificeMinion'), rarity: 'rare' })));
+  check(S, 'sanitize: 멀쩡한 비용은 살아남는다',
+    out2.skills[0].activationCost === 'sacrificeMinion', `${out2.skills[0].activationCost}`);
+  const out3 = CFG.sanitizeAndClampCardData(JSON.parse(JSON.stringify(out2)));
+  check(S, 'sanitize: 멱등하다 (두 번 돌려도 같다)',
+    out3.skills[0].activationCost === out2.skills[0].activationCost &&
+    out3.skills[0].description === out2.skills[0].description,
+    `${out2.skills[0].description} | ${out3.skills[0].description}`);
+
+  // ⑤-b 🚧 **엔진이 실제로 강제하는가** — 설명문이 비용을 약속하므로 안 치르면 거짓이다(규칙 24).
+  //      순수 함수만 검사하면 "표는 맞는데 아무도 안 부르는" 죽은 기능이 된다 (규칙 92·163).
+  {
+    const SE = await import('/js/skill-effects.js?v=' + Date.now());
+    const spell = { name: '제물의 화염', damage: 12, targetSide: 'foe', activationCost: 'sacrificeMinion' };
+    // 전장이 비면 효과가 **하나도** 발동하지 않는다
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    state.playerMinions = [];
+    const hp0 = state.currentBoss.currentHp;
+    SE.applyPlayerSkillEffects(spell, { card: { name: '제물의 화염' }, game: state, helpers: H() });
+    check(S, '엔진: 치를 것이 없으면 효과가 발동하지 않는다',
+      state.currentBoss.currentHp === hp0, `피해 ${hp0 - state.currentBoss.currentHp}`);
+
+    // 치를 수 있으면 치르고 발동한다 — 소환수가 줄고 피해가 들어간다
+    state.playerMinions = [minion({ name: '제물', attack: 1, currentHp: 2 })];
+    const hp1 = state.currentBoss.currentHp;
+    SE.applyPlayerSkillEffects(spell, { card: { name: '제물의 화염' }, game: state, helpers: H() });
+    check(S, '엔진: 치를 수 있으면 비용을 치르고 발동한다',
+      state.playerMinions.length === 0 && state.currentBoss.currentHp < hp1,
+      `남은 소환수 ${state.playerMinions.length} / 피해 ${hp1 - state.currentBoss.currentHp}`);
+
+    // ⚠️ 비용은 **카드 한 번**이다 — 효과가 여러 개여도 한 번만 문다
+    state.playerMinions = [minion({ name: 'A', attack: 1, currentHp: 2 }), minion({ name: 'B', attack: 1, currentHp: 2 })];
+    SE.applyPlayerSkillEffects({ name: '복합', damage: 5, shield: 5, drawCards: 1, targetSide: 'foe',
+      activationCost: 'sacrificeMinion' }, { card: { name: '복합' }, game: state, helpers: H() });
+    check(S, '엔진: 효과가 여러 개여도 비용은 한 번만 문다',
+      state.playerMinions.length === 1, `남은 ${state.playerMinions.length}`);
+
+    // 비용 없는 효과는 예전과 똑같이 돈다 (회귀 방지)
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    const hp2 = state.currentBoss.currentHp;
+    SE.applyPlayerSkillEffects({ name: '평범', damage: 12, targetSide: 'foe' },
+      { card: { name: '평범' }, game: state, helpers: H() });
+    check(S, '엔진: 비용이 없는 효과는 그대로 발동한다 (회귀 방지)',
+      state.currentBoss.currentHp < hp2, `피해 ${hp2 - state.currentBoss.currentHp}`);
+  }
+
+  // ⑥ 프롬프트 enum·안내문이 표에서 파생된다 (규칙 199)
+  check(S, 'enum이 표와 일치한다',
+    AX.activationCostEnum().split('|').length === keys.length, AX.activationCostEnum());
+  for (const f of ['/js/card-pack.js', '/js/card-forge.js']) {
+    const s = await fetch(f, { cache: 'reload' }).then(r => r.text());
+    check(S, `${f.split('/').pop()}가 활성 비용을 프롬프트에 싣고 응답에서 읽는다`,
+      /activationCostEnum\(\)/.test(s) && /activationCost/.test(s),
+      (s.match(/activationCost[^\n]*/) || ['없음'])[0]);
+  }
+}
+
+// ============================================================
 // 🗃️ 보관함 — 같은 카드인가 판정 (이름을 고쳐도 중복은 중복이다)
 // ============================================================
 async function suiteCollection() {
@@ -5004,7 +5156,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]

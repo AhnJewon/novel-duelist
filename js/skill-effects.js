@@ -10,6 +10,8 @@ import { resolveTargetKey, readHpTarget, readTargetSpec, readDamageTarget } from
 import { applyStatus, getIncomingDamageMultiplier, getOnHitBonusDamage, getDefensePenalty,
          collectChainTargets, hasChainStatus, STATUS_EFFECTS } from './status-effects.js';
 import { battleRng } from './rng.js';
+// 💰 활성 비용 — import 0인 모듈이라 순환이 없다 (DECISIONS #158)
+import { readActivationCost, canPayActivation, payActivation, describeActivationCost } from './activation-cost.js';
 import { SLOT_CAP, HAND_CAP, EXECUTE_MULT } from './battle-rules.js';
 import { isCycleStatus } from './status-cycles.js';                 // 🔄 사이클 판정 (DECISIONS #104)
 import { canReceiveCycleStatus } from './cycle-roles.js';           // 🧬 숙주 자격 (DECISIONS #107)
@@ -209,6 +211,26 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
   const sourceLabel = opts.sourceLabel || '효과';
   const allowAoe = !!opts.allowAoe;
   const cardName = escapeHtml(card.name);
+
+  // 💰 **활성 비용을 먼저 치른다** (DECISIONS #158). 치를 것이 없으면 효과가 **하나도**
+  //    발동하지 않는다 — 예산에서 할인을 받은 대가가 이것이다.
+  //    ⚠️ 여기(효과 해석기 맨 앞)에 두는 이유: 피해·방어막·드로우가 각자 치르면 한 카드가
+  //       비용을 여러 번 문다. 비용은 **카드 한 번**이다.
+  //    ⚠️ 설명문이 비용을 약속하므로(describeSkillFromData) 여기서 안 치르면 거짓이 된다(규칙 24).
+  if (readActivationCost(skill) !== 'none') {
+    if (!canPayActivation(skill, ctx)) {
+      addBattleLog(`<span class="text-slate-400">💰 [${cardName}] ${describeActivationCost(skill)} 발동해야 하는데 `
+        + `치를 것이 없어 불발했습니다.</span>`);
+      return;
+    }
+    const paid = payActivation(skill, ctx);
+    if (!paid) {
+      addBattleLog(`<span class="text-slate-400">💰 [${cardName}] 비용을 치르지 못해 불발했습니다.</span>`);
+      return;
+    }
+    // ⚠️ 조사를 붙이지 않는다 — 받침에 따라 갈리고 카드 이름이 무엇이든 오게 된다 (규칙 170).
+    addBattleLog(`<span class="text-amber-300">💰 [${cardName}] 비용 지불 — ${escapeHtml(paid)}</span>`);
+  }
 
   // 1. 피해
   if (skill.damage > 0) {

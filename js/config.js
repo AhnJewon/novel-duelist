@@ -4,6 +4,8 @@ import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
 import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
 import { canSeedCycle, canHostCycle, readCycleRole, CYCLE_ROLES, CYCLE_ROLE_KEYS } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
+// 💰 활성 비용 — import 0인 모듈이라 순환이 없다 (DECISIONS #158)
+import { activationDiscount, describeActivationCost, readActivationCost, isActivationCost } from './activation-cost.js';
 import { targetCostMultiplier, readTargetSpec, MAX_TARGET_COUNT, TARGET_SCOPES, TARGET_SIDES, describeTarget,
          HP_TARGETS, readHpTarget, hpTargetCostMultiplier,
          DAMAGE_TARGETS, readDamageTarget, damageTargetCostMultiplier } from './effect-targets.js';
@@ -601,13 +603,18 @@ export function evaluateCardPower(cardData) {
   //    "전장을 뚫지 않고 승리 조건에 다가가는" 유일한 수단이다.
   const dMult = damageTargetCostMultiplier(skill);
 
+  // 💰 활성 비용 할인 (DECISIONS #158) — 손패·필드를 치르는 효과는 파워를 덜 먹는다.
+  //    유저 요청: *"코스트의 정도에 따라 카드의 성능 포인트에도 영향을 줄 수 있잖아?"*
+  //    ⚠️ 스탯에는 곱하지 않는다 — 비용은 **효과를 쓸 때** 치르는 것이고, 소환수의 몸은
+  //       비용과 무관하게 전장에 남는다. 스탯까지 할인하면 "비용 붙인 거대 소환수"가 된다.
+  const aMult = activationDiscount(skill);
   const effectPower = effects.reduce((sum, e) => {
     let c = e.cost;
     if (TARGET_SCALED.has(e.key)) c *= tMult;
     if (e.key === 'heal') c *= hMult;
     if (e.key === 'damage' || e.key === 'multiHit') c *= dMult;
     return sum + c;
-  }, 0);
+  }, 0) * aMult;
   const stats = statPower(cardData || {});
   const used = effectPower + stats;
   const affordable = affordablePower(rarity, cardData ? cardData.cost : 0, cardType);
@@ -655,6 +662,9 @@ export function enforcePowerBudget(cardData, skill) {
   //    사이클(기생·성장)도 본체에 못 걸리므로 bodyStatus 할증을 받지 않는다 (DECISIONS #104)
   if (out.bodyStatus && out.statusEffect
       && (BLOCKING_STATUSES.has(out.statusEffect.type) || BODY_BLOCKED_STATUSES.has(out.statusEffect.type))) delete out.bodyStatus;
+  // 💰 활성 비용 — 모르는 값이면 지운다 (DECISIONS #158). 남겨 두면 `readActivationCost`가
+  //    'none'으로 읽어 동작은 맞지만, 저장된 값과 읽히는 값이 갈린 상태가 남는다. 멱등하다.
+  if (out.activationCost !== undefined && !isActivationCost(out.activationCost)) delete out.activationCost;
   // 🌾 버프 사이클(공생·결실)은 **내 몸에 받아들이는** 것이라 숙주가 될 수 있는 몸만 들고 다닌다.
   //    실행 시에 막으면 손에 든 순간부터 죽은 카드가 되므로 **설계 시**에 뗀다 (규칙 119).
   //    ⚠️ 멱등하다: 한 번 떼면 두 번째 호출에서는 걸릴 것이 없다.
@@ -1200,11 +1210,15 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
   }
   if (skill.directAttack) parts.push('직접 공격 — 상대 전장을 무시하고 본체를 친다');
 
+  // 💰 활성 비용은 **맨 앞**에 적는다 (DECISIONS #158). 안 적으면 손이 비었을 때
+  //    조용히 불발하는 카드가 되고, 플레이어는 왜 안 터지는지 알 수 없다 (규칙 24·71).
+  const costPrefix = describeActivationCost(skill);
+
   // 🪤 함정은 **언제 터지는지**가 효과만큼 중요하다.
   //    조건 없이 "적 1체에게 12 피해"만 적으면 플레이어가 세트할 판단을 못 한다.
   if (cardType === 'trap' && parts.length > 0) {
     const spec = TRAP_TRIGGERS[normalizeTrapTrigger(skill.trapTrigger)];
-    if (spec) return flavorRewrite(`${spec.label}: ${parts.join(' · ')}.`);
+    if (spec) return flavorRewrite(`${spec.label}: ${costPrefix ? costPrefix + ' ' : ''}${parts.join(' · ')}.`);
   }
 
   if (parts.length === 0) {
@@ -1214,7 +1228,7 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
     if (skill.flavorText) return String(skill.flavorText);
     return cardType === 'trap' ? flavorRewrite('조건 충족 시 발동합니다.') : '';
   }
-  return flavorRewrite(parts.join(' · ') + '.');
+  return flavorRewrite((costPrefix ? costPrefix + ' ' : '') + parts.join(' · ') + '.');
 }
 
 // ============================================================
