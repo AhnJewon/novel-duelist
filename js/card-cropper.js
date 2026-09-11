@@ -14,6 +14,7 @@ import { CYCLE_ROLES, canSeedCycle, canHostCycle } from './cycle-roles.js';
 import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData } from './config.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
+import { markUserEdits } from './card-user-edits.js';   // ✏️ 고친 항목을 기록 (DECISIONS #138)
 
 // 🃏 카드 일러스트 프레임 **안쪽**(img 요소 박스) 크기 — 카드 205px − 좌우 여백 2×10 − 테두리 2×1 = 183, 높이 135 − 2 = 133.
 //    🐛 처음엔 205×135로 잡아 세로가 11% 어긋났다(실측 h 0.244 vs 0.274). 미리보기 카드가 있으면 그 DOM에서 직접 잰다.
@@ -408,6 +409,9 @@ function readCardInfoEdits(card) {
 }
 
 function applyCardInfoEdits(card, changes) {
+  // ✏️ **고쳤다는 사실**을 카드에 남긴다. 이게 없으면 기본 카드 마이그레이션이 v1 문구로
+  //    추측할 수밖에 없고, 표가 없는 종족·역할·플레이버는 조용히 초기화된다 (DECISIONS #138).
+  markUserEdits(card, changes);
   if (changes.name) card.name = changes.name;
   if (changes.title !== undefined) card.title = changes.title;
   if (changes.flavorText !== undefined) {

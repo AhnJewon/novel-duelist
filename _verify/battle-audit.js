@@ -20,6 +20,8 @@
 //      → 엔진 모듈은 접미사 없이 import한다.
 
 import { state } from '/js/storage.js';
+import * as ST from '/js/storage.js';                         // 💾 기본 카드 새로고침 (유저 수정 보존)
+import * as CUE from '/js/card-user-edits.js';                // ✏️ 유저가 고친 항목 기록
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
          selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
@@ -2570,6 +2572,58 @@ function suiteStarterCards() {
     return spec && spec.defaultValue > 0 && !(st.value > 0);
   });
   check(S, '위력이 곧 효과인 상태이상에 0이 없다', zero.length === 0, zero.map(c => c.name).join(', '));
+
+  // ⑩ 🐛 유저가 고친 것이 부팅 때 지워졌다 (DECISIONS #138)
+  //
+  //    크롭 모달은 이름·영문 제목·플레이버·종족·역할을 고칠 수 있게 열려 있다(#100·#131).
+  //    그런데 기본 카드 새로고침은 **이름·제목만** 남기고 나머지를 정의로 되돌렸다.
+  //    게다가 종족을 고치면 그 차이가 `needsRefresh`를 참으로 만들어 **수정이 스스로
+  //    초기화를 부른다.** 실측으로 재현했다: 종족 beast → human, 역할·플레이버 소실.
+  if (typeof ST.refreshStarterCards !== 'function') {
+    check(S, 'refreshStarterCards가 노출된다 (검사 가능해야 한다)', false, '없음');
+  } else {
+    const def = list[0];
+    const otherRace = Object.keys(RC.RACE_CONFIG).find(k => k !== (def.races || [])[0]) || 'beast';
+    const edited = () => {
+      const c = JSON.parse(JSON.stringify(def));
+      c.name = '내가 붙인 이름';
+      c.title = 'My Title';
+      c.races = [otherRace];
+      c.cycleRole = 'host';
+      if (c.skills && c.skills[0]) c.skills[0].flavorText = '내가 쓴 플레이버';
+      if (c.skill) c.skill.flavorText = '내가 쓴 플레이버';
+      CUE.markUserEdits(c, { name: 1, title: 1, races: 1, cycleRole: 1, flavorText: 1 });
+      return c;
+    };
+
+    const c1 = edited();
+    ST.refreshStarterCards([c1]);
+    check(S, '유저가 고친 이름·제목이 남는다',
+      c1.name === '내가 붙인 이름' && c1.title === 'My Title', `${c1.name} / ${c1.title}`);
+    check(S, '유저가 고친 종족이 남는다 (수정이 스스로 초기화를 부르지 않는다)',
+      JSON.stringify(c1.races) === JSON.stringify([otherRace]), JSON.stringify(c1.races));
+    check(S, '유저가 고친 사이클 역할이 남는다', c1.cycleRole === 'host', `${c1.cycleRole}`);
+    check(S, '유저가 쓴 플레이버가 남는다',
+      CUE.readFlavorText(c1) === '내가 쓴 플레이버', `${CUE.readFlavorText(c1)}`);
+    check(S, '유저 수정 기록 자체도 지워지지 않는다',
+      CUE.isUserEdited(c1, 'races') === true, JSON.stringify(c1.userEdited));
+
+    // 반대쪽: 유저가 **안 고친** 카드는 정의가 바뀌면 그대로 갱신돼야 한다 (#110이 살아 있는가)
+    const stale = JSON.parse(JSON.stringify(def));
+    stale.cost = (def.cost || 1) + 3;
+    stale.attack = (def.attack || 0) + 7;
+    ST.refreshStarterCards([stale]);
+    check(S, '유저가 안 고친 카드는 여전히 정의로 갱신된다',
+      stale.cost === def.cost && stale.attack === def.attack,
+      `cost ${stale.cost}/${def.cost} atk ${stale.attack}/${def.attack}`);
+
+    // 유저가 고친 카드라도 **규칙(수치·효과)**은 정의를 따른다 — 고칠 수 있는 건 문구·종족뿐이다
+    const c2 = edited();
+    c2.cost = (def.cost || 1) + 3;
+    ST.refreshStarterCards([c2]);
+    check(S, '유저 수정이 있어도 수치는 정의로 갱신된다',
+      c2.cost === def.cost && c2.name === '내가 붙인 이름', `cost ${c2.cost}/${def.cost} name ${c2.name}`);
+  }
 }
 
 // ============================================================

@@ -928,3 +928,19 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     정직한 줄**에 걸려 검사가 헛통과합니다 — 실제로 `sacrificeStrike`가 그렇게 통과했습니다.
     `'바쳐 %d 피해!'`처럼 그 줄만 가리키는 앞말을 붙이세요.
     → [DECISIONS #137](docs/DECISIONS.md)
+
+176. **유저가 고친 항목은 "추측"하지 말고 `card.userEdited`에 기록하세요** (`js/card-user-edits.js`).
+    🐛 기본 카드 마이그레이션이 v1 문구 표로 추측하다가, 표가 없는 **종족·역할·플레이버를
+    조용히 초기화**했습니다. 게다가 종족 차이를 "정의가 바뀌었다"로 읽어 **유저의 수정이
+    스스로 초기화를 불렀습니다.** 크롭 모달에 편집 칸을 추가하면
+    `USER_EDITABLE_CARD_FIELDS`에도 넣으세요 — 빠지면 그 항목만 조용히 사라집니다.
+    → [DECISIONS #138](docs/DECISIONS.md)
+
+177. **"정의에 없는 키를 지우는" 루프는 유저 데이터를 함께 지웁니다.** 기본 카드 새로고침이
+    그렇게 도는데, 일러스트·프롬프트 명세처럼 **기록(`userEdited`)도 명시적으로 되살려야**
+    다음 부팅에 또 지워지지 않습니다. → [DECISIONS #138](docs/DECISIONS.md)
+
+178. **부팅 마이그레이션을 함수로 꺼내세요 — 인라인이면 하네스가 못 봅니다.**
+    `refreshStarterCards(cards)`가 `loadInitialData` 안에 있어서 이 버그가 700항목을
+    통과했습니다. 마이그레이션은 "유저 것이 살아남는가"와 "그래도 정의는 갱신되는가"를
+    **양쪽 다** 검사해야 합니다. → [DECISIONS #138](docs/DECISIONS.md)

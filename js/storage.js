@@ -2,6 +2,8 @@
 
 import { DEFAULT_STARTER_CARDS } from './data.js';
 import { ensureCopiesField, loadDust, MAX_CARD_COPIES } from './card-copies.js';
+// ✏️ 유저가 고친 항목은 마이그레이션이 건드리지 않는다 (DECISIONS #138)
+import { isUserEdited, captureUserEdits, applyUserEdits } from './card-user-edits.js';
 
 /**
  * 기본 카드 규칙 판. **판단 기준이 아니다** — 언제 갈렸는지 남기는 기록용이다 (DECISIONS #110).
@@ -10,6 +12,62 @@ import { ensureCopiesField, loadDust, MAX_CARD_COPIES } from './card-copies.js';
  *    v1 문구와 다르면 "유저가 고쳤다"로 보고 남기는 방식이기 때문이다.
  */
 export const STARTER_RULES_VERSION = 2;
+
+/**
+ * ⚖️ 저장된 기본 카드를 새 정의로 갈아준다 (DECISIONS #110).
+ *
+ * `loadInitialData` 안에 인라인으로 있던 것을 꺼냈다 — 하네스가 부를 수 있어야
+ * "유저가 고친 것이 살아남는가"를 검사할 수 있다 (DECISIONS #138).
+ *
+ * @returns 갱신한 장수
+ */
+export function refreshStarterCards(cards) {
+  const RULE_FIELDS = ['cardType', 'cost', 'attack', 'defense', 'hp', 'rarity', 'element'];
+  const needsRefresh = (card, def) => {
+    for (const k of RULE_FIELDS) if (JSON.stringify(card[k]) !== JSON.stringify(def[k])) return true;
+    // 🧬 종족은 유저가 고칠 수 있게 열려 있다 (#131). 고친 카드에서 이 차이는 "정의가 바뀌었다"가
+    //    **아니다** — 그렇게 읽으면 수정이 스스로 초기화를 부른다 (🐛 실측 → DECISIONS #138).
+    if (!isUserEdited(card, 'races')
+        && JSON.stringify(card.races || []) !== JSON.stringify(def.races || [])) return true;
+    const a = (card.skills && card.skills[0]) || {};
+    const b = (def.skills && def.skills[0]) || {};
+    for (const k of Object.keys(b)) {
+      if (k === 'description' || k === 'name' || k === 'flavorText') continue;   // 문구는 유저 몫
+      if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) return true;
+    }
+    return false;
+  };
+
+  let changed = 0;
+  (cards || []).forEach(card => {
+    const def = DEFAULT_STARTER_CARDS.find(s => s.id === card.id);
+    if (!def || !needsRefresh(card, def)) return;
+    // ✏️ 유저가 고쳤다고 **기록된** 것은 값 그대로 되돌려 놓는다 (추측하지 않는다).
+    const userSnap = captureUserEdits(card);
+    const userMarks = card.userEdited ? { ...card.userEdited } : null;
+    // 📜 기록이 생기기 전에 고친 카드를 위해 v1 문구 추측은 폴백으로 남긴다.
+    const v1 = STARTER_V1_TEXT[card.id];
+    const keptName = (v1 && card.name && card.name !== v1.name) ? card.name : def.name;
+    const keptTitle = (v1 && card.title && card.title !== v1.title) ? card.title : def.title;
+    const art = { imageUrl: card.imageUrl, crop: card.crop, prompt: card.prompt, promptSpec: card.promptSpec };
+
+    const fresh = JSON.parse(JSON.stringify(def));
+    Object.keys(card).forEach(k => { if (!(k in fresh)) delete card[k]; });
+    Object.assign(card, fresh);
+    card.name = keptName;
+    card.title = keptTitle;
+    if (art.imageUrl) card.imageUrl = art.imageUrl;
+    if (art.crop) card.crop = art.crop;
+    if (art.prompt) card.prompt = art.prompt;
+    if (art.promptSpec) card.promptSpec = art.promptSpec;   // 🖼️ 유저가 적은 프롬프트 명세는 보존 (DECISIONS #120)
+    // ⚠️ 기록 자체도 정의에 없는 키라 위 삭제 루프가 지운다 — 되살려야 다음 부팅에도 지켜진다.
+    if (userMarks) card.userEdited = userMarks;
+    applyUserEdits(card, userSnap);
+    card._starterRules = STARTER_RULES_VERSION;
+    changed++;
+  });
+  return changed;
+}
 
 /** v1(예산 개편 전) 기본 문구. 유저가 이름을 고쳤는지 판별하는 **유일한** 근거다. */
 const STARTER_V1_TEXT = {
@@ -213,38 +271,7 @@ export async function loadInitialData() {
     //    그래서 번호가 아니라 **정의와 실제로 다른가**를 본다 — 자기 교정되고 판 번호를 올릴 필요가 없다.
     //    수치·효과는 유저가 고칠 수 없으므로(고칠 수 있는 건 이름·플레이버·일러스트뿐 — #100 ⑦)
     //    다르면 곧 "정의가 바뀌었다"는 뜻이다.
-    const RULE_FIELDS = ['cardType', 'cost', 'attack', 'defense', 'hp', 'rarity', 'element'];
-    const needsRefresh = (card, def) => {
-      for (const k of RULE_FIELDS) if (JSON.stringify(card[k]) !== JSON.stringify(def[k])) return true;
-      if (JSON.stringify(card.races || []) !== JSON.stringify(def.races || [])) return true;
-      const a = (card.skills && card.skills[0]) || {};
-      const b = (def.skills && def.skills[0]) || {};
-      for (const k of Object.keys(b)) {
-        if (k === 'description' || k === 'name' || k === 'flavorText') continue;   // 문구는 유저 몫
-        if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) return true;
-      }
-      return false;
-    };
-    loadedCards.forEach(card => {
-      const def = DEFAULT_STARTER_CARDS.find(s => s.id === card.id);
-      if (!def || !needsRefresh(card, def)) return;
-      const v1 = STARTER_V1_TEXT[card.id];
-      const keptName = (v1 && card.name && card.name !== v1.name) ? card.name : def.name;
-      const keptTitle = (v1 && card.title && card.title !== v1.title) ? card.title : def.title;
-      const art = { imageUrl: card.imageUrl, crop: card.crop, prompt: card.prompt, promptSpec: card.promptSpec };
-
-      const fresh = JSON.parse(JSON.stringify(def));
-      Object.keys(card).forEach(k => { if (!(k in fresh)) delete card[k]; });
-      Object.assign(card, fresh);
-      card.name = keptName;
-      card.title = keptTitle;
-      if (art.imageUrl) card.imageUrl = art.imageUrl;
-      if (art.crop) card.crop = art.crop;
-      if (art.prompt) card.prompt = art.prompt;
-      if (art.promptSpec) card.promptSpec = art.promptSpec;   // 🖼️ 유저가 적은 프롬프트 명세는 보존 (DECISIONS #120)
-      card._starterRules = STARTER_RULES_VERSION;
-      cardsUpdated = true;
-    });
+    if (refreshStarterCards(loadedCards) > 0) cardsUpdated = true;
 
     // 🃏 매수 필드 보정 — 스타터 카드는 3장씩 지급한다.
     //    덱 최대 편성이 3장이라 스타터만으로도 중복 덱을 짤 수 있어야 한다.
