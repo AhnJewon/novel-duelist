@@ -17,7 +17,7 @@ import { comboStatusGuide, comboStatusEnum } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
 import { isCardSex } from './card-sex.js';        // ⚥ 성별 축 (DECISIONS #140)
-import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement } from './card-naming.js';
+import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement, MAX_CARD_NAME_LEN, rollNameShape } from './card-naming.js';
 import { battleRng, seedBattleRng } from './rng.js';
 import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD_COPIES } from './card-copies.js';
 import { applyLlmDescription } from './card-describe.js';
@@ -641,8 +641,8 @@ ${comboStatusGuide()}
 
 Guidelines (100% CREATIVE FREEDOM):
 - You have complete freedom to invent any original character, monster, spell, or relic.
-- Invent a concise, authentic Korean card name (strictly 2 to 4 Korean words, MAXIMUM 12 Korean characters). Do NOT use repetitive formulas or rigid templates.
-${buildNamingRule(cardType)}
+- Invent an evocative, authentic Korean card name (up to ${MAX_CARD_NAME_LEN} Korean characters). Vary the shape every time — length, rhythm, and structure.
+${buildNamingRule(cardType, rollNameShape(cardType))}
 - Strict integer values only (NEVER use % percentages).
 - Assign to an existing archetype above or create a new archetype keyword ("themeName", "themeKeyword", "themeComboAction": "${comboActionEnum()}").
 ${packDirective}

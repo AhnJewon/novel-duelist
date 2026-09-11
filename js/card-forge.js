@@ -16,7 +16,7 @@ import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_C
 import { isCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
 import { isCardSex } from './card-sex.js';                     // ⚥ 성별 축 (DECISIONS #140)
 import { escapeHtml } from './dom-utils.js';   // 셀렉트 옵션에 팩 이름이 들어간다 (금지사항 3)
-import { buildNamingRule, nameMatchesType, fixCardName, retuneNameToElement } from './card-naming.js';
+import { buildNamingRule, nameMatchesType, fixCardName, retuneNameToElement, MAX_CARD_NAME_LEN, rollNameShape } from './card-naming.js';
 import { validateCardPlan, buildRetryDirective, validateRequestedEffects } from './card-validator.js';
 import { applyLlmDescription } from './card-describe.js';
 import { proposeArchetype } from './archetype-proposal.js';
@@ -253,7 +253,7 @@ Design an authentic, natural, original fantasy TCG card of type: "${targetType}"
 
 CRITICAL CARD NAMING & 100% CREATIVE FREEDOM:
 - You have 100% creative freedom to invent any character, beast, magic, relic, lore, or concept you desire.
-- Invent a concise, authentic Korean card name (strictly 2 to 4 Korean words, MAXIMUM 12 Korean characters).
+- Invent an evocative, authentic Korean card name (up to ${MAX_CARD_NAME_LEN} Korean characters). Vary the shape every time — length, rhythm, and structure.
   * ❌ NEVER output long rambling descriptive sentences or fixed slot templates.
   * ✅ Use clean, authentic TCG names with original proper nouns or evocative titles (e.g. "달그림자 암살자 카엘", "황혼의 대마도사", "뇌제 발키리", "시간 왜곡의 비전", "아포칼립스").
 - The English "title" should be a clean, stylish localization of the Korean name.
@@ -395,7 +395,7 @@ TCG Archetype Combo Design Philosophy:
 - DO NOT use simple generic stat addition (+2 attack autochess style). Design true TCG combo mechanics!
 
 CARD NAME RULE (카드 타입과 이름이 어긋나면 안 된다):
-${buildNamingRule(targetType)}
+${buildNamingRule(targetType, rollNameShape(targetType))}
 
 🪤 반응형 효과는 **함정 전용**이다 (가장 자주 어기는 규칙):
 - ❌ 소환수/주문/건축물에 "상대가 ~할 때마다", "적이 ~를 내면", "공격받으면" 같은

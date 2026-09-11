@@ -4,7 +4,7 @@ import { state, dbLoad, dbSave, saveCardsToStorage, saveActiveDeckToStorage } fr
 import { DEFAULT_THEME_ARCHETYPES } from './data.js';
 import { runArchetypeCombo, normalizeComboAction, inferComboActionFromText } from './archetype-combos.js';
 import { evaluateCardPower, sanitizeAndClampCardData } from './config.js';
-import { nameMatchesType, fixCardName, forceTypeHead } from './card-naming.js';
+import { nameMatchesType, fixCardName, forceTypeHead, MAX_CARD_NAME_LEN } from './card-naming.js';
 import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론 (DECISIONS #140)
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
@@ -781,7 +781,7 @@ export function cleanCardName(cardName = '') {
 
 // 구버전 호환 별칭 (theme 인자는 무시된다)
 /** 카드 이름 길이 상한. LLM이 프롬프트의 "12자 이내"를 자주 어긴다. */
-const MAX_CARD_NAME_LEN = 16;
+// 📏 작명 상한은 card-naming.js 한 곳에서 나온다 (규칙 26) — 프롬프트도 같은 값을 읽는다
 
 /**
  * 카드명 정리 + **카드군 이름 중복 제거**.

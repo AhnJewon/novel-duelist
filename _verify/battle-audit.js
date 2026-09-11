@@ -2378,7 +2378,7 @@ function suiteRoleAndCount() {
 // ============================================================
 // 🏷️ 이름·카드군 정합 — 이름이 소속과 어긋나면 안 된다  → DECISIONS #112
 // ============================================================
-function suiteNameCoherence() {
+async function suiteNameCoherence() {
   const S = '이름 정합';
   const retune = CN.retuneNameToElement;
   if (typeof retune !== 'function') {
@@ -2459,6 +2459,75 @@ function suiteNameCoherence() {
   check(S, '관계없는 이름은 건드리지 않는다',
     ek('심연의 그림자단 암살자', 천계, 'unit') === '심연의 그림자단 암살자',
     ek('심연의 그림자단 암살자', 천계, 'unit'));
+
+  // ⑦ 작명 **지시문**이 LLM을 좁히지 않는가 (DECISIONS #148).
+  //    유저 지적: *"너무 멋없는 이름만 자꾸 나오네. 규칙이 LLM의 성능을 막는 느낌이야."*
+  //    맞았다. 예시가 전부 한 모양(`A의 B C`)이라 4B 모델이 그 틀을 복사했다 —
+  //    바로 윗줄이 "Do NOT use repetitive formulas"인데 예시가 정반대를 가르치고 있었다.
+  const TYPES = ['unit', 'spell', 'structure', 'trap'];
+  for (const t of TYPES) {
+    const rule = CN.buildNamingRule(t);
+    const 예시 = [...rule.matchAll(/"([^"]+)"/g)].map(m => m[1]);
+    check(S, `${t} 작명 예시가 3개 이상이다`, 예시.length >= 3, JSON.stringify(예시));
+    // 🐛 예시가 전부 "A의 B"면 그게 곧 템플릿이다 — 모델은 부정문보다 예시를 따른다
+    check(S, `${t} 작명 예시가 한 가지 틀이 아니다 ("…의 …" 아닌 것이 있다)`,
+      예시.some(e => !/의\s/.test(e)), JSON.stringify(예시));
+    // 규칙 157 — 4B 모델에게 금지어를 **나열**하지 않는다 (프라이밍 + 주의 낭비)
+    check(S, `${t} 작명 규칙이 금지어를 나열하지 않는다`,
+      !/금지:.*?,.*?,.*?,.*?,/.test(rule), rule);
+    check(S, `${t} 작명 규칙이 타입을 밝힌다 (회귀 방지)`,
+      rule.includes(CN.getNamingSpec(t).label), rule);
+    // 🎨 첫 예시가 가장 세다 — 그 자리가 소유격이면 모델은 계속 "A의 B"를 쓴다.
+    //    실측: 예시를 다양하게 바꾼 뒤에도 팩 5장이 전부 "~의 ~"였다.
+    check(S, `${t} 첫 예시가 소유격(A의 B)이 아니다`,
+      예시.length > 0 && !/의\s/.test(예시[0]), JSON.stringify(예시[0]));
+    // 모양에 **이름**을 붙여 선택지로 준다 — 예시만 나열하면 모델이 평균을 낸다
+    check(S, `${t} 규칙이 이름의 모양을 이름으로 부른다`,
+      /소유격/.test(rule) && /관형절/.test(rule), rule);
+
+    // 🎲 **코드가 굴려 사실로 지시한다** (규칙 108·123). 메뉴를 주면 4B 모델은
+    //    가장 익숙한 틀로 수렴한다 — 실측: 모양 다섯 개를 나열해도 팩 5장이 전부 소유격.
+    if (typeof CN.rollNameShape !== 'function') {
+      check(S, `${t} 이름 모양 추첨이 노출된다`, false, '없음');
+    } else {
+      const keys = CN.getNamingSpec(t).samples.map(([k]) => k);
+      const rolled = Array.from({ length: 400 }, () => CN.rollNameShape(t));
+      check(S, `${t} 추첨이 표에 있는 모양만 낸다`,
+        rolled.every(k => keys.includes(k)), JSON.stringify([...new Set(rolled)]));
+      check(S, `${t} 추첨이 모든 모양을 낸다 (한 틀로 쏠리지 않는다)`,
+        keys.every(k => rolled.includes(k)),
+        JSON.stringify(keys.filter(k => !rolled.includes(k))));
+      // 모양을 지정하면 지시문은 **그 하나만** 말한다 (메뉴가 아니라 사실)
+      for (const k of keys) {
+        const one = CN.buildNamingRule(t, k);
+        const 예 = [...one.matchAll(/"([^"]+)"/g)].map(m => m[1]);
+        // ⚠️ 모양 이름은 **배정 줄에서만** 찾는다. 안내 문구에도 같은 낱말이 들어 있어서
+        //    (소환수 guide의 "직책·종족·고유명…") 전체 문자열로 보면 헛失敗한다 — 내 검사 결함이었다.
+        const 배정줄 = (one.split('\n').find(l => l.includes('이름의 모양')) || '');
+        check(S, `${t}/${k}: 지시문이 배정된 모양 하나만 말한다`,
+          예.length === 1 && 배정줄.includes(k) && !keys.filter(x => x !== k).some(x => 배정줄.includes(x)),
+          `${배정줄} | 예시 ${JSON.stringify(예)}`);
+      }
+    }
+  }
+  // 소환수는 코드가 "직책·종족으로 끝나라"를 **요구하지 않는다**(블랙리스트 판정).
+  // 지시문만 "반드시"라고 말하면 모델을 근거 없이 좁힌다.
+  check(S, '소환수 규칙이 코드가 요구하지 않는 것을 "반드시"로 강요하지 않는다',
+    !/반드시.*끝낼 것/.test(CN.buildNamingRule('unit')), CN.buildNamingRule('unit'));
+  check(S, '고유명사로 끝나는 소환수 이름은 실제로 통과한다 (지시문과 코드가 일치)',
+    CN.nameMatchesType('잿불의 사냥개 카엘', 'unit') === true &&
+    CN.nameMatchesType('무쇠 파수꾼', 'unit') === true);
+
+  // 📏 이름 길이 상한이 **한 곳**에서 나온다 (규칙 26).
+  //    🐛 프롬프트는 "MAXIMUM 12 Korean characters"인데 코드 상한은 16이었다 —
+  //       모델에게 4글자를 괜히 덜 준 셈이다.
+  check(S, '이름 길이 상한이 노출된다', Number.isFinite(CN.MAX_CARD_NAME_LEN), `${CN.MAX_CARD_NAME_LEN}`);
+  for (const f of ['/js/card-pack.js', '/js/card-forge.js']) {
+    const s = await fetch(f, { cache: 'reload' }).then(r => r.text());
+    check(S, `${f.split('/').pop()}의 이름 길이 지시가 상한에서 파생된다`,
+      !/MAXIMUM 12 Korean characters/.test(s) && /MAX_CARD_NAME_LEN/.test(s),
+      (s.match(/Invent a concise[^\n]*/) || ['없음'])[0]);
+  }
 }
 
 // ============================================================
