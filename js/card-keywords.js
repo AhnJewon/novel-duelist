@@ -31,3 +31,64 @@ export function readDirectAttack(card) {
   const skill = skillOf(card);
   return !!(skill && skill.directAttack);
 }
+
+// ============================================================
+// 🔑 키워드 표 — 이 파일의 본래 일 (DECISIONS #150)
+// ------------------------------------------------------------
+// 유저 요청: *"키워드 카드군 같은 것도 좋을 것 같은데?"*
+//
+// 이 파일은 "카드가 가진 **규칙 변경 키워드**를 읽는 단일 소스"라고 스스로 적어 놓고
+// `readDirectAttack` 하나만 갖고 있었다. 나머지 키워드는 각자 스킬 필드를 직접 읽었고,
+// 그래서 **"이 카드가 무슨 키워드를 갖는가"를 묻는 방법이 없었다.**
+//
+// 표가 생기면 `comboScope: 'keyword'`가 성립한다 — 카드군·속성·종족을 넘나들어
+// **관통 덱 · 흡혈 덱 · 드로우 덱**이 만들어진다. 유희왕의 "카운터 함정" 묶음 같은 자리다.
+//
+// ⚠️ 여기 담는 것은 **플레이어에게 뱃지로 보이는** 것만이다. 안 보이는 것으로 덱을 묶으면
+//    무엇이 기여하는지 알 수 없다 (규칙 71).
+// ⚠️ 값의 문턱을 표에 적는다 — `multiHit: 1`은 연타가 아니다.
+// ============================================================
+export const CARD_KEYWORDS = {
+  multiHit:     { label: '연타',     has: (s) => (parseInt(s.multiHit) || 1) > 1 },
+  lifesteal:    { label: '흡혈',     has: (s) => (parseFloat(s.lifestealPercent) || 0) > 0 },
+  pierceShield: { label: '실드 관통', has: (s) => s.pierceShield === true },
+  crit:         { label: '치명타',   has: (s) => (parseFloat(s.critChance) || 0) > 0 },
+  drawCards:    { label: '드로우',   has: (s) => (parseInt(s.drawCards) || 0) > 0 },
+  manaGain:     { label: '마나 수급', has: (s) => (parseInt(s.manaGain) || 0) > 0 },
+  doubleCast:   { label: '더블캐스트', has: (s) => s.doubleCastNext === true },
+  invulnerable: { label: '무적',     has: (s) => (parseInt(s.invulnerableTurns) || 0) > 0 },
+  execute:      { label: '처형',     has: (s) => (parseFloat(s.executeThreshold) || 0) > 0 },
+  destroy:      { label: '파괴',     has: (s) => (parseInt(s.destroy) || 0) > 0 },
+  searchDeck:   { label: '덱 서치',  has: (s) => (parseInt(s.searchDeck) || 0) > 0 },
+  summonToken:  { label: '토큰 소환', has: (s) => (parseInt(s.summonToken) || 0) > 0 },
+  // ⚠️ 직접공격은 최상위와 skill 양쪽에 산다 — 그래서 카드를 함께 본다 (위 주석 참고)
+  directAttack: { label: '직접공격',  has: (s, card) => readDirectAttack(card) }
+};
+
+export const CARD_KEYWORD_KEYS = Object.keys(CARD_KEYWORDS);
+
+export function isCardKeyword(key) {
+  return Object.prototype.hasOwnProperty.call(CARD_KEYWORDS, key);
+}
+
+/** 이 카드가 가진 키워드 키 목록. 없으면 빈 배열. */
+export function readCardKeywords(card) {
+  if (!card) return [];
+  const s = skillOf(card) || {};
+  return CARD_KEYWORD_KEYS.filter(k => {
+    try { return !!CARD_KEYWORDS[k].has(s, card); } catch (e) { return false; }
+  });
+}
+
+/** 이 카드가 그 키워드를 갖는가. 모르는 키는 **항상 false**다 (아래 주석 참고). */
+export function hasCardKeyword(card, key) {
+  // 🐛 모르는 키에 true를 돌려주면 `comboScope: 'keyword'`가 `any`와 같아지면서
+  //    위력 배수만 높은 상위호환이 된다. 안 밝혔으면 아무도 기여하지 않는다.
+  if (!isCardKeyword(key)) return false;
+  return readCardKeywords(card).includes(key);
+}
+
+/** 사람이 읽는 이름 (뱃지·안내문이 같은 표를 읽는다 — 규칙 147과 같은 사정) */
+export function describeCardKeyword(key) {
+  return isCardKeyword(key) ? CARD_KEYWORDS[key].label : '';
+}

@@ -12,7 +12,7 @@ import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlay
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
-         comboTriggerGuide, comboScalingGuide } from './archetype-identity.js';
+         comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
 import { isCardSex } from './card-sex.js';                     // ⚥ 성별 축 (DECISIONS #140)
@@ -320,15 +320,12 @@ ${knownThemes}
 ${comboActionGuide()}
 - "comboTrigger" (언제 발동) — 표에서 파생된다 (규칙 168):
 ${comboTriggerGuide()}
-- "comboScope" (무엇에 반응하는가) — 이게 덱 컨셉을 결정한다:
-  * "archetype" 같은 카드군에만 반응 (위력 100%) — 정체성이 가장 뚜렷한 카드군
-  * "element"   같은 속성이면 카드군이 달라도 반응 (위력 80%) — **속성 덱**이 성립
-  * "race"      같은 종족이면 카드군이 달라도 반응 (위력 85%) — **종족 덱**이 성립. 종족 없는 카드는 기여 못 함
-  * "cardType"  같은 카드 타입에만 반응 (위력 80%) — **소환수 덱 / 주문 덱 / 함정 덱**이 성립
-                이때 "comboScopeValue"에 unit|spell|structure|trap 중 하나를 지정
-  * "any"       아무 아군 카드나 반응 (위력 60%) — **범용 카드 중심 덱**이 성립
+- "comboScope" (무엇에 반응하는가) — 이게 덱 컨셉을 결정한다. 표에서 파생된다 (규칙 199):
+${comboScopeGuide()}
   💡 범위가 넓을수록 위력이 낮아진다. 조건이 쉬운 만큼 값을 치르는 것이다.
   💡 element / cardType / any를 쓰면 범용 카드도 연계에 기여하므로 덱 구성이 다양해진다.
+  💡 "keyword"는 **소속이 아니라 하는 일**로 묶는다 — 관통 덱·흡혈 덱·드로우 덱.
+     "comboScopeValue"를 반드시 키워드 키로 적을 것. 안 적으면 카드군 범위로 내려간다.
 - "comboStatus" (무슨 상태이상) — inflict·spread·harvest 액션이 읽는다. 카드군 컨셉에 맞게 고르라:
 ${comboStatusGuide()}
   💡 "역병" 카드군이면 poison, "뇌전"이면 shock, "부패"면 corrosion, "기생충"이면 parasite처럼

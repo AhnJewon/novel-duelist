@@ -81,6 +81,7 @@ import { describeSkillFromData, sanitizeAndClampCardData, evaluateCardPower,
 // 기대값을 숫자로 박으면 튜닝할 때마다 검사가 깨진다 — 상수에서 유도한다.
 const 스텝딜 = (v) => Math.max(1, Math.round(v * BOSS_STEP_DAMAGE_MULT));
 import { readDirectAttack } from '/js/card-keywords.js';
+import * as CK from '/js/card-keywords.js';                   // 🔑 키워드 카드군 (DECISIONS #150)
 import { attachCardDetail, hideCardDetail } from '/js/card-detail.js';
 
 // ── 결과 수집 ────────────────────────────────────────────────
@@ -1110,11 +1111,14 @@ async function suiteCombos() {
       (s.match(/"comboTrigger"[^\n]*/) || ['없음'])[0]);
   }
 
-  // ── 범위 4종: 위력 배수
+  // ── 범위 전종: 위력 배수 (표를 순회한다 — 범위를 추가하면 검사가 따라온다)
+  //    🔑 `comboScopeValue`는 범위마다 뜻이 다르다: cardType은 카드 타입, keyword는 키워드 키.
+  const SCOPE_VALUE = { cardType: 'unit', keyword: 'pierceShield' };
   for (const scope of Object.keys(COMBO_SCOPES)) {
     resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
     const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
-    runArchetypeCombo(themeOf({ comboAction: 'chainDamage', comboScope: scope, comboScopeValue: 'unit' }),
+    runArchetypeCombo(themeOf({ comboAction: 'chainDamage', comboScope: scope,
+                                comboScopeValue: SCOPE_VALUE[scope] || 'unit' }),
       src, state, BE.__test.helpers());
     const dmg = 999 - state.currentBoss.currentHp;
     const want = Math.max(1, Math.round(6 * SCOPE_POWER_MULT[scope]));
@@ -1133,6 +1137,83 @@ async function suiteCombos() {
   check(S, 'cardType: 지정 타입만', belongsToTheme({ cardType: 'spell' }, tc) === true &&
     belongsToTheme({ cardType: 'unit' }, tc) === false);
   check(S, 'any: 전부 포함', belongsToTheme({ name: 'zzz' }, themeOf({ comboScope: 'any' })) === true);
+
+  // 🔑 키워드 카드군 (DECISIONS #150) — 유저 요청: "키워드 카드군 같은 것도 좋을 것 같은데?"
+  //    카드군·속성·종족을 넘나들고 **가진 규칙 키워드**로 묶인다: 관통 덱·흡혈 덱·드로우 덱.
+  if (typeof CK.readCardKeywords !== 'function' || !CK.CARD_KEYWORDS) {
+    check(S, '키워드 표·판독기가 노출된다', false, '없음');
+  } else {
+    const kws = Object.keys(CK.CARD_KEYWORDS);
+    check(S, '키워드 표가 뱃지로 보이는 것들을 담는다',
+      ['multiHit', 'lifesteal', 'pierceShield', 'drawCards', 'directAttack', 'destroy']
+        .every(k => kws.includes(k)), JSON.stringify(kws));
+    // 판독기: 스킬 필드에서 실제로 읽어 낸다
+    check(S, '관통을 읽는다',
+      CK.readCardKeywords({ skills: [{ pierceShield: true }] }).includes('pierceShield'));
+    check(S, '흡혈을 읽는다',
+      CK.readCardKeywords({ skills: [{ lifestealPercent: 0.3 }] }).includes('lifesteal'));
+    check(S, '연타는 2회 이상일 때만 (multiHit 1은 연타가 아니다)',
+      CK.readCardKeywords({ skills: [{ multiHit: 2 }] }).includes('multiHit') &&
+      !CK.readCardKeywords({ skills: [{ multiHit: 1 }] }).includes('multiHit'));
+    // ⚠️ directAttack은 최상위와 skill 양쪽에 산다 — 한쪽만 읽으면 조용히 무효다
+    check(S, '직접공격은 최상위에 있어도 읽는다',
+      CK.readCardKeywords({ directAttack: true, skills: [{}] }).includes('directAttack') &&
+      CK.readCardKeywords({ skills: [{ directAttack: true }] }).includes('directAttack'));
+    check(S, '효과 없는 카드는 키워드가 없다',
+      CK.readCardKeywords({ skills: [{}] }).length === 0 &&
+      CK.readCardKeywords(null).length === 0);
+
+    const tk = themeOf({ comboScope: 'keyword', comboScopeValue: 'pierceShield' });
+    check(S, 'keyword: 같은 키워드를 가진 카드만 기여한다',
+      belongsToTheme({ name: 'A', skills: [{ pierceShield: true }] }, tk) === true &&
+      belongsToTheme({ name: 'B', skills: [{ lifestealPercent: 0.2 }] }, tk) === false,
+      `관통=${belongsToTheme({ name: 'A', skills: [{ pierceShield: true }] }, tk)}`);
+    check(S, 'keyword: 카드군·속성이 달라도 기여한다 (덱을 넘나든다)',
+      belongsToTheme({ name: 'C', themeId: '다른군', element: 'water', skills: [{ pierceShield: true }] }, tk) === true);
+    // 🐛 `comboScopeValue`는 범위마다 뜻이 다르다. 비었으면 아무도 기여하지 못해야 한다
+    //    (전부 기여하게 두면 `any`와 같아지면서 위력 배수만 높은 상위호환이 된다)
+    check(S, 'keyword: 키워드를 안 밝히면 아무도 기여하지 않는다',
+      belongsToTheme({ name: 'D', skills: [{ pierceShield: true }] },
+        themeOf({ comboScope: 'keyword', comboScopeValue: '' })) === false);
+    check(S, 'keyword: 위력 배수가 정의돼 있다',
+      Number.isFinite(SCOPE_POWER_MULT.keyword), `${SCOPE_POWER_MULT.keyword}`);
+
+    // 🚧 **죽은 카드군 방지** — 범위마다 `comboScopeValue`의 뜻이 다르다.
+    //    🐛 등록부가 `themeData.comboScopeValue || 'unit'`이라, keyword 카드군이 값을 안 주면
+    //       `'unit'`이 들어가고 `hasCardKeyword(card,'unit')`은 늘 false다 →
+    //       **연계가 영영 안 터지는 카드군**이 조용히 만들어진다 (규칙 119: 설계 시에 막는다).
+    if (typeof AI.normalizeComboScopePair !== 'function') {
+      check(S, '범위·값 동시 정규화가 노출된다', false, '없음');
+    } else {
+      const pair = AI.normalizeComboScopePair;
+      check(S, 'keyword + 멀쩡한 키워드는 그대로',
+        JSON.stringify(pair('keyword', 'lifesteal')) === JSON.stringify({ comboScope: 'keyword', comboScopeValue: 'lifesteal' }),
+        JSON.stringify(pair('keyword', 'lifesteal')));
+      for (const bad of ['unit', '', null, '없는키워드']) {
+        const got = pair('keyword', bad);
+        check(S, `keyword + 못 쓰는 값(${JSON.stringify(bad)}) → 범위를 내린다`,
+          got.comboScope !== 'keyword', JSON.stringify(got));
+      }
+      check(S, 'cardType은 타입만 받고 아니면 unit으로',
+        pair('cardType', 'spell').comboScopeValue === 'spell' &&
+        pair('cardType', 'lifesteal').comboScopeValue === 'unit',
+        JSON.stringify([pair('cardType', 'spell'), pair('cardType', 'lifesteal')]));
+      check(S, '값을 안 보는 범위는 건드리지 않는다',
+        pair('element', 'aaa').comboScope === 'element' && pair('any', '').comboScope === 'any');
+    }
+    // 등록 관문이 실제로 그걸 쓰는가 (표만 고치고 관문을 안 고치면 의미가 없다)
+    const asrc = await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text());
+    check(S, '카드군 등록이 범위·값을 함께 정규화한다',
+      /normalizeComboScopePair/.test(asrc) && !/comboScopeValue:\s*themeData\.comboScopeValue\s*\|\|\s*'unit'/.test(asrc),
+      (asrc.match(/comboScopeValue:[^\n]*/) || ['없음'])[0]);
+    // 🔑 키워드 덱이 LLM에게 실제로 제안되는가 (규칙 199 — 죽은 선택지 방지)
+    for (const f of ['/js/card-pack.js', '/js/card-forge.js']) {
+      const s = await fetch(f, { cache: 'reload' }).then(r => r.text());
+      check(S, `${f.split('/').pop()}의 범위 안내가 표에서 파생된다`,
+        /comboScopeGuide\(\)/.test(s) && !/\* "archetype" 같은 카드군에만 반응/.test(s),
+        (s.match(/"comboScope" \(무엇에[^\n]*/) || ['없음'])[0]);
+    }
+  }
 
   // ── 진영 시점 (selfView / foeView)
   resetBoard({ playerHp: 30, playerMaxHp: 50, playerMaxShield: 7,

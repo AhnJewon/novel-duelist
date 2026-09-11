@@ -9,7 +9,7 @@ import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed,
-         normalizeComboScope, describeScope, normalizeComboStatus,
+         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag } from './archetype-identity.js';
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
@@ -397,6 +397,11 @@ export async function registerNewArchetype(themeData) {
     element: themeData.element || 'fire'
   });
 
+  // 🔑 범위·값을 먼저 맞춘다. 못 쓰는 키워드면 범위가 내려가고 이유를 알려 준다 (#150)
+  const scopePair = normalizeComboScopePair(themeData.comboScope, themeData.comboScopeValue);
+  if (scopePair.demoted) console.info(`[카드군] ${trimmedName}: ${scopePair.demoted}`);
+  delete scopePair.demoted;
+
   const newTheme = {
     id: newId,
     name: trimmedName,
@@ -420,12 +425,13 @@ export async function registerNewArchetype(themeData) {
     comboAction: comboAction,
     comboTrigger: normalizeTrigger(themeData.comboTrigger),
     comboScaling: normalizeScaling(themeData.comboScaling),
-    comboScope: normalizeComboScope(themeData.comboScope),
+    // 🔑 범위와 값은 **함께** 정규화한다 (DECISIONS #150). 따로 처리하면 keyword 카드군이
+    //    값을 안 줬을 때 `'unit'`이 들어가 연계가 영영 안 터진다.
+    ...scopePair,
     // 💫 이 카드군이 다루는 상태이상 (inflict·spread·harvest가 읽는다) — DECISIONS #136
     comboStatus: themeData.comboStatus || themeData.themeComboStatus
       ? normalizeComboStatus(themeData.comboStatus || themeData.themeComboStatus)
       : inferComboStatusFromText(`${trimmedName} ${trimmedKeyword} ${themeData.description || themeData.themeComboDesc || ''}`),
-    comboScopeValue: themeData.comboScopeValue || 'unit',
     comboValue: themeData.comboValue || 8,
 
     synergy: {

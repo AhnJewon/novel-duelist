@@ -14,6 +14,8 @@
 // ============================================================
 
 import { readRaces, getAllowedRaces, RACE_CONFIG } from './races.js';   // 🧬 종족 (DECISIONS #106)
+// 🔑 키워드 덱 — card-keywords.js는 import가 0이라 순환이 없다 (DECISIONS #150)
+import { hasCardKeyword, isCardKeyword, CARD_KEYWORDS, CARD_KEYWORD_KEYS } from './card-keywords.js';
 
 /** 서로 상극인 속성 쌍. 단일·이중 카드군은 이 조합을 가질 수 없다. */
 export const ELEMENT_OPPOSITES = {
@@ -414,6 +416,22 @@ export function comboTriggerEnum() { return Object.keys(COMBO_TRIGGERS).join('|'
 export function comboScalingEnum() { return Object.keys(COMBO_SCALINGS).join('|'); }
 export function comboScopeEnum() { return Object.keys(COMBO_SCOPES).join('|'); }
 
+/** 범위가 `comboScopeValue`를 읽는다면 그 값의 선택지. 안 읽으면 빈 문자열. */
+export function comboScopeValueEnum(scope) {
+  if (scope === 'cardType') return CARD_TYPE_SCOPE_VALUES.join('|');
+  if (scope === 'keyword') return CARD_KEYWORD_KEYS.join('|');
+  return '';
+}
+
+export function comboScopeGuide() {
+  return Object.entries(COMBO_SCOPES).map(([k, v]) => {
+    const mult = Math.round((SCOPE_POWER_MULT[k] || 1) * 100);
+    const values = comboScopeValueEnum(k);
+    return `  * "${k}" ${v.label} (위력 ${mult}%) — ${v.desc}`
+      + (values ? `\n      → "comboScopeValue": ${values}` : '');
+  }).join('\n');
+}
+
 /** 조건·비례 선택지 안내문. 프롬프트에 그대로 끼운다 (액션·상태이상 안내와 같은 모양). */
 export function comboTriggerGuide() {
   return Object.entries(COMBO_TRIGGERS)
@@ -519,6 +537,15 @@ export const COMBO_SCOPES = {
       return (card.cardType || 'unit') === want;
     }
   },
+  // 🔑 키워드 덱 — 카드군·속성·종족을 **넘나든다** (DECISIONS #150).
+  //    "관통을 가진 카드끼리", "흡혈을 가진 카드끼리" 반응한다. 유희왕의 "카운터 함정"
+  //    묶음 같은 자리다 — 소속이 아니라 **무엇을 하는 카드인가**로 묶인다.
+  //    ⚠️ 키워드는 예산을 먹으므로 한 덱에 모으기가 속성보다 어렵다. 그래서 감산이 거의 없다.
+  keyword: {
+    label: '같은 규칙 키워드',
+    desc: '지정한 키워드(관통·흡혈·드로우…)를 가진 카드끼리 반응한다. 카드군·속성·종족을 넘나드는 덱이 성립한다. "comboScopeValue"에 키워드 키를 적는다.',
+    match: (card, theme) => hasCardKeyword(card, theme && theme.comboScopeValue)
+  },
   any: {
     label: '모든 아군 카드',
     desc: '무엇이든 기여한다. 범용 카드 중심 덱에 어울린다. 대신 위력이 낮다.',
@@ -528,6 +555,35 @@ export const COMBO_SCOPES = {
 
 export function normalizeComboScope(s) {
   return COMBO_SCOPES[s] ? s : 'archetype';
+}
+
+/** `comboScope: 'cardType'`이 받을 수 있는 값. 표에서 파생되게 한 곳에 둔다. */
+export const CARD_TYPE_SCOPE_VALUES = ['unit', 'spell', 'structure', 'trap'];
+
+/**
+ * 🚧 범위와 그 값을 **함께** 정규화한다 — 못 쓰는 값이면 **범위를 내린다**.
+ *
+ * 🐛 `comboScopeValue`는 범위마다 뜻이 다른데(cardType은 카드 타입, keyword는 키워드 키)
+ *    등록부가 `themeData.comboScopeValue || 'unit'` 한 줄로 처리했다. 그래서 keyword
+ *    카드군이 값을 안 주면 `'unit'`이 들어가고 `hasCardKeyword(card,'unit')`은 늘 false다 —
+ *    **연계가 영영 안 터지는 카드군**이 조용히 만들어진다.
+ *
+ * 값을 찍어 맞추지 않고 `archetype`으로 내린다. 키워드를 추측해 넣으면 카드군 컨셉이
+ * 엉뚱해지고, 그건 죽은 카드군보다 알아채기 어렵다 (규칙 119 — 설계 시에 막는다).
+ */
+export function normalizeComboScopePair(scope, value) {
+  const s = normalizeComboScope(scope);
+  if (s === 'cardType') {
+    return { comboScope: s,
+             comboScopeValue: CARD_TYPE_SCOPE_VALUES.includes(value) ? value : 'unit' };
+  }
+  if (s === 'keyword') {
+    if (isCardKeyword(value)) return { comboScope: s, comboScopeValue: value };
+    return { comboScope: 'archetype', comboScopeValue: null,
+             demoted: `키워드 "${value}"를 알 수 없어 범위를 카드군으로 내렸습니다` };
+  }
+  // 나머지 범위는 값을 보지 않는다 — 있어도 무해하므로 그대로 둔다
+  return { comboScope: s, comboScopeValue: value || null };
 }
 
 /**
@@ -545,6 +601,9 @@ export const SCOPE_POWER_MULT = {
   element: 0.8,
   race: 0.85,      // 종족 없는 카드는 기여 못 하므로 속성보다 조금 좁다
   cardType: 0.8,
+  // 🔑 키워드는 **예산을 먹는다** — 관통·흡혈을 여러 장에 넣으려면 그만큼 다른 것을 포기해야
+  //    한다. 속성·타입처럼 공짜로 맞출 수 있는 축이 아니므로 감산이 거의 없다.
+  keyword: 0.95,
   any: 0.6          // 아무 카드나 → 위력 크게 감소
 };
 

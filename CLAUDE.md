@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (900항목):
+전투 로직은 **하네스가 있습니다** (921항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1095,3 +1095,17 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     `foeBoardFull`·`perFoeMinion`처럼 상대를 읽는 축이 역전을 만들고, `statusOnBoard`·
     `perStatus`처럼 **다른 연계가 만든 상태**를 읽는 축이 유기성을 만듭니다.
     → [DECISIONS #149](docs/DECISIONS.md)
+
+202. **카드 키워드는 `card-keywords.js`의 `CARD_KEYWORDS` 표로 읽으세요.** 🐛 그 파일은
+    "규칙 변경 키워드를 읽는 단일 소스"라고 적어 두고 `readDirectAttack` 하나만 갖고 있었고,
+    그래서 **"이 카드가 무슨 키워드를 갖는가"를 묻는 방법이 없었습니다.** 표에는 **뱃지로
+    보이는 것만** 담으세요 — 안 보이는 것으로 덱을 묶으면 무엇이 기여하는지 알 수 없습니다
+    (규칙 71). 값의 문턱도 표에 적으세요(`multiHit: 1`은 연타가 아닙니다).
+    → [DECISIONS #150](docs/DECISIONS.md)
+
+203. **`comboScopeValue`는 범위와 함께 정규화하세요** (`normalizeComboScopePair`).
+    범위마다 뜻이 다릅니다(cardType은 카드 타입, keyword는 키워드 키). 🐛 `|| 'unit'` 한 줄로
+    처리하다가 keyword 카드군이 값을 안 주면 `hasCardKeyword(card,'unit')`이 늘 false가 되어
+    **연계가 영영 안 터지는 카드군**이 조용히 만들어졌습니다. 못 쓰는 값이면 값을 추측하지 말고
+    **범위를 내리세요** — 컨셉이 엉뚱해지는 것이 죽은 카드군보다 알아채기 어렵습니다.
+    → [DECISIONS #150](docs/DECISIONS.md)
