@@ -3078,6 +3078,28 @@ async function suiteVanillaDisplay() {
       `${pick(allround, 'structure', 0)}`);
     check(S, '후보가 없으면 null이다', pick([], 'unit', 0) === null);
   }
+
+  // 🃏 바닐라도 **LLM이 설계한다** (유저 지적: "바닐라도 llm이 설계해야지").
+  //    🐛 성향 지시문이 프롬프트 **맨 끝**(가장 힘이 실리는 자리)에서 "효과 수치는 전부
+  //       0/생략"이라 말하고 채울 필드로 `isVanilla`·`flavorText` 둘만 들었다. 4B 모델에게
+  //       "생략"은 프라이밍이라(규칙 157), 이름·그림 시드까지 통째로 빼먹은 응답이 왔고
+  //       카드가 팩 컨셉 이름 + 정해진 폴백 문구로 떨어졌다.
+  const RD = await import('/js/card-design-roll.js?v=' + Date.now());
+  const 바닐라지시 = RD.effectRoleDirective('vanilla', 'unit');
+  check(S, '바닐라 지시문이 "생략"으로 프라이밍하지 않는다',
+    !바닐라지시.includes('생략'), 바닐라지시);
+  check(S, '바닐라 지시문도 카드 이름을 요구한다',
+    /"name"/.test(바닐라지시), 바닐라지시);
+  check(S, '바닐라 지시문이 그림 시드를 요구한다',
+    /visualSeeds/.test(바닐라지시), 바닐라지시);
+  check(S, '바닐라 지시문이 flavorText를 요구한다',
+    /flavorText/.test(바닐라지시), 바닐라지시);
+  // 🚫 음성 통제 — 다른 성향은 지금 그대로여야 한다
+  for (const role of ['offensive', 'defensive', 'utility']) {
+    const d = RD.effectRoleDirective(role, 'unit');
+    check(S, `${role} 지시문은 그대로 성향만 말한다`,
+      d.includes(role) && !/visualSeeds/.test(d), d.slice(0, 80));
+  }
 }
 
 // ============================================================

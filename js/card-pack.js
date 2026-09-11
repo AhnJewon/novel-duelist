@@ -960,6 +960,15 @@ Return ONLY JSON:
   //       "적 피해" 카드가 됐고 바닐라는 나올 수 없었다(규칙 35의 효과 지어내기). 소환수는 효과가 없으면 바닐라다.
   //       주문·함정만 효과가 전부라 성향에 맞는 최소 효과를 굴린다(fallbackEffectFor). (DECISIONS #102)
   const makeVanilla = (llmVanilla || effectRole === 'vanilla') && cardType === 'unit';
+  // 🃏 바닐라는 효과가 없으니 **이름과 플레이버가 카드의 전부**다. 그 둘이 LLM에서 안 오면
+  //    컨셉 이름 + 정해진 폴백 문구로 떨어져 한 팩에 같은 카드가 여럿 생긴다 — 조용히
+  //    넘기지 말고 콘솔에 남긴다. (다음 신고 때 원인을 추측하지 않으려고)
+  if (makeVanilla) {
+    const 없는것 = [cardName === baseConcept ? '이름' : null, !llmFlavorText ? 'flavorText' : null].filter(Boolean);
+    if (없는것.length) {
+      console.warn(`[카드팩] 바닐라인데 LLM이 ${없는것.join('·')}을(를) 주지 않았다 → 폴백 (컨셉: "${baseConcept}")`);
+    }
+  }
 
   const skill = {
     name: skillName,
