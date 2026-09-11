@@ -11,7 +11,8 @@ import { findMatchingArchetype, registerNewArchetype, getRelevantArchetypesPromp
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
-import { comboStatusGuide, comboStatusEnum } from './archetype-identity.js';
+import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
+         comboTriggerGuide, comboScalingGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
 import { isCardSex } from './card-sex.js';                     // ⚥ 성별 축 (DECISIONS #140)
@@ -317,14 +318,8 @@ ${knownThemes}
 연계는 [무엇을] × [언제] × [얼마나] 세 축으로 정한다. 카드군마다 다르게 지어라.
 - "themeComboAction" (무엇을) — 등급이 높을수록 강한 대신 위력 기본치가 낮아진다:
 ${comboActionGuide()}
-- "comboTrigger" (언제 발동):
-  * "always"        — 카드를 낼 때마다 (무난하지만 개성 없음)
-  * "archetypePair" — 같은 카드군이 필드에 2장 이상일 때만 (전개형 카드군)
-  * "lowHp"         — 내 체력 절반 이하일 때만 (역전형 카드군)
-  * "bossShielded"  — 상대가 방어막을 두르고 있을 때만 (카운터형; 키 이름은 유산)
-  * "handRich"      — 손패 5장 이상일 때만 (자원형)
-  * "lateGame"      — 5턴 이후 (장기전형)
-  * "earlyGame"     — 3턴 이내 (속공형)
+- "comboTrigger" (언제 발동) — 표에서 파생된다 (규칙 168):
+${comboTriggerGuide()}
 - "comboScope" (무엇에 반응하는가) — 이게 덱 컨셉을 결정한다:
   * "archetype" 같은 카드군에만 반응 (위력 100%) — 정체성이 가장 뚜렷한 카드군
   * "element"   같은 속성이면 카드군이 달라도 반응 (위력 80%) — **속성 덱**이 성립
@@ -339,10 +334,7 @@ ${comboStatusGuide()}
   💡 "역병" 카드군이면 poison, "뇌전"이면 shock, "부패"면 corrosion, "기생충"이면 parasite처럼
      이름·설정과 이어지는 것을 고르라. 상태이상 축을 안 쓰는 액션이면 아무 값이나 무해하다.
 - "comboScaling" (얼마나):
-  * "flat"    — 고정 위력
-  * "perAlly" — 같은 카드군을 많이 깔수록 강해짐
-  * "perTurn" — 턴이 길어질수록 강해짐
-  * "perHand" — 손패가 많을수록 강해짐
+${comboScalingGuide()}
 💡 카드군의 컨셉과 어울리게 고르라. "심연의 암살자"라면 lowHp + perTurn,
    "홍련 기사단"이라면 archetypePair + perAlly 같은 식이다.
    always + flat은 개성이 없으니 꼭 필요할 때만 쓸 것.
@@ -453,9 +445,9 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],
-  "comboTrigger": "always|archetypePair|lowHp|bossShielded|handRich|lateGame|earlyGame",
-  "comboScaling": "flat|perAlly|perTurn|perHand",
-  "comboScope": "archetype|element|race|cardType|any",
+  "comboTrigger": "${comboTriggerEnum()}",
+  "comboScaling": "${comboScalingEnum()}",
+  "comboScope": "${comboScopeEnum()}",
   "comboStatus": "${comboStatusEnum()}",
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것. 스스로 고르지 마라"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",

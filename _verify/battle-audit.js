@@ -61,6 +61,7 @@ import { buildVisualPromptFromCard } from '/js/dan-tag-gen.js';
 import { damageEntity, selectFrontTarget, applyPlayerSkillEffects, strikeFrontLine } from '/js/skill-effects.js';
 import * as SEF from '/js/skill-effects.js';                  // 🩸 흡혈·전열 흡수 (실제 피해 기준인가)
 import { EXECUTE_MULT } from '/js/battle-rules.js';
+import * as BR from '/js/battle-rules.js';
 import { withFlavorDisabled } from '/js/local-flavor.js';
 import * as LFV from '/js/local-flavor.js';                  // 🎭 팩 토글 자체를 검사한다 (규칙 114 — 네임스페이스)
 import * as IPS from '/js/image-prompt.js';                  // 🖼️ 프롬프트 명세 (DECISIONS #120)
@@ -981,8 +982,17 @@ async function suiteCombos() {
     bossShielded: [{ foeShield: true }, { foeShield: false }],
     handRich: [{ handRich: true }, { handRich: false }],
     lateGame: [{ turnCount: 6 }, { turnCount: 2 }],
-    earlyGame: [{ turnCount: 2 }, { turnCount: 6 }]
+    earlyGame: [{ turnCount: 2 }, { turnCount: 6 }],
+    // 🧭 판을 읽는 조건 (DECISIONS #149) — 유저 요청: "더 다채롭고 유기적이었으면"
+    foeBoardFull: [{ foeBoardFull: true }, { foeBoardFull: false }],
+    deckLow: [{ deckLow: true }, { deckLow: false }],
+    statusOnBoard: [{ foeStatus: true }, { foeStatus: false }],
+    boardEmpty: [{ withAlly: false }, { withAlly: true }]
   };
+  // 조건 표에 항목을 추가하면 **검사 케이스도** 있어야 한다 — 없으면 조용히 안 재진다
+  check(S, '모든 발동조건에 검사 케이스가 있다',
+    Object.keys(COMBO_TRIGGERS).every(k => trigCases[k]),
+    JSON.stringify(Object.keys(COMBO_TRIGGERS).filter(k => !trigCases[k])));
 
   for (const [trigger, [passCfg, blockCfg]] of Object.entries(trigCases)) {
     for (const side of ['player', 'boss']) {
@@ -1004,8 +1014,17 @@ async function suiteCombos() {
           // handRich: 상한 7의 70% = 5 — 양 진영 같다 (🐛 예전엔 보스 상한 5의 70%=4)
           playerHand: Array.from({ length: cfg.handRich ? 5 : 1 }, () => card()),
           bossHand: Array.from({ length: cfg.handRich ? 5 : 1 }, () => card()),
-          playerDeck: [card()], bossDeck: [card()]
+          // 🧭 덱 얕음 — 자기 덱을 본다. 얕지 않은 쪽은 넉넉히 채운다.
+          playerDeck: Array.from({ length: (side === 'player' && cfg.deckLow === false) ? 12 : 1 }, () => card()),
+          bossDeck: Array.from({ length: (side === 'boss' && cfg.deckLow === false) ? 12 : 1 }, () => card())
         });
+        // 🧭 상대 전장 꽉 참 / 상대가 앓고 있음 — 발동 진영의 **상대** 전장을 만든다
+        if (cfg.foeBoardFull !== undefined || cfg.foeStatus !== undefined) {
+          const foeKey = side === 'player' ? 'bossMinions' : 'playerMinions';
+          const n = cfg.foeBoardFull ? BR.SLOT_CAP : 1;
+          state[foeKey] = Array.from({ length: n }, (_, i) => minion({ name: `적${i}` }));
+          if (cfg.foeStatus) state[foeKey][0].statuses = { burn: { turns: 2, value: 3 } };
+        }
         const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
         // 항상 상태를 바꾸는 액션으로 고정 (조건 판정만 보기 위해)
         return runArchetypeCombo(themeOf({ comboAction: 'chainDamage', comboTrigger: trigger }),
@@ -1018,8 +1037,30 @@ async function suiteCombos() {
     }
   }
 
-  // ── 증가방식 4종 × 2 진영: 최소 상황 vs 최대 상황
-  for (const scaling of Object.keys(COMBO_SCALINGS)) {
+  // ── 🧭 증가방식 **전종**을 순수 함수로 잰다 (DECISIONS #149).
+  //    엔진 경로(아래 루프)는 chainDamage로 재는데, 상대 전장을 채우면 피해가 소환수로
+  //    빠져 본체 체력 차이로 잴 수 없다. 그래서 상대 판을 읽는 비례는 여기서 잰다.
+  {
+    const st = { burn: { turns: 2, value: 3 }, shock: { turns: 1, value: 2 } };
+    const lean = { game: { turnCount: 1, playerHand: [], playerMinions: [], bossMinions: [] }, allies: 0 };
+    const rich = { game: { turnCount: 9, playerHand: [card(), card(), card()],
+                           playerMinions: [minion({}), minion({})],
+                           bossMinions: [minion({ statuses: st }), minion({ statuses: st })] }, allies: 3 };
+    for (const [key, spec] of Object.entries(COMBO_SCALINGS)) {
+      const lo = spec.value(10, lean), hi = spec.value(10, rich);
+      check(S, `비례 ${key}: 빈 판 ${lo} → 꽉 찬 판 ${hi}`,
+        Number.isFinite(lo) && Number.isFinite(hi) && lo > 0 &&
+        (key === 'flat' ? lo === hi : hi > lo), `lo=${lo} hi=${hi}`);
+      // 🐛 NaN이 위력 계산으로 새면 카드가 "NaN 피해"를 찍는다 (규칙 53과 같은 사정)
+      check(S, `비례 ${key}: 빈 ctx에서도 NaN이 안 샌다`,
+        Number.isFinite(spec.value(10, { game: {} })), `${spec.value(10, { game: {} })}`);
+    }
+  }
+
+  // ── 증가방식 × 2 진영: 최소 상황 vs 최대 상황 (엔진 경로)
+  //    ⚠️ 상대 판을 읽는 비례는 위 순수 검사에서 잰다 — 여기서는 본체 체력으로 재기 때문이다
+  const FOE_READING = new Set(['perFoeMinion', 'perStatus']);
+  for (const scaling of Object.keys(COMBO_SCALINGS).filter(k => !FOE_READING.has(k))) {
     for (const side of ['player', 'boss']) {
       const measure = (rich) => {
         const themed = (n) => minion({ name: n, themeId: 'th-test', themeName: '검증군' });
@@ -1045,6 +1086,28 @@ async function suiteCombos() {
                  (scaling === 'flat' ? lo === hi : hi > lo);
       check(S, `${scaling} / ${side} — 위력 ${lo} → ${hi}`, ok, `lo=${lo} hi=${hi}`);
     }
+  }
+
+  // ── 🧭 프롬프트 enum이 **표에서 파생**되는가 (규칙 168 — DECISIONS #149)
+  //    🐛 `comboAction`·`comboStatus`는 파생됐는데 조건·비례·범위는 프롬프트에 **하드코딩**이었다.
+  //       그래서 표에 조건을 추가해도 LLM은 영영 고를 수 없었다 — 죽은 선택지가 된다.
+  for (const [fn, table, name] of [
+    [AI.comboTriggerEnum, COMBO_TRIGGERS, 'comboTrigger'],
+    [AI.comboScalingEnum, COMBO_SCALINGS, 'comboScaling'],
+    [AI.comboScopeEnum, COMBO_SCOPES, 'comboScope']
+  ]) {
+    if (typeof fn !== 'function') { check(S, `${name} enum이 노출된다`, false, '없음'); continue; }
+    const got = fn().split('|');
+    check(S, `${name} enum이 표와 정확히 일치한다`,
+      got.length === Object.keys(table).length && Object.keys(table).every(k => got.includes(k)),
+      `${fn()} vs ${Object.keys(table).join('|')}`);
+  }
+  for (const f of ['/js/card-pack.js', '/js/card-forge.js']) {
+    const s = await fetch(f, { cache: 'reload' }).then(r => r.text());
+    check(S, `${f.split('/').pop()}가 조건·비례·범위 enum을 손으로 적지 않는다`,
+      !/"comboTrigger":\s*"always\|/.test(s) && !/"comboScaling":\s*"flat\|/.test(s) &&
+      !/"comboScope":\s*"archetype\|/.test(s),
+      (s.match(/"comboTrigger"[^\n]*/) || ['없음'])[0]);
   }
 
   // ── 범위 4종: 위력 배수

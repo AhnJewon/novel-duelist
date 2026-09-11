@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (874항목):
+전투 로직은 **하네스가 있습니다** (900항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1075,3 +1075,23 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     않은지 보세요: 작명 프롬프트는 `MAXIMUM 12`인데 코드 상한은 16이었고("반드시 직책으로
     끝낼 것"도 코드는 요구하지 않았습니다), 둘 다 모델을 근거 없이 좁히고 있었습니다.
     → [DECISIONS #148](docs/DECISIONS.md)
+
+199. **프롬프트 enum·안내문은 전부 표에서 파생하세요 — 조건·비례·범위도요.** 🐛 규칙 168을
+    `comboAction`·`comboStatus`에만 적용해서, `comboTrigger`/`comboScaling`/`comboScope`는
+    프롬프트에 손으로 적힌 채였습니다. 표에 조건을 추가해도 LLM이 **영영 고를 수 없는 죽은
+    선택지**가 됩니다(규칙 92와 같은 사정). `comboTriggerEnum/Guide`·`comboScalingEnum/Guide`·
+    `comboScopeEnum`을 쓰세요.
+    → [DECISIONS #149](docs/DECISIONS.md)
+
+200. **ctx에서 읽는 수치는 전부 없을 때를 막으세요.** 🐛 `perAlly`가 `{ allies }`를 그대로
+    곱해서, 호출부가 안 넘기면 NaN이 위력으로 샜습니다 — `Math.max(1, Math.round(NaN))`도
+    NaN이라 막지 못합니다(규칙 53). `alliesOf`/`turnOf`처럼 **읽는 함수**를 두고 거기서
+    기본값을 주세요. 새 비례·조건을 추가하면 **빈 ctx 검사**를 함께 넣으세요 — 이 버그가
+    그 검사 하나로 잡혔습니다.
+    → [DECISIONS #149](docs/DECISIONS.md)
+
+201. **연계의 축은 "내 형편"과 "상대 판" 둘 다 있어야 합니다.** 조건 7종·비례 4종이 전부
+    내 체력·손패·턴만 읽던 시절에는 이기고 있을 때 더 세지는 눈덩이만 만들어졌습니다.
+    `foeBoardFull`·`perFoeMinion`처럼 상대를 읽는 축이 역전을 만들고, `statusOnBoard`·
+    `perStatus`처럼 **다른 연계가 만든 상태**를 읽는 축이 유기성을 만듭니다.
+    → [DECISIONS #149](docs/DECISIONS.md)

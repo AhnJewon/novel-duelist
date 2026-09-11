@@ -6680,3 +6680,66 @@ const pool = exact.length ? exact : neutral;   // 🐛
 정직하게: 완전히 풀린 것은 아니다. `의`가 어딘가 들어간 이름은 여전히 4/5다.
 다만 **관형절 같은 다른 틀이 실제로 나오기 시작했다** — 이전에는 한 번도 없었다.
 더 밀어야 하면 다음 손잡이는 프롬프트가 아니라 `samples` 표(모양 가짓수·보기 문구)다.
+
+---
+
+## 149. 카드군 기믹을 유기적으로 — ① 판을 읽는 조건·비례 (+ 죽어 있던 enum)
+
+**유저 요청:** *"카드군 기믹이 조금 더 다채롭고 유기적이었으면 좋겠어."*
+방향을 물었고 유저가 고른 것: **충전 경제 · 반향 · 판을 읽는 조건 · 키워드 카드군**.
+추가로 *"특이한 기믹을 쓰는 카드군 — 유희왕 루닉 같은 식의 특이성"*.
+축마다 커밋을 나눈다(규칙 194). 이 항목은 **①**이다.
+
+### 진단 — 24개 액션이 서로를 모른다
+`charges` 풀(`side.buffs.charges`)이 이미 있는데 `overload` **하나**만 쓴다. 나머지 23개는
+전부 fire-and-forget이다. 그래서 "가짓수는 많은데 유기적이지 않다"는 감각이 정확하다.
+그리고 조건 7종·비례 4종이 **전부 내 형편**(체력·손패·턴)만 봤다 — 이기고 있을 때 더
+세지는 방향이라 눈덩이만 만들고 역전을 못 만들었다.
+
+### 🐛 선결 버그 — enum이 죽어 있었다
+`comboAction`·`comboStatus`는 규칙 168에 따라 표에서 파생되는데, **조건·비례·범위는
+프롬프트에 손으로 적혀 있었다**:
+
+```
+"comboTrigger": "always|archetypePair|lowHp|bossShielded|handRich|lateGame|earlyGame",
+"comboScaling": "flat|perAlly|perTurn|perHand",
+"comboScope": "archetype|element|race|cardType|any",
+```
+
+표에 조건을 추가해도 LLM은 영영 고를 수 없는 **죽은 선택지**가 된다(규칙 92와 같은 사정).
+안내문도 손으로 적혀 있었다. 둘 다 `comboTriggerEnum/Guide`·`comboScalingEnum/Guide`·
+`comboScopeEnum`으로 파생하게 고쳤다 — 이걸 먼저 안 고치면 아래 추가가 전부 무의미하다.
+
+### 추가한 것
+**조건 4종 (전장을 읽는다)**
+
+| 키 | 언제 | 왜 새 축인가 |
+|---|---|---|
+| `foeBoardFull` | 상대 전장이 꽉 찼을 때 | 상대의 **전개 상태**를 처음으로 읽는다 |
+| `deckLow` | 내 덱이 5장 이하 | 자원 소모를 읽는다 (`selfView`에 `deck` 추가) |
+| `statusOnBoard` | 상대가 이미 앓고 있을 때 | 🔗 `inflict`·`spread`가 깔아 둔 것이 **조건**이 된다 |
+| `boardEmpty` | 내 전장이 비었을 때 | 밀린 판을 되돌리는 방향 |
+
+**비례 2종 (상대 판을 읽는다)**
+
+| 키 | 무엇에 비례 | 왜 |
+|---|---|---|
+| `perFoeMinion` | 상대 전개 수 | 밀릴 때 따라붙는다 — 기존 넷과 반대 방향 |
+| `perStatus` | 상대 전장의 상태이상 수 | 🔗 "먼저 뿌리고 나중에 거둔다"는 순서가 생긴다 |
+
+`statusOnBoard`와 `perStatus`가 **유기성의 첫 고리**다. 한 덱 안에서 부여 연계가 만든
+상태를 다음 연계가 조건·위력으로 먹는다.
+
+### 🐛 새 검사가 잡은 기존 버그 — `perAlly`의 NaN
+"빈 ctx에서도 NaN이 안 샌다"를 전종에 걸었더니 `perAlly`가 빨갛게 됐다.
+`value: (base, { allies }) => base + allies * …`가 `allies`를 그대로 곱해서, 호출부가
+안 넘기면 **NaN이 위력으로 샌다**. `applyScaling`의 `Math.max(1, Math.round(NaN))`도
+NaN이라 막지 못한다(규칙 53 — `turnOf`가 이미 같은 이유로 방어하고 있었는데 `allies`만
+빠져 있었다). `alliesOf(ctx)`로 막고 `archetypePair` 조건도 같이 고쳤다.
+
+### 검증
+하네스 874 → **900**항목. fail-first 14개(조건 4종 × 2진영 차단 실패) 확인 후 고침.
+900/900 연속 2회. 조건 11종·비례 6종이 enum에 실제로 실리는 것을 확인
+(`always|…|foeBoardFull|deckLow|statusOnBoard|boardEmpty`, `flat|…|perFoeMinion|perStatus`).
+⚠️ 상대 판을 읽는 비례는 **순수 함수로** 잰다 — 엔진 경로는 `chainDamage`의 본체 체력
+차이로 재는데, 상대 전장을 채우면 피해가 소환수로 빠져 측정이 안 된다.

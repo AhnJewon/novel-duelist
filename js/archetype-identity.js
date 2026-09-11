@@ -143,8 +143,11 @@ export function coerceCardElement(theme, requestedElement) {
  * 🐛 예전엔 { player: 7, boss: 5 }로 보스만 작았다. 양 진영 한 값 — battle-rules.js가 단일 소스.
  *    (이 파일은 원래 import가 없어 순환 걱정이 없는 상수 모듈만 끌어온다)
  */
-import { HAND_CAP as HAND_LIMIT } from './battle-rules.js';
+import { HAND_CAP as HAND_LIMIT, SLOT_CAP } from './battle-rules.js';
 export const HAND_CAP = { player: HAND_LIMIT, boss: HAND_LIMIT };
+
+/** `deckLow` 조건의 기준. 덱이 이만큼 남으면 "막바지"다. */
+export const DECK_LOW = 5;
 
 function viewOf(ctx, who) {
   const g = (ctx && ctx.game) || {};
@@ -153,12 +156,15 @@ function viewOf(ctx, who) {
     const b = g.currentBoss || {};
     return {
       hp: b.currentHp || 0, maxHp: b.maxHp || 0, shield: b.shield || 0,
-      hand: g.bossHand || [], minions: g.bossMinions || [], handCap: HAND_CAP.boss
+      hand: g.bossHand || [], minions: g.bossMinions || [], handCap: HAND_CAP.boss,
+      // 🃏 덱도 뷰가 뒤집어 준다 (거울이 playerDeck/bossDeck을 맞바꿔 준다 — deckLow가 읽는다)
+      deck: g.bossDeck || []
     };
   }
   return {
     hp: g.playerHp || 0, maxHp: g.playerMaxHp || 0, shield: g.playerMaxShield || 0,
-    hand: g.playerHand || [], minions: g.playerMinions || [], handCap: HAND_CAP.player
+    hand: g.playerHand || [], minions: g.playerMinions || [], handCap: HAND_CAP.player,
+    deck: g.playerDeck || []
   };
 }
 
@@ -166,6 +172,12 @@ function viewOf(ctx, who) {
 export function selfView(ctx) { return viewOf(ctx, 'self'); }
 /** 그 상대 진영의 상태 */
 export function foeView(ctx) { return viewOf(ctx, 'foe'); }
+
+/** 같은 카드군 아군 수. 없으면 0 — turnOf와 같은 이유(NaN 차단)다. */
+function alliesOf(ctx) {
+  const n = ctx && ctx.allies;
+  return Number.isFinite(n) ? n : 0;
+}
 
 /** 턴 수. 없으면 0 — NaN이 위력 계산으로 새어 나가면 안 된다. */
 function turnOf(ctx) {
@@ -182,7 +194,7 @@ export const COMBO_TRIGGERS = {
   archetypePair: {
     label: '같은 카드군 2장 이상',
     desc: '필드에 같은 카드군 아군이 있을 때만',
-    test: ({ allies }) => allies >= 1
+    test: (ctx) => alliesOf(ctx) >= 1
   },
   lowHp: {
     label: '체력 절반 이하',
@@ -211,8 +223,45 @@ export const COMBO_TRIGGERS = {
     label: '3턴 이내',
     desc: '초반 속공 특화',
     test: (ctx) => { const t = turnOf(ctx); return t > 0 && t <= 3; }
+  },
+
+  // ── 🧭 판을 읽는 조건 (DECISIONS #149) ────────────────────────
+  // 유저 요청: *"카드군 기믹이 조금 더 다채롭고 유기적이었으면"*
+  //
+  // 기존 7종은 **내 형편**(체력·손패·턴)만 봤다. 그래서 조건이 "언제 세지나"였고
+  // 판을 어떻게 만들지와는 무관했다. 아래 넷은 **전장을 읽는다** — 특히
+  // `statusOnBoard`는 inflict·spread가 깔아 둔 것을 조건으로 삼아, 연계가
+  // 서로를 먹이는 첫 고리가 된다.
+  foeBoardFull: {
+    label: '상대 전장이 꽉 찼을 때',
+    desc: '상대가 자리를 다 채웠을 때만 — 전개를 마친 상대를 노린다',
+    test: (ctx) => foeView(ctx).minions.length >= SLOT_CAP
+  },
+  deckLow: {
+    label: '내 덱이 얕을 때',
+    desc: `내 덱이 ${DECK_LOW}장 이하로 줄었을 때만 — 장기전 막바지에 값을 한다`,
+    test: (ctx) => selfView(ctx).deck.length <= DECK_LOW
+  },
+  statusOnBoard: {
+    label: '상대가 이미 앓고 있을 때',
+    desc: '상대 전장에 상태이상이 하나라도 걸려 있을 때만 — 부여 연계와 짝이 된다',
+    test: (ctx) => countBoardStatuses(foeView(ctx).minions) > 0
+  },
+  boardEmpty: {
+    label: '내 전장이 비었을 때',
+    desc: '내 전장에 소환수가 없을 때만 — 밀린 판을 되돌리는 조건',
+    test: (ctx) => selfView(ctx).minions.length === 0
   }
 };
+
+/** 이 전장에 걸려 있는 상태이상의 총 개수. 비례·조건이 함께 읽는다. */
+function countBoardStatuses(minions) {
+  return (minions || []).reduce((n, m) => {
+    const st = m && m.statuses;
+    if (!st) return n;
+    return n + Object.values(st).filter(s => s && (s.turns > 0 || s.stacks > 0)).length;
+  }, 0);
+}
 
 // ============================================================
 // 💫 상태이상 축 — 연계의 네 번째 축 (DECISIONS #136)
@@ -323,7 +372,9 @@ export const COMBO_SCALINGS = {
   perAlly: {
     label: '같은 카드군 수 비례',
     desc: '같은 카드군을 많이 깔수록 강해진다',
-    value: (base, { allies }) => base + allies * Math.max(2, Math.round(base * 0.4))
+    // 🐛 `allies`를 그대로 곱하다가, 호출부가 안 넘기면 **NaN이 위력으로 샜다**.
+    //    `applyScaling`의 `Math.max(1, Math.round(NaN))`도 NaN이라 막지 못한다 (규칙 53).
+    value: (base, ctx) => base + alliesOf(ctx) * Math.max(2, Math.round(base * 0.4))
   },
   perTurn: {
     label: '턴 수 비례',
@@ -334,8 +385,44 @@ export const COMBO_SCALINGS = {
     label: '손패 수 비례',
     desc: '손패를 아낄수록 강해진다',
     value: (base, ctx) => base + selfView(ctx).hand.length
+  },
+  // ── 🧭 상대 판을 읽는 비례 (DECISIONS #149) ───────────────────
+  // 기존 넷은 전부 **내 형편**에 비례했다 — 이기고 있을 때 더 세지는 방향이라
+  // 눈덩이만 만들고 역전을 못 만들었다. 아래 둘은 상대 판을 읽는다.
+  perFoeMinion: {
+    label: '상대 전개 수 비례',
+    desc: '상대가 많이 깔았을수록 강해진다 — 밀릴 때 따라붙는다',
+    value: (base, ctx) => base + foeView(ctx).minions.length * Math.max(2, Math.round(base * 0.3))
+  },
+  // 🔗 유기성의 고리 — inflict·spread가 깔아 둔 상태이상을 **다음 연계가 먹는다**.
+  //    한 덱 안에서 "먼저 뿌리고 나중에 거둔다"는 순서가 생긴다.
+  perStatus: {
+    label: '깔린 상태이상 수 비례',
+    desc: '상대 전장에 걸린 상태이상이 많을수록 강해진다 — 부여·전이 연계와 이어진다',
+    value: (base, ctx) => base + countBoardStatuses(foeView(ctx).minions) * Math.max(2, Math.round(base * 0.35))
   }
 };
+
+// ============================================================
+// 🧭 프롬프트 enum은 **표에서 파생**한다 (규칙 168)
+// ------------------------------------------------------------
+// 🐛 `comboAction`·`comboStatus`는 파생됐는데 조건·비례·범위는 프롬프트에 손으로
+//    적혀 있었다(`"always|archetypePair|…"`). 그래서 표에 조건을 추가해도 LLM은
+//    영영 고를 수 없는 **죽은 선택지**가 됐다 — 규칙 92·168과 같은 사정이다.
+// ============================================================
+export function comboTriggerEnum() { return Object.keys(COMBO_TRIGGERS).join('|'); }
+export function comboScalingEnum() { return Object.keys(COMBO_SCALINGS).join('|'); }
+export function comboScopeEnum() { return Object.keys(COMBO_SCOPES).join('|'); }
+
+/** 조건·비례 선택지 안내문. 프롬프트에 그대로 끼운다 (액션·상태이상 안내와 같은 모양). */
+export function comboTriggerGuide() {
+  return Object.entries(COMBO_TRIGGERS)
+    .map(([k, v]) => `  * "${k}" — ${v.label}: ${v.desc}`).join('\n');
+}
+export function comboScalingGuide() {
+  return Object.entries(COMBO_SCALINGS)
+    .map(([k, v]) => `  * "${k}" — ${v.label}: ${v.desc}`).join('\n');
+}
 
 export function normalizeTrigger(t) {
   return COMBO_TRIGGERS[t] ? t : 'always';
