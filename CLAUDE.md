@@ -995,3 +995,10 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     크롭을 씌우면 어긋납니다). 원본 base64를 그대로 저장하지 마세요 — `optimizeCardImage`를
     반드시 지나야 합니다. 파일 입력은 쓰고 나서 `value`를 비우세요, 안 그러면 같은 파일을
     다시 골랐을 때 `change`가 뜨지 않습니다. → [DECISIONS #144](docs/DECISIONS.md)
+
+188. **유료(Anlas) 기능은 기본 꺼짐 + 명시적 경고입니다.** 이 프로젝트의 생성은 전부 0 Anlas
+    규격(해상도·스텝)에 맞춰져 있습니다 — 레퍼런스(바이브 트랜스퍼)만 예외이고
+    `useReferenceImage`가 켜졌을 때만 실립니다. 레퍼런스는 **base64 본문만** 보낼 수 있어
+    외부 URL 그림(기본 스톡)은 실을 수 없습니다 — 화면이 **미리** 알려야 합니다.
+    ⚠️ V4 바이브 규격은 실제 응답으로 검증하지 못했습니다(Anlas 소모). 고칠 때 확인하세요.
+    → [DECISIONS #145](docs/DECISIONS.md)

@@ -489,7 +489,43 @@ export function getLastImageRequest() { return lastImageRequest; }
  *                   없으면 예전처럼 `prompt`를 시드로 보고 확장한다 — 옛 호출부가 그대로 돈다.
  * @param onResolved 실제로 보낸 프롬프트를 돌려받는 콜백. 화면의 칸에 되쓰는 데 쓴다 (DECISIONS #120).
  */
-export async function generateNovelAIImage({ prompt, negativePrompt = '', element = 'fire', cardType = 'unit', resolution = 'square-normal', timeoutMs = 120000, promptSpec = null, onResolved = null }) {
+// ============================================================
+// 🎨 레퍼런스(바이브 트랜스퍼) — 캐릭터를 붙잡는 선택지 (DECISIONS #145)
+// ------------------------------------------------------------
+// 유저 지적: *"사이클을 적용하면 사이클마다 이미지 속 캐릭터가 달라지고, 일관성을 유지하려면
+// 레퍼런스 기능을 아날스를 사용해 이용해야 하니 이건 선택 사항으로 놓자."*
+//
+// ⚠️ **Anlas를 소모한다.** 그래서 기본은 꺼짐이고 유저가 켤 때만 실린다 —
+//    이 프로젝트의 나머지 생성은 전부 0 Anlas 규격으로 맞춰져 있다.
+// ⚠️ 외부 URL은 실을 수 없다. NovelAI는 base64 본문만 받으므로 `data:` 그림만 대상이다
+//    (기본 카드의 unsplash 그림은 레퍼런스가 될 수 없다 — 조용히 빠진다).
+// ============================================================
+
+export const REFERENCE_DEFAULTS = { strength: 0.6, infoExtracted: 1.0 };
+
+const clamp01 = (v, fallback) => {
+  const n = Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
+  return Math.max(0, Math.min(1, n));
+};
+
+/**
+ * V4 규격의 레퍼런스 파라미터를 만든다. 실을 것이 없으면 **null**.
+ * 순수 함수라 하네스가 네트워크 없이 검사한다.
+ */
+export function buildReferenceParams({ enabled = false, imageUrl = '', strength, infoExtracted } = {}) {
+  if (!enabled) return null;
+  const url = String(imageUrl || '');
+  if (!url.startsWith('data:image')) return null;      // 외부 URL은 못 싣는다
+  const base64 = url.slice(url.indexOf(',') + 1);
+  if (!base64) return null;
+  return {
+    reference_image_multiple: [base64],
+    reference_strength_multiple: [clamp01(strength, REFERENCE_DEFAULTS.strength)],
+    reference_information_extracted_multiple: [clamp01(infoExtracted, REFERENCE_DEFAULTS.infoExtracted)]
+  };
+}
+
+export async function generateNovelAIImage({ prompt, negativePrompt = '', element = 'fire', cardType = 'unit', resolution = 'square-normal', timeoutMs = 120000, promptSpec = null, onResolved = null, reference = null }) {
   if (!state.settings.apiKey) {
     throw new Error('NovelAI API Key가 설정되지 않았습니다.');
   }
@@ -604,6 +640,10 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
     ? expandedPrompt
     : [expandedPrompt, ...charList.map(c => c.prompt)].join(', ');
 
+  // 🎨 레퍼런스는 **유저가 켠 경우에만** 실린다 (Anlas 소모 — DECISIONS #145)
+  const refParams = buildReferenceParams(reference || {});
+  if (refParams) Object.assign(params, refParams);
+
   const payload = {
     input: inputPrompt,
     model: modelId,
@@ -613,7 +653,10 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
   lastImageRequest = {
     prompt: inputPrompt, negative: finalNegative, characters: charList.map(c => ({ ...c })),
     mode: resolved.mode, expanded: resolved.expanded,
-    seed: params.seed, width, height, model: modelId, at: Date.now()
+    seed: params.seed, width, height, model: modelId, at: Date.now(),
+    // 🎨 레퍼런스를 실제로 실었는지도 기록한다 — Anlas가 나가는 요청이라 뒤에서 확인할 수 있어야 한다
+    reference: refParams ? { strength: refParams.reference_strength_multiple[0],
+                             infoExtracted: refParams.reference_information_extracted_multiple[0] } : null
   };
   // 🖼️ **진짜 보낸 것**을 호출부에 돌려준다 — 화면의 칸이 시드가 아니라 기록이 되는 지점 (DECISIONS #120)
   //    부정은 두 몫으로 나눠 준다: `negative`는 편집 가능한 칸에, `negativeForced`는 읽기 전용

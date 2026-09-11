@@ -1797,6 +1797,17 @@
               <span>💾 이 위치로 크롭 저장 및 적용</span>
             </button>
             
+            <!-- 🎨 레퍼런스(바이브 트랜스퍼) — 캐릭터를 붙잡는다 (DECISIONS #145).
+                 ⚠️ Anlas를 소모하므로 **기본 꺼짐**이고 유저가 켤 때만 실린다.
+                 지금 카드의 기본용 그림을 기준으로 삼는다 — 사이클 단계마다 캐릭터가 달라지는 문제용. -->
+            <label class="w-full px-2 py-1.5 rounded-xl bg-[#191d33] border border-slate-700 flex items-start gap-2 text-[10.5px] text-slate-300 cursor-pointer select-none">
+              <input type="checkbox" id="crop-use-reference" class="mt-0.5 accent-purple-500" onchange="onReferenceToggle(this.checked)">
+              <span><b class="text-purple-300">🎨 레퍼런스로 캐릭터 유지</b>
+                <span class="block text-[9.5px] text-amber-400/90 mt-0.5">⚠️ Anlas가 소모됩니다 (다른 생성은 전부 0 Anlas). 이 카드의 기본용 그림을 기준으로 새 그림을 뽑습니다.</span>
+                <span id="crop-reference-note" class="block text-[9.5px] text-slate-500 mt-0.5"></span>
+              </span>
+            </label>
+
             <!-- 🖼️ 내 이미지 올리기 (DECISIONS #144) — 생성이 실패하거나 마음에 안 들 때의 탈출구.
                  지금 보고 있는 변형(기본/성인)에 저장된다. -->
             <label class="w-full py-2 rounded-xl bg-emerald-900/60 hover:bg-emerald-800/70 text-emerald-200 font-bold text-xs border border-emerald-600/60 transition flex items-center justify-center gap-1.5 cursor-pointer">

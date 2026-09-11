@@ -28,6 +28,7 @@ import * as SC from '/js/status-cycles.js';                   // 🔄 사이클 
 import * as CA from '/js/card-art.js';                        // 🖼️ 모드별 일러스트 (DECISIONS #143)
 import * as CP from '/js/card-pack.js';                       // 🎴 등급별 이미지 생성 선택
 import * as CC2 from '/js/card-cropper.js';                   // 🖼️ 업로드 검증 (DECISIONS #144)
+import * as AIS from '/js/ai-service.js';                     // 🎨 레퍼런스 조립 (DECISIONS #145)
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
          selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
@@ -2891,7 +2892,36 @@ async function suiteCardArt() {
       v({ type: 'text/plain', size: 10, name: 'x.txt' }).reason.length > 0);
   }
 
-  // ⑦ 렌더러가 **직접** imageUrl을 읽지 않는가 (읽으면 팩을 켜도 기본 그림이 나온다)
+  // ⑦ 🎨 레퍼런스(바이브 트랜스퍼) — 사이클 단계마다 캐릭터가 달라지는 문제 (DECISIONS #145)
+  if (typeof AIS.buildReferenceParams !== 'function') {
+    check(S, '레퍼런스 조립이 노출된다', false, '없음');
+  } else {
+    const b = AIS.buildReferenceParams;
+    const dataUrl = 'data:image/webp;base64,AAAABBBB';
+    check(S, '레퍼런스: 꺼져 있으면 아무것도 싣지 않는다',
+      b({ enabled: false, imageUrl: dataUrl }) === null);
+    check(S, '레퍼런스: 켜도 그림이 없으면 싣지 않는다',
+      b({ enabled: true, imageUrl: '' }) === null);
+    check(S, '레퍼런스: 외부 URL은 싣지 않는다 (base64만 보낼 수 있다)',
+      b({ enabled: true, imageUrl: 'https://example.com/a.png' }) === null);
+    const p = b({ enabled: true, imageUrl: dataUrl, strength: 0.6, infoExtracted: 0.9 });
+    check(S, '레퍼런스: data URL 접두를 떼고 base64만 싣는다',
+      !!p && Array.isArray(p.reference_image_multiple) &&
+      p.reference_image_multiple[0] === 'AAAABBBB',
+      JSON.stringify(p && p.reference_image_multiple));
+    check(S, '레퍼런스: 강도·추출도가 배열로 함께 간다 (V4 규격)',
+      !!p && p.reference_strength_multiple[0] === 0.6 &&
+      p.reference_information_extracted_multiple[0] === 0.9,
+      JSON.stringify(p));
+    const clamped = b({ enabled: true, imageUrl: dataUrl, strength: 9, infoExtracted: -3 });
+    check(S, '레퍼런스: 범위를 벗어난 값은 잘라 낸다',
+      clamped.reference_strength_multiple[0] <= 1 && clamped.reference_strength_multiple[0] >= 0 &&
+      clamped.reference_information_extracted_multiple[0] <= 1 &&
+      clamped.reference_information_extracted_multiple[0] >= 0,
+      JSON.stringify(clamped));
+  }
+
+  // ⑧ 렌더러가 **직접** imageUrl을 읽지 않는가 (읽으면 팩을 켜도 기본 그림이 나온다)
   for (const path of ['/js/card-renderer.js']) {
     const src = await fetch(path, { cache: 'reload' }).then(r => r.text());
     check(S, `${path.split('/').pop()}가 cardImage()로 그림을 고른다`,

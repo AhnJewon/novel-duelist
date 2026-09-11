@@ -1,6 +1,6 @@
 // card-cropper.js - 카드 이미지 확대 뷰어 & 인터랙티브 프레임 크롭/위치 조절기 & 이미지/태그 리롤러
 
-import { state, saveCardsToStorage, saveActiveDeckToStorage, optimizeCardImage } from './storage.js';
+import { state, saveCardsToStorage, saveActiveDeckToStorage, saveSettingsToStorage, optimizeCardImage } from './storage.js';
 import { createCardElement } from './card-renderer.js';
 import { audio } from './audio.js';
 import { generateNovelAIImage, getLastImageRequest } from './ai-service.js';
@@ -129,6 +129,7 @@ export function openCardCropModal(card) {
   setVal('crop-card-title-input', card.title);
   setVal('crop-card-flavor-input', (card.skill && card.skill.flavorText) || (card.skills && card.skills[0] && card.skills[0].flavorText) || '');
   fillRaceRoleSelects(card);   // 🧬 종족·역할 (DECISIONS #131)
+  paintReferenceNote();        // 🎨 레퍼런스 토글·안내 (DECISIONS #145)
   const finalBox = document.getElementById('crop-final-prompt');
   if (finalBox) finalBox.classList.add('hidden');
   
@@ -358,6 +359,12 @@ export async function rerollCardImageAI(isMock = false) {
       element: element,
       cardType: cardType,
       resolution: chosenRes,
+      // 🎨 레퍼런스 — 유저가 켰을 때만. Anlas를 쓴다 (DECISIONS #145).
+      //    기준은 **기본용 그림**이라, 성인·사이클 그림이 그 인물을 따라간다.
+      reference: {
+        enabled: !!state.settings.useReferenceImage,
+        imageUrl: referenceSourceFor(activeCroppingCard)
+      },
       // 🖼️ 진짜 보낸 프롬프트를 칸과 카드에 되쓴다 — 칸이 기록이 되는 지점 (DECISIONS #120)
       onResolved: (used) => {
         const nextSpec = recordUsedPrompt(spec, used);
@@ -536,6 +543,39 @@ function paintRaceRoleWarning(card) {
 // 올린 그림은 **지금 보고 있는 변형**(기본/성인)에 저장된다. 최적화 경로는 생성 그림과
 // 같은 것을 쓴다(`optimizeCardImage`) — 원본 그대로 두면 base64가 저장소를 터뜨린다.
 // ============================================================
+
+// ============================================================
+// 🎨 레퍼런스(바이브 트랜스퍼) 토글 (DECISIONS #145)
+// ------------------------------------------------------------
+// 사이클(임신) 단계마다 캐릭터가 달라지는 문제를 붙잡는 유일한 수단인데 **Anlas를 쓴다.**
+// 그래서 기본 꺼짐이고, 선택은 설정에 남겨 다음에 열 때도 기억한다.
+// ============================================================
+
+/** 레퍼런스로 쓸 그림 — **기본용**이 기준이다. 성인/사이클 그림이 그 인물을 따라가야 한다. */
+export function referenceSourceFor(card) {
+  if (!card) return '';
+  const base = readArt(card, 'base').imageUrl || '';
+  // 외부 URL(기본 카드의 스톡 이미지)은 못 싣는다 — buildReferenceParams가 걸러 주지만 안내를 위해 여기서도 본다
+  return base;
+}
+
+export function onReferenceToggle(on) {
+  state.settings.useReferenceImage = !!on;
+  saveSettingsToStorage();
+  paintReferenceNote();
+}
+
+function paintReferenceNote() {
+  const box = document.getElementById('crop-reference-note');
+  const chk = document.getElementById('crop-use-reference');
+  if (chk) chk.checked = !!state.settings.useReferenceImage;
+  if (!box) return;
+  if (!state.settings.useReferenceImage) { box.innerText = ''; return; }
+  const src = referenceSourceFor(activeCroppingCard);
+  box.innerText = src.startsWith('data:image')
+    ? '✅ 기본용 그림을 레퍼런스로 씁니다.'
+    : '⚠️ 기본용 그림이 외부 링크(스톡 이미지)라 레퍼런스로 실을 수 없습니다 — 먼저 기본용을 뽑거나 올려 주세요.';
+}
 
 /** 브라우저가 멈추지 않는 선. 최적화가 800px로 줄이지만 **읽기 전에** 걸러야 한다. */
 export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
