@@ -914,8 +914,7 @@ export const PLAYSTYLE_BY_ACTION = {
   discharge: 'burn',         // 모아서 한 번에 태운다
   // 🔁 반향 (DECISIONS #155)
   echo: 'toolbox',           // 앞에 무엇을 냈는지로 색이 바뀐다 — 상황 대응형이다
-  // 🕵️ 정보 축 (DECISIONS #156)
-  ransack: 'control',        // 상대의 수를 보고 지운다 — 판을 다스리는 쪽
+  // 🗂️ 덱 순서 축 (DECISIONS #156)
   stackDeck: 'toolbox',      // 필요한 것을 확정해 꺼낸다
   bury: 'control'            // 상대의 다음 수를 미룬다
 };

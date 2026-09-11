@@ -1397,24 +1397,20 @@ async function suiteCombos() {
 
   // ── 🕵️ 정보 축 — 손패 털기 · 덱탑 주작 (DECISIONS #156)
   //    유저: *"상대 손패를 턴다든가 덱탑 주작이나 그런거 상대나 나를 대상으로"*
-  for (const k of ['ransack', 'stackDeck', 'bury']) {
+  for (const k of ['stackDeck', 'bury']) {
     check(S, `${k} 액션이 있다`, !!ARCHETYPE_COMBO_ACTIONS[k],
       JSON.stringify(Object.keys(ARCHETYPE_COMBO_ACTIONS).slice(-5)));
   }
-  if (ARCHETYPE_COMBO_ACTIONS.ransack && ARCHETYPE_COMBO_ACTIONS.stackDeck && ARCHETYPE_COMBO_ACTIONS.bury) {
+  // 🗑️ `ransack`은 만들었다가 **제거했다** (DECISIONS #157). 무작위 파기는 `handDisrupt`가
+  //    이미 한다 — 거기에 "확정 선택"만 얹은 것은 새 축이 아니라 **값이 더 큰 같은 것**이었다
+  //    (규칙 169). 되살아나지 않게 음성 통제로 지킨다.
+  check(S, 'ransack은 없다 (handDisrupt와 같은 축이었다)',
+    !ARCHETYPE_COMBO_ACTIONS.ransack, '아직 있음');
+  check(S, '손패 파기는 handDisrupt 하나다', !!ARCHETYPE_COMBO_ACTIONS.handDisrupt);
+  if (ARCHETYPE_COMBO_ACTIONS.stackDeck && ARCHETYPE_COMBO_ACTIONS.bury) {
     const H3 = () => BE.__test.helpers('player');
     const run3 = (action) => runArchetypeCombo(themeOf({ comboAction: action }),
       card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' }), state, H3());
-
-    // 🕵️ 손패 털기 — 무작위(handDisrupt)와 달리 **골라서** 버린다
-    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
-    state.bossHand = [card({ name: '싼카드', cost: 1 }), card({ name: '비싼카드', cost: 7 }), card({ name: '중간', cost: 3 })];
-    const out3 = run3('ransack');
-    check(S, 'ransack: 가장 비싼 카드를 골라 버린다 (무작위가 아니다)',
-      !!out3 && !state.bossHand.some(c => c.name === '비싼카드') && state.bossHand.length === 2,
-      JSON.stringify(state.bossHand.map(c => c.name)));
-    check(S, 'ransack: 손패가 비면 발동하지 않는다',
-      (() => { state.bossHand = []; return run3('ransack') === null; })());
 
     // 🗂️ 내 덱탑 주작 — 다음 드로우를 확정한다. 손패 상한을 먹지 않는 것이 search와의 차이다.
     //    ⚠️ 덱의 **끝**이 맨 위다 (drawTo는 pop한다 — plunder 주석과 같은 사정)
