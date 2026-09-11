@@ -2,7 +2,8 @@
 
 import { ELEMENT_CONFIG, RARITY_STYLE, CARD_TYPES } from './config.js';
 import { RACE_CONFIG, readRaces, describeRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
-import { bodyBadge } from './card-sex.js';   // ⚥ 가임/불임 뱃지 (DECISIONS #140)
+import { bodyBadge } from './card-sex.js';
+import { gateFor } from './cycle-roles.js';   // 🔄 표시 문구는 사이클 래퍼를 따른다 (DECISIONS #142)
 import { escapeHtml, escapeJsString } from './dom-utils.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
@@ -203,7 +204,7 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
     : '';
   // 🥚 사이클 역할 — 제약이 있을 때만 그린다. 대부분의 카드는 `both`(제약 없음)라 조용하다.
   //    "기능을 만들면 화면에도 보이게 하세요"(규칙 71) — 안 보이면 동작 안 하는 걸로 오해받는다.
-  const roleLabel = bodyBadge(card);
+  const roleLabel = bodyBadge(card, gateFor('parasite'));
   const roleBadge = roleLabel
     ? `<span class="text-sm" title="사이클 역할: ${escapeHtml(roleLabel)}">${roleLabel.split(' ')[0]}</span>`
     : '';

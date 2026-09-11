@@ -663,10 +663,13 @@ export function enforcePowerBudget(cardData, skill) {
   //       아니라 하는 일**이다 — 기계·골렘도 포자를 뿌리고 인공 생명체를 살포하고 마법으로
   //       기생시킬 수 있다 (유저 지적 → DECISIONS #141). 그래서 해로운 사이클은 설계 시에
   //       떼지 않는다. 걸리는 쪽은 실행 시 관문(`pickCycleHost`)이 가린다.
+  //    🔄 조건은 **사이클마다 다르다** (#142) — 그 종류의 래퍼에게 묻는다.
+  //       이로운 사이클은 스스로 품는 것이라 받는 쪽 자격을, 해로운 사이클은 거는 쪽 자격을 본다.
+  //       감염 래퍼에서 거는 쪽은 늘 통과하므로(기계도 포자를 뿌린다) 실질적으로 안 떼인다.
   if (out.statusEffect && CYCLE_STATUSES.has(out.statusEffect.type)) {
-    const okToCarry = BENEFICIAL_STATUSES.has(out.statusEffect.type)
-      ? canHostCycle(cardData)
-      : true;   // 해로운 사이클은 몸을 보지 않는다 — 기계도 포자를 뿌린다 (#141)
+    const t = out.statusEffect.type;
+    const probe = { ...cardData, skills: [out] };
+    const okToCarry = BENEFICIAL_STATUSES.has(t) ? canHostCycle(cardData, t) : canSeedCycle(probe, t);
     if (!okToCarry) out.statusEffect = { type: 'none', duration: 0, value: 0 };
   }
   // 🔢 위력이 곧 효과인 상태이상(화상·맹독·감전·빙결·부식…)에 value 0이 오면 **아무 일도 안 하는 카드**가 된다.

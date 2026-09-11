@@ -20,9 +20,9 @@
 
 import { RACE_CONFIG, readRaces } from './races.js';
 // ⚥ 숙주 가능 여부는 성별이 정한다 (DECISIONS #140). card-sex는 races만 import하므로 순환이 없다.
-import { canBeHost, readCardSex, isSexSubject } from './card-sex.js';
+import { canBeHost, readCardSex, isSexSubject, isLivingBody, canBear, canSire } from './card-sex.js';
 // 🦠 매개는 "사이클 효과를 실제로 가졌는가"다. status-cycles는 status-effects·battle-rules만 본다.
-import { isCycleStatus } from './status-cycles.js';
+import { isCycleStatus, STATUS_CYCLES } from './status-cycles.js';
 
 /**
  * 역할 표. `canGive`/`canHost` 두 불리언의 네 조합이 전부다.
@@ -92,8 +92,52 @@ export function roleFor(canGive, canHost) {
  * 🐛 예전에는 `cycleRole.canHost`였다. 그 값은 화면에 "역할(성별)"로 보였는데 실제로는
  *    기생 여부라, 성인 팩에서 성별이 통째로 어긋났다. 몸의 문제는 몸이 정한다.
  */
-export function canHostCycle(entity) {
-  return canBeHost(entity);
+/**
+ * 🔄 **조건 래퍼** — 사이클마다 기믹은 같고 조건이 다르다 (DECISIONS #142).
+ *
+ * 씨 → 자람 → 부화라는 기계는 하나지만, "누가 걸리고 누가 거는가"는 사이클의 성격이 정한다.
+ *   · 감염(기생) — **살아 있으면** 걸린다. 성별과 무관하다. 남성체 기사도 기생충에 감염된다.
+ *                  거는 쪽에는 몸 조건이 없다 — 기계도 포자를 뿌리고 마법으로 심는다.
+ *   · 번식(임신) — 받는 쪽은 여성체·양성체, 거는 쪽은 남성체·양성체. 몸의 방향이 조건이다.
+ *
+ * 🐛 예전에는 래퍼가 **하나**였다. 성별이 기생 숙주까지 정해서 남성체는 기생충에도
+ *    감염되지 않았다 (유저 지적: "임신과 기생은 기믹은 같으나 조건이 상이하다").
+ *
+ * 🎭 어느 래퍼를 쓰는지는 `STATUS_CYCLES[type].gate`에 적힌다 — 팩이 기생을 임신으로
+ *    재해석하면(`cycles.parasite.gate = 'breeding'`) 조건이 통째로 바뀐다. 데이터 주도다.
+ */
+export const CYCLE_GATES = {
+  infection: {
+    label: '감염',
+    hostLabel: { yes: '숙주 가능', no: '숙주 불가' },
+    canReceive: (entity) => isLivingBody(entity),
+    canSeed: () => true
+  },
+  breeding: {
+    label: '번식',
+    hostLabel: { yes: '임신 가능', no: '임신 불가' },
+    canReceive: (entity) => canBear(entity),
+    canSeed: (card) => canSire(card)
+  }
+};
+
+export const DEFAULT_CYCLE_GATE = 'infection';
+
+/** 이 사이클이 쓰는 래퍼. 표에 없거나 모르는 값이면 감염으로 본다. */
+export function gateFor(cycleType) {
+  const spec = cycleType && STATUS_CYCLES[cycleType];
+  const key = (spec && spec.gate) || DEFAULT_CYCLE_GATE;
+  return CYCLE_GATES[key] || CYCLE_GATES[DEFAULT_CYCLE_GATE];
+}
+
+/**
+ * 이 개체가 **받을 수 있는가**. 사이클 종류를 넘겨야 올바른 래퍼가 판정한다.
+ * `hostImmune`은 래퍼와 무관하게 받는 쪽만 막는 예외 문이다 (#141).
+ */
+export function canHostCycle(entity, cycleType = null) {
+  if (!entity) return false;
+  if (entity.hostImmune === true || entity.cycleImmune === true) return false;
+  return gateFor(cycleType).canReceive(entity);
 }
 
 /**
@@ -108,18 +152,20 @@ export function canHostCycle(entity) {
  *    하는 일의 문제다 — 그래서 성별도, 숙주 면역도 여기에 영향을 주지 않는다.
  *    🐛 예전 `cycleImmune`은 두 축을 함께 막아, 부화한 기생체가 남에게 옮기지도 못했다.
  */
-export function canSeedCycle(card) {
+export function canSeedCycle(card, cycleType = null) {
   if (!card) return false;
-  return hasCycleSeedingEffect(card);
+  if (!hasCycleSeedingEffect(card, cycleType)) return false;
+  return gateFor(cycleType).canSeed(card);
 }
 
-/** 카드의 효과가 사이클 상태이상을 거는가 */
-export function hasCycleSeedingEffect(card) {
+/** 카드의 효과가 사이클 상태이상을 거는가 (종류를 주면 그 종류만 본다) */
+export function hasCycleSeedingEffect(card, cycleType = null) {
   if (!card) return false;
   const skills = Array.isArray(card.skills) ? card.skills : (card.skill ? [card.skill] : []);
   return skills.some(s => {
     const st = s && s.statusEffect;
-    return !!(st && st.type && isCycleStatus(st.type));
+    if (!st || !st.type) return false;
+    return cycleType ? st.type === cycleType : isCycleStatus(st.type);
   });
 }
 
@@ -127,21 +173,23 @@ export function hasCycleSeedingEffect(card) {
  * 이 상태이상을 이 개체에게 걸 수 있는가.
  * 사이클이 **아닌** 상태이상은 이 축과 무관하므로 항상 true다 — 화상·기절까지 막으면 안 된다.
  *
- * @param isCycle `isCycleStatus(type)`의 결과를 넘긴다 (status-cycles를 import하면 순환이 생긴다)
+ * @param cycleType 사이클이면 그 종류(`'parasite'`…), 아니면 null/false.
+ *                  🐛 예전엔 불리언만 받아 **어느 래퍼로 판정할지 알 수 없었다** (#142).
  */
-export function canReceiveCycleStatus(entity, isCycle) {
-  if (!isCycle) return true;
-  return canHostCycle(entity);
+export function canReceiveCycleStatus(entity, cycleType) {
+  if (!cycleType) return true;
+  return canHostCycle(entity, typeof cycleType === 'string' ? cycleType : null);
 }
 
 /**
- * 전장에서 **숙주가 될 수 있는** 첫 소환수를 고른다.
+ * 전장에서 **받을 수 있는** 첫 소환수를 고른다.
  * 사이클이 아니면 그냥 맨 앞(기존 규칙)을 돌려준다.
  */
-export function pickCycleHost(minions, isCycle) {
+export function pickCycleHost(minions, cycleType) {
   const alive = (minions || []).filter(m => m && m.currentHp > 0);
-  if (!isCycle) return alive[0] || null;
-  return alive.find(canHostCycle) || null;
+  if (!cycleType) return alive[0] || null;
+  const type = typeof cycleType === 'string' ? cycleType : null;
+  return alive.find(m => canHostCycle(m, type)) || null;
 }
 
 /**

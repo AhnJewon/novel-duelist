@@ -1744,7 +1744,7 @@ function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, v
   //    기계에 기생충이 자랄 수는 없다. 맨 앞이 못 받으면 받을 수 있는 뒤쪽으로 넘긴다 —
   //    불발시키는 것보다 낫고, 상대에게 "숙주를 앞에 세우지 않는다"는 대응 수단을 준다.
   const cycle = isCycleStatus(type);
-  const target = pickCycleHost(minions, cycle);
+  const target = pickCycleHost(minions, cycle ? type : null);
   if (!target) {
     const why = cycle && (minions || []).some(m => m && m.currentHp > 0)
       ? `${sideLabel} 전장에 숙주가 될 수 있는 소환수가 없어 불발.`
@@ -2257,7 +2257,7 @@ function resolveOnHitGains(attacker, target, side, owner) {
     if (!who || !(who.currentHp > 0)) continue;
     const spec = STATUS_EFFECTS[g.gain.type];
     if (!spec) continue;
-    if (!canReceiveCycleStatus(who, isCycleStatus(g.gain.type))) continue;
+    if (!canReceiveCycleStatus(who, isCycleStatus(g.gain.type) ? g.gain.type : null)) continue;
     if (!who.statuses) who.statuses = {};
     applyStatus(who.statuses, g.gain.type, g.gain.turns || 2, g.gain.value || 0,
       { sourceId: (toSelf ? target : attacker) && ((toSelf ? target : attacker).instanceId || (toSelf ? target : attacker).id) || null,

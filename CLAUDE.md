@@ -969,3 +969,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     걸릴 수도 있고, 기계·골렘은 걸리지 않지만 포자를 뿌릴 수 있습니다.
     🐛 `cycleImmune`이 둘을 함께 막아 부화한 기생체가 옮기지도 못했습니다.
     → [DECISIONS #141](docs/DECISIONS.md)
+
+184. **사이클의 기믹은 하나, 조건 래퍼는 사이클마다입니다** (`CYCLE_GATES`).
+    감염(기생)은 **살아 있으면** 걸리고 성별을 보지 않습니다 — 남성체도 기생충에 감염됩니다.
+    번식(임신)만 성별이 조건입니다(받는 쪽 여성체·양성체, 거는 쪽 남성체·양성체).
+    어느 래퍼를 쓰는지는 `STATUS_CYCLES[type].gate`에 적고, **팩이 한 줄로 갈아 끼웁니다.**
+    🐛 조건을 한 벌로 두면 성별이 기생까지 정해 "기생충에 안 걸리는 남자"가 나옵니다.
+    → [DECISIONS #142](docs/DECISIONS.md)
+
+185. **사이클 관문에는 불리언이 아니라 종류를 넘기세요.** `canHostCycle(e, 'parasite')`처럼요.
+    🐛 `canReceiveCycleStatus(e, isCycle)`가 불리언만 받아 **어느 래퍼로 판정할지 알 수
+    없었습니다.** 표시 문구도 래퍼가 들고 있습니다 — 조건이 바뀌었는데 문구만 그대로면
+    거짓말이 됩니다. → [DECISIONS #142](docs/DECISIONS.md)

@@ -10,7 +10,7 @@ import { readPromptSpec, recordUsedPrompt, isPromptSpecEmpty } from './image-pro
 import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (연성소와 한 벌)
 // 🧬 종족·역할 수정 (DECISIONS #131) — 옵션은 테이블에서 채우고, 사이클 경고는 역할 게이트로 판정한다
 import { RACE_CONFIG, readRaces } from './races.js';
-import { canSeedCycle, canHostCycle } from './cycle-roles.js';
+import { canSeedCycle, canHostCycle, gateFor } from './cycle-roles.js';
 import { CARD_SEXES } from './card-sex.js';   // ⚥ 성별 축 (DECISIONS #140)
 import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData } from './config.js';
 import { STATUS_EFFECTS } from './status-effects.js';
@@ -480,8 +480,8 @@ function paintCycleInfo(card) {
   if (!el) return;
   const probe = { ...card, sex: sexSelectValue() || card.sex, hostImmune: immuneChecked() };
   // 두 축은 상충하지 않는다 — 옮기면서 걸릴 수도 있다 (#141)
-  const host = canHostCycle(probe) ? '걸릴 수 있음(숙주)' : '걸리지 않음';
-  const vector = canSeedCycle(probe) ? '옮길 수 있음(사이클 효과 보유)' : '옮기지 못함';
+  const host = canHostCycle(probe, 'parasite') ? '걸릴 수 있음(숙주)' : '걸리지 않음';
+  const vector = canSeedCycle(probe, null) ? '옮길 수 있음(사이클 효과 보유)' : '옮기지 못함';
   el.innerText = `🦠 기생 — 받는 쪽: ${host} / 옮기는 쪽: ${vector}`;
 }
 
@@ -513,7 +513,7 @@ function paintRaceRoleWarning(card) {
   delete probe.race;
   // 🌾 이로운 사이클(공생)은 **스스로 품는** 것이라 숙주가 될 수 있어야 한다.
   //    해로운 사이클은 몸을 보지 않는다 — 기계도 포자를 뿌린다 (#141).
-  const ok = BENEFICIAL_STATUSES.has(type) ? canHostCycle(probe) : true;
+  const ok = BENEFICIAL_STATUSES.has(type) ? canHostCycle(probe, type) : gateFor(type).canSeed(probe);
   paintCycleInfo(probe);
   if (ok) { box.classList.add('hidden'); return; }
   const stName = (STATUS_EFFECTS[type] && STATUS_EFFECTS[type].name) || type;

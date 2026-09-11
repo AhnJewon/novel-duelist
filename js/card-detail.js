@@ -11,7 +11,8 @@
 // 안쪽에 그리면 잘려 나간다.
 
 import { describeRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
-import { bodyBadge } from './card-sex.js';   // ⚥ 가임/불임 뱃지 (DECISIONS #140)
+import { bodyBadge } from './card-sex.js';
+import { gateFor } from './cycle-roles.js';   // 🔄 표시 문구는 사이클 래퍼를 따른다 (DECISIONS #142)
 import { escapeHtml } from './dom-utils.js';
 import { ELEMENT_CONFIG, RARITY_STYLE } from './config.js';
 import { readDirectAttack } from './card-keywords.js';
@@ -52,7 +53,7 @@ function detailHtml(card) {
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="font-black text-sm text-slate-100 break-words">${escapeHtml(card.name || '')}</div>
-          <div class="text-[10px] text-slate-400">${typeLabel} · ${escapeHtml(elCfg.name)}${describeRaces(card) ? " · " + escapeHtml(describeRaces(card)) : ""}${bodyBadge(card) ? " · " + escapeHtml(bodyBadge(card)) : ""}</div>
+          <div class="text-[10px] text-slate-400">${typeLabel} · ${escapeHtml(elCfg.name)}${describeRaces(card) ? " · " + escapeHtml(describeRaces(card)) : ""}${bodyBadge(card, gateFor('parasite')) ? " · " + escapeHtml(bodyBadge(card, gateFor('parasite'))) : ""}</div>
         </div>
         <span class="text-lg shrink-0">${elCfg.icon}</span>
       </div>

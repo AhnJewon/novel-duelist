@@ -27,7 +27,7 @@ import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeSc
 import { SLOT_CAP, HAND_CAP } from './battle-rules.js';
 // 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
 import { isCycleStatus } from './status-cycles.js';
-import { canSeedCycle, canReceiveCycleStatus } from './cycle-roles.js';
+import { canReceiveCycleStatus, gateFor } from './cycle-roles.js';
 
 // 기본 테마가 쓰던 예전 액션명 -> 정규 액션명
 export const COMBO_ACTION_ALIASES = {
@@ -539,7 +539,7 @@ export const ARCHETYPE_COMBO_ACTIONS = {
       for (const m of board) {
         if (m === src || !m || m.currentHp <= 0) continue;
         // 🧬 기계에 기생충이 자라지 않는다 — 받을 수 없는 쪽은 건너뛴다 (규칙 118)
-        if (!canReceiveCycleStatus(m, cycle)) continue;
+        if (!canReceiveCycleStatus(m, cycle ? type : null)) continue;
         if (!m.statuses) m.statuses = {};
         if (m.statuses[type]) continue;          // 이미 있으면 바꾸는 것이 없다
         applyStatus(m.statuses, type, seed.turns, seed.value);
@@ -646,11 +646,13 @@ function inflictStatus({ theme, card, helpers }, type) {
   const spec = STATUS_EFFECTS[type];
   if (!spec) return null;
 
-  // 🧬 사이클은 **씨를 뿌릴 수 있는** 카드만 건다 (규칙 118·119).
+  // 🧬 거는 쪽 자격은 **그 사이클의 래퍼**가 정한다 (DECISIONS #142).
+  //    감염(기생)은 몸을 보지 않고, 번식(임신)은 남성체·양성체만 건다.
+  //    ⚠️ 연계는 카드가 아니라 카드군이 거는 것이라 **효과 보유 조건은 빼고** 몸 조건만 본다.
   //    조용히 불발하면 "연계가 고장났다"로 보이므로 이유를 남긴다.
-  if (isCycleStatus(type) && !statusGoesToSelf(type) && !canSeedCycle(card)) {
+  if (isCycleStatus(type) && !statusGoesToSelf(type) && !gateFor(type).canSeed(card)) {
     addBattleLog(`<div class="p-1 rounded-lg bg-slate-900/80 border border-slate-700 text-[10.5px] text-slate-400 my-0.5">` +
-      `${spec.icon} [${escapeHtml(who(theme, helpers))}] ${escapeHtml(spec.name)}은(는) 파종체만 걸 수 있습니다 — 불발.</div>`);
+      `${spec.icon} [${escapeHtml(who(theme, helpers))}] ${escapeHtml(spec.name)}은(는) 이 몸으로는 걸 수 없습니다 — 불발.</div>`);
     return null;
   }
 

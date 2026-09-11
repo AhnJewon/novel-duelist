@@ -35,15 +35,33 @@ import { readRaces } from './races.js';
 //    인공 생명체를 살포하거나 마법으로 기생시킬 수 있다 (유저 지적 → DECISIONS #141).
 //    임신은 몸의 문제이고, 기생시키는 것은 하는 일의 문제다.
 export const CARD_SEXES = {
-  female: { name: '여성체', icon: '♀', canHost: true,  personTag: '1girl', tags: [],
-            desc: '받을 수 있다. 그림에 여성 인물 태그를 쓴다.' },
-  futa:   { name: '양성체', icon: '⚥', canHost: true,  personTag: '1girl', tags: ['androgynous'],
-            desc: '받을 수 있다 (마족·슬라임처럼 양쪽을 겸하는 몸).' },
-  male:   { name: '남성체', icon: '♂', canHost: false, personTag: '1boy',  tags: [],
-            desc: '받지 못한다. 옮기는 것은 능력이 있으면 할 수 있다.' },
-  neuter: { name: '무성',   icon: '⊘', canHost: false, personTag: null,    tags: [],
-            desc: '몸이 임신과 무관하다 (기계·구조물·위습). 단 포자 살포 같은 파종은 가능하다.' }
+  female: { name: '여성체', icon: '♀', canBear: true,  canSire: false, alive: true,  personTag: '1girl', tags: [],
+            desc: '임신당할 수 있다. 시키지는 않는다.' },
+  futa:   { name: '양성체', icon: '⚥', canBear: true,  canSire: true,  alive: true,  personTag: '1girl', tags: ['androgynous'],
+            desc: '양쪽을 겸한다 (마족·슬라임 같은 몸).' },
+  male:   { name: '남성체', icon: '♂', canBear: false, canSire: true,  alive: true,  personTag: '1boy',  tags: [],
+            desc: '임신시킬 수 있다. 자기가 임신하지는 않는다. **기생에는 걸린다.**' },
+  neuter: { name: '무성',   icon: '⊘', canBear: false, canSire: false, alive: false, personTag: null,    tags: [],
+            desc: '몸이 없다 (기계·구조물·위습). 번식에도 감염에도 대상이 되지 않는다.' }
 };
+
+/** 살아 있는 몸인가 — **감염** 래퍼가 보는 것. 성별의 방향과는 무관하다. */
+export function isLivingBody(card) {
+  const spec = CARD_SEXES[readCardSex(card)];
+  return !!(spec && spec.alive);
+}
+
+/** 임신당할 수 있는가 — **번식** 래퍼가 보는 것 */
+export function canBear(card) {
+  const spec = CARD_SEXES[readCardSex(card)];
+  return !!(spec && spec.canBear);
+}
+
+/** 임신시킬 수 있는가 — **번식** 래퍼가 보는 것 */
+export function canSire(card) {
+  const spec = CARD_SEXES[readCardSex(card)];
+  return !!(spec && spec.canSire);
+}
 
 export const CARD_SEX_KEYS = Object.keys(CARD_SEXES);
 /** 아무 단서가 없을 때. 성인 기준으로 "대부분 받을 수 있다"이므로 여성체다. */
@@ -137,8 +155,7 @@ export function readCardSex(card) {
 export function canBeHost(card) {
   if (!card) return false;
   if (card.hostImmune === true || card.cycleImmune === true) return false;   // cycleImmune은 유산 별칭
-  const spec = CARD_SEXES[readCardSex(card)];
-  return !!(spec && spec.canHost);
+  return isLivingBody(card);
 }
 
 /** 화면에 보일 한 낱말. 유저에게 필요한 것은 4분류가 아니라 이것뿐이다. */
@@ -151,11 +168,17 @@ export function describeHostability(card) {
  * 성별 자체는 그림을 맞추기 위한 저장값이고, 게임에서 의미 있는 것은 숙주 가능 여부뿐이다.
  * (성인 팩은 이름 표를 덮어 자기 낱말을 쓸 수 있다)
  */
-export function bodyBadge(card) {
+export function bodyBadge(card, gate = null) {
   if (!isSexSubject(card)) return '';
-  const spec = canBeHost(card) ? HOST_LABELS.host : HOST_LABELS.immune;
-  return `${spec.icon} ${spec.name}`;
+  // 🔄 문구도 **래퍼**를 따른다 (DECISIONS #142): 기본(감염)은 "숙주 가능", 팩이 번식으로
+  //    갈아 끼우면 "임신 가능"이 된다. 조건이 바뀌었는데 문구만 그대로면 거짓말이 된다.
+  const labels = (gate && gate.hostLabel) || HOST_LABELS_FALLBACK;
+  const ok = gate ? gate.canReceive(card) : canBeHost(card);
+  const blocked = card.hostImmune === true || card.cycleImmune === true;
+  return `${ok && !blocked ? '🥚' : '⊘'} ${ok && !blocked ? labels.yes : labels.no}`;
 }
+
+const HOST_LABELS_FALLBACK = { yes: '숙주 가능', no: '숙주 불가' };
 
 /**
  * 🎭 팩이 덮을 수 있는 표시 낱말.

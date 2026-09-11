@@ -550,7 +550,7 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
 
     if (St.explicit && St.minions.length > 0) {
       for (const e of St.minions) {
-        if (!canReceiveCycleStatus(e, isCycle)) {
+        if (!canReceiveCycleStatus(e, isCycle ? st.type : null)) {
           addBattleLog(`<span class="text-slate-500">${spec ? spec.icon : '⚡'} [${escapeHtml(e.name)}]은(는) ${spec ? spec.name : st.type}의 숙주가 될 수 없습니다 — 불발.</span>`);
           continue;
         }

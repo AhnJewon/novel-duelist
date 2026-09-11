@@ -34,6 +34,10 @@ import { SLOT_CAP } from './battle-rules.js';
  */
 export const STATUS_CYCLES = {
   parasite: {
+    // 🦠 조건 래퍼 — **감염**: 살아 있으면 걸린다. 성별과 무관하다 (DECISIONS #142).
+    //    🎭 팩이 이 사이클을 수정·임신으로 재해석하면 `gate: 'breeding'`으로 갈아 끼운다.
+    //       그러면 같은 기믹이 "여성체·양성체만 걸리고 남성체·양성체만 건다"로 바뀐다.
+    gate: 'infection',
     next: 'gestation',
     nextTurns: 2,
     advanceLog: (host, spec) => `🌱 [${host}] 기생체가 자라 ${spec.name} 단계로 들어갑니다.`
@@ -46,6 +50,7 @@ export const STATUS_CYCLES = {
   //   · `toHostSide: true`가 핵심이다. #104에서 "한 줄로 뒤집을 수 있게 열어 뒀다"고 적어 둔 그 줄이다.
   //   · 그래서 대상은 `targetSide: 'ally'`여야 한다 — sanitize의 이로운/해로운 판정에도 등록한다(규칙 31).
   symbiosis: {
+    gate: 'infection',   // 기본 게임의 공생은 식물 공생이다 — 성별 조건이 없다 (#142)
     next: 'fruition',
     nextTurns: 2,
     advanceLog: (host, spec) => `🌾 [${host}]의 공생체가 자라 ${spec.name} 단계로 들어갑니다.`

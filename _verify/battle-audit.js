@@ -24,6 +24,7 @@ import * as ST from '/js/storage.js';                         // 💾 기본 카
 import * as CUE from '/js/card-user-edits.js';                // ✏️ 유저가 고친 항목 기록
 import * as CC from '/js/card-copies.js';                     // 🗃️ 보관함 중복 판정
 import * as CS from '/js/card-sex.js';                        // ⚥ 성별 축 (DECISIONS #140)
+import * as SC from '/js/status-cycles.js';                   // 🔄 사이클 표·게이트 (DECISIONS #142)
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
          selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
@@ -1296,15 +1297,28 @@ async function suiteCombos() {
     typeof AI.normalizeComboStatus === 'function'
       ? `${AI.normalizeComboStatus('없는것')} / ${AI.normalizeComboStatus('stun')}` : '함수 없음');
 
-  // 사이클(기생)은 **씨를 뿌릴 수 있는** 카드만 건다 (규칙 118·119)
+  // 거는 쪽 자격은 **그 사이클의 래퍼**가 정한다 (🔁 재기준선 #142).
+  //    기본(감염)에서는 누구나 건다. 번식 래퍼로 갈아 끼우면 여성체는 못 건다.
   resetBoard({ bossMinions: [themedM('적A')], playerMinions: [themedM('아A')] });
-  const hostOnly = card({ name: '숙주카드', themeId: 'th-test', themeName: '검증군',
-    instanceId: 'src#h', cycleRole: 'host' });
-  const seedBlocked = runArchetypeCombo(themeOf({ comboAction: 'inflict', comboStatus: 'parasite' }),
-    hostOnly, state, BE.__test.helpers('player'));
-  check(S, 'inflict: 사이클을 못 거는 카드(host)면 불발',
-    seedBlocked === null && !state.bossMinions[0].statuses.parasite,
+  const femaleCaster = card({ name: '무녀', themeId: 'th-test', themeName: '검증군',
+    instanceId: 'src#h', sex: 'female' });
+  const infectOk = runArchetypeCombo(themeOf({ comboAction: 'inflict', comboStatus: 'parasite' }),
+    femaleCaster, state, BE.__test.helpers('player'));
+  check(S, 'inflict: 감염 래퍼에서는 몸을 보지 않고 건다',
+    !!infectOk && !!state.bossMinions[0].statuses.parasite,
     JSON.stringify(state.bossMinions[0].statuses));
+  const savedParasiteGate = SC.STATUS_CYCLES.parasite.gate;
+  try {
+    SC.STATUS_CYCLES.parasite.gate = 'breeding';
+    resetBoard({ bossMinions: [themedM('적A')], playerMinions: [themedM('아A')] });
+    const blocked = runArchetypeCombo(themeOf({ comboAction: 'inflict', comboStatus: 'parasite' }),
+      femaleCaster, state, BE.__test.helpers('player'));
+    check(S, 'inflict: 번식 래퍼에서는 여성체가 걸지 못한다 (불발)',
+      blocked === null && !state.bossMinions[0].statuses.parasite,
+      JSON.stringify(state.bossMinions[0].statuses));
+  } finally {
+    SC.STATUS_CYCLES.parasite.gate = savedParasiteGate;
+  }
 
   // ② spread — 이미 걸린 것을 전장 전체로 퍼뜨린다 (확산축)
   resetBoard({ playerMinions: [themedM('아A')],
@@ -2647,7 +2661,7 @@ function suiteCardSex() {
     sex({ cardType: 'unit', name: '이름없음', visualSeeds: 'a lone knight, 1boy, plate armor' }) === 'male');
   check(S, '단서가 없으면 숙주가 될 수 있는 쪽이 기본값 (성인 기준)',
     sex({ cardType: 'unit', name: '방랑하는 검사' }) === CS.DEFAULT_CARD_SEX &&
-    CS.CARD_SEXES[CS.DEFAULT_CARD_SEX].canHost === true);
+    CS.CARD_SEXES[CS.DEFAULT_CARD_SEX].canBear === true);
   check(S, '개체가 아닌 카드(주문·함정·건축물)는 무성',
     ['spell', 'trap', 'structure'].every(t => sex({ cardType: t, name: '무엇' }) === 'neuter'));
   // 🐛 실측: "tower shield"(방패)를 든 병사가 `tower` 힌트에 걸려 무성이 됐다 — 규칙 133과 같은 함정.
@@ -2665,9 +2679,12 @@ function suiteCardSex() {
   // ② 저장은 성별대로, 기생은 기생대로 — 축이 섞이지 않는다
   const parasiteMale = { cardType: 'unit', sex: 'male',
     skills: [{ statusEffect: { type: 'parasite', duration: 2, value: 3 } }] };
-  check(S, '남성체도 기생을 옮길 수 있다 (매개는 능력, 숙주는 몸)',
-    CR.canSeedCycle(parasiteMale) === true && CR.canHostCycle(parasiteMale) === false,
-    `seed=${CR.canSeedCycle(parasiteMale)} host=${CR.canHostCycle(parasiteMale)}`);
+  // 🔁 재기준선 (#142): **기생은 성별을 보지 않는다.** 남성체 기사도 기생충에 감염된다 —
+  //    성별이 조건이 되는 것은 임신(번식 래퍼)뿐이다.
+  check(S, '기생은 남성체에게도 걸리고, 남성체가 옮길 수도 있다',
+    CR.canSeedCycle(parasiteMale, 'parasite') === true &&
+    CR.canHostCycle(parasiteMale, 'parasite') === true,
+    `seed=${CR.canSeedCycle(parasiteMale, 'parasite')} host=${CR.canHostCycle(parasiteMale, 'parasite')}`);
   check(S, '유저가 고른 성별이 컨셉 추론을 이긴다',
     sex({ cardType: 'unit', name: '떠도는 위습', sex: 'female' }) === 'female');
 
@@ -2683,8 +2700,50 @@ function suiteCardSex() {
   check(S, '숙주 면역은 **숙주만** 막는다 (옮기는 능력은 남는다)',
     CR.canHostCycle(immuneSeeder) === false && CR.canSeedCycle(immuneSeeder) === true,
     `host=${CR.canHostCycle(immuneSeeder)} seed=${CR.canSeedCycle(immuneSeeder)}`);
-  check(S, '남성체는 숙주가 못 되어도 옮길 수는 있다 (임신시키는 쪽)',
-    CR.canHostCycle(parasiteMale) === false && CR.canSeedCycle(parasiteMale) === true);
+  // 🔁 재기준선 (#142): 남성체가 "못 받는" 것은 **번식** 래퍼에서만이다
+  check(S, '남성체는 임신은 못 받지만 임신시킬 수는 있다 (번식 래퍼)',
+    CR.CYCLE_GATES.breeding.canReceive(parasiteMale) === false &&
+    CR.CYCLE_GATES.breeding.canSeed(parasiteMale) === true);
+
+  // ②-c 사이클마다 **조건 래퍼가 다르다** (DECISIONS #142).
+  //     기믹(씨 → 자람 → 부화)은 같지만 조건이 다르다:
+  //       감염(기생) — 살아 있으면 걸린다. **성별과 무관하다** (남성체 기사도 기생충에 감염된다)
+  //       번식(임신) — 받는 쪽은 여성체·양성체, 거는 쪽은 남성체·양성체
+  const G = CR.CYCLE_GATES || {};
+  check(S, '감염 래퍼는 성별을 보지 않는다 (남성체도 기생 숙주가 된다)',
+    !!G.infection && G.infection.canReceive({ cardType: 'unit', sex: 'male' }) === true &&
+    G.infection.canReceive({ cardType: 'unit', sex: 'female' }) === true,
+    G.infection ? `male=${G.infection.canReceive({ cardType: 'unit', sex: 'male' })}` : '게이트 표 없음');
+  check(S, '감염 래퍼도 몸이 없는 것(기계·위습)은 거른다',
+    !!G.infection && G.infection.canReceive({ cardType: 'unit', sex: 'neuter' }) === false);
+  check(S, '감염 래퍼는 거는 쪽에 몸 조건이 없다 (기계가 포자를 뿌린다)',
+    !!G.infection && G.infection.canSeed({ cardType: 'unit', sex: 'neuter' }) === true);
+  check(S, '번식 래퍼: 받는 쪽은 여성체·양성체',
+    !!G.breeding &&
+    ['female', 'futa'].every(s => G.breeding.canReceive({ cardType: 'unit', sex: s }) === true) &&
+    ['male', 'neuter'].every(s => G.breeding.canReceive({ cardType: 'unit', sex: s }) === false),
+    G.breeding ? CS.CARD_SEX_KEYS.map(s => `${s}=${G.breeding.canReceive({ cardType: 'unit', sex: s })}`).join(' ') : '게이트 표 없음');
+  check(S, '번식 래퍼: 거는 쪽은 남성체·양성체 (여성체는 못 시킨다)',
+    !!G.breeding &&
+    ['male', 'futa'].every(s => G.breeding.canSeed({ cardType: 'unit', sex: s }) === true) &&
+    ['female', 'neuter'].every(s => G.breeding.canSeed({ cardType: 'unit', sex: s }) === false),
+    G.breeding ? CS.CARD_SEX_KEYS.map(s => `${s}=${G.breeding.canSeed({ cardType: 'unit', sex: s })}`).join(' ') : '게이트 표 없음');
+
+  // 사이클이 어느 래퍼를 쓰는지는 **표에 적힌다** — 팩이 기생을 임신으로 바꿔 끼울 수 있다
+  const male = { cardType: 'unit', sex: 'male' };
+  const savedGate = SC.STATUS_CYCLES.parasite.gate;
+  try {
+    SC.STATUS_CYCLES.parasite.gate = 'infection';
+    const infectOk = CR.canHostCycle(male, 'parasite');
+    SC.STATUS_CYCLES.parasite.gate = 'breeding';
+    const breedOk = CR.canHostCycle(male, 'parasite');
+    check(S, '같은 사이클도 래퍼를 바꾸면 조건이 바뀐다 (팩이 갈아 끼운다)',
+      infectOk === true && breedOk === false, `감염=${infectOk} 번식=${breedOk}`);
+  } finally {
+    SC.STATUS_CYCLES.parasite.gate = savedGate;
+  }
+  check(S, '기본 모드의 기생은 감염 래퍼다 (성별을 숨겨도 규칙이 성립한다)',
+    SC.STATUS_CYCLES.parasite.gate === 'infection', `${SC.STATUS_CYCLES.parasite.gate}`);
 
   // ③ 화면 문구 — "가임"은 임신**시키는** 것까지 포함하는 말이라 과하다 (유저 지적).
   //    규칙이 실제로 정하는 것은 **숙주가 될 수 있는가**뿐이므로 그렇게만 적는다.
@@ -2694,11 +2753,18 @@ function suiteCardSex() {
     `${CS.bodyBadge({ cardType: 'unit', sex: 'female' })} / ${CS.bodyBadge({ cardType: 'unit', sex: 'male' })}`);
 
   // ③-b 화면은 **한 낱말**만 — 4분류는 그림용 저장값이다
-  check(S, '뱃지는 숙주 가능 여부만 보인다 (성별 자체는 숨긴다)',
-    CS.bodyBadge({ cardType: 'unit', sex: 'male' }) !== CS.bodyBadge({ cardType: 'unit', sex: 'futa' }) &&
-    CS.bodyBadge({ cardType: 'unit', sex: 'male' }) === CS.bodyBadge({ cardType: 'unit', sex: 'neuter' }) &&
-    !/여성체|남성체|양성체/.test(CS.bodyBadge({ cardType: 'unit', sex: 'female' })),
-    `${CS.bodyBadge({ cardType: 'unit', sex: 'male' })} / ${CS.bodyBadge({ cardType: 'unit', sex: 'futa' })}`);
+  // 🔁 재기준선 (#142): 뱃지 문구도 **래퍼를 따른다.** 조건이 바뀌었는데 문구만 그대로면 거짓말이다.
+  const badgeInf = (s) => CS.bodyBadge({ cardType: 'unit', sex: s }, CR.CYCLE_GATES.infection);
+  const badgeBrd = (s) => CS.bodyBadge({ cardType: 'unit', sex: s }, CR.CYCLE_GATES.breeding);
+  check(S, '감염 뱃지: 살아 있으면 숙주 가능 (기계만 불가)',
+    badgeInf('male') === badgeInf('female') && /숙주 가능/.test(badgeInf('male')) &&
+    /숙주 불가/.test(badgeInf('neuter')),
+    `male=${badgeInf('male')} neuter=${badgeInf('neuter')}`);
+  check(S, '번식 뱃지: 남성체는 임신 불가로 갈린다',
+    /임신 가능/.test(badgeBrd('female')) && /임신 불가/.test(badgeBrd('male')),
+    `female=${badgeBrd('female')} male=${badgeBrd('male')}`);
+  check(S, '뱃지에 성별 4분류는 드러나지 않는다',
+    !/여성체|남성체|양성체/.test(badgeInf('female') + badgeBrd('male')));
   check(S, '개체가 아니면 뱃지가 없다', CS.bodyBadge({ cardType: 'spell' }) === '');
 
   // ④ 그림 — 🐛 남성 컨셉에 `1girl`이 붙던 사고 (유저 지적)
@@ -2908,13 +2974,11 @@ function suiteCycleRoles() {
   check(S, '숙주 면역이어도 옮길 수는 있다 (두 축은 상충하지 않는다)',
     canSeed(withParasite({ races: ['construct'], hostImmune: true })) === true);
 
-  // ② 숙주 여부는 **성별**이 정한다 — 종족·역할이 아니다
-  check(S, '숙주 가능 여부는 성별에서 온다',
-    canHost({ cardType: 'unit', sex: 'female' }) === true
-    && canHost({ cardType: 'unit', sex: 'male' }) === false
-    && canHost({ cardType: 'unit', sex: 'futa' }) === true
-    && canHost({ cardType: 'unit', sex: 'neuter' }) === false,
-    ['female', 'male', 'futa', 'neuter'].map(s => `${s}=${canHost({ cardType: 'unit', sex: s })}`).join(' '));
+  // ② 숙주 여부는 **그 사이클의 래퍼**가 정한다 — 종족·역할이 아니다 (🔁 재기준선 #142)
+  check(S, '기생(감염)은 살아 있으면 걸린다 — 성별 무관',
+    ['female', 'male', 'futa'].every(s => canHost({ cardType: 'unit', sex: s }, 'parasite') === true)
+    && canHost({ cardType: 'unit', sex: 'neuter' }, 'parasite') === false,
+    ['female', 'male', 'futa', 'neuter'].map(s => `${s}=${canHost({ cardType: 'unit', sex: s }, 'parasite')}`).join(' '));
   check(S, '잘못된 값은 무시하고 종족 기본값으로',
     role({ races: ['construct'], cycleRole: 'bogus' }) === 'none');
 
@@ -4263,16 +4327,26 @@ function suiteCharmAndBuffCycle() {
     !!mSkill && (!mSkill.statusEffect || mSkill.statusEffect.type === 'none'),
     `st=${JSON.stringify(mSkill && mSkill.statusEffect)}`);
 
-  // ⑪ 불임인 몸은 공생을 못 가진다 — 스스로 품는 것이므로 (🔁 재기준선: 역할 → 성별, #140)
-  const maleSym = sanitizeAndClampCardData(card({
-    name: '파종하는 자', cardType: 'unit', rarity: 'rare', cost: 3, races: ['aberration'],
-    sex: 'male',
+  // ⑪ 공생은 **스스로 품는** 것이라 받을 수 없는 몸에서 떼인다.
+  //    🔁 재기준선 (#142): 기본 게임의 공생은 **감염 래퍼**라 성별이 아니라 "몸이 있는가"를 본다.
+  //       남성체는 품을 수 있고, 위습·기계는 못 품는다.
+  const wispSym = sanitizeAndClampCardData(card({
+    name: '떠도는 위습', cardType: 'unit', rarity: 'rare', cost: 3, races: ['fae'],
+    sex: 'neuter',
     skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
   }));
-  const vSkill = maleSym.skills && maleSym.skills[0];
-  check(S, '불임인 몸(남성체)은 공생을 품을 수 없다 → 효과가 떼인다',
+  const vSkill = wispSym.skills && wispSym.skills[0];
+  check(S, '몸이 없는 것(위습·기계)은 공생을 품을 수 없다 → 효과가 떼인다',
     !!vSkill && (!vSkill.statusEffect || vSkill.statusEffect.type === 'none'),
     `st=${JSON.stringify(vSkill && vSkill.statusEffect)}`);
+  const maleSym = sanitizeAndClampCardData(card({
+    name: '품는 사내', cardType: 'unit', rarity: 'rare', cost: 3, races: ['human'], sex: 'male',
+    skills: [{ targetSide: 'ally', statusEffect: { type: 'symbiosis', duration: 2, value: 2 } }]
+  }));
+  const mmSkill = maleSym.skills && maleSym.skills[0];
+  check(S, '기본 게임의 공생은 성별을 보지 않는다 (남성체도 품는다)',
+    !!mmSkill && mmSkill.statusEffect && mmSkill.statusEffect.type === 'symbiosis',
+    `st=${JSON.stringify(mmSkill && mmSkill.statusEffect)}`);
 
   // ⑫ 반대로 host 역할은 공생을 유지한다 (게이트가 통째로 막지는 않는다)
   const hostSym = sanitizeAndClampCardData(card({
