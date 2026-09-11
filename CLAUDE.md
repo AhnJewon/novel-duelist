@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1033항목):
+전투 로직은 **하네스가 있습니다** (1044항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1221,3 +1221,14 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     같은 유형). 하려면 ① 소유 진영을 소환수에 새기고 ② 13곳을 한 지점으로 모으는 것이
     **선행 작업**입니다. 그 전까지 "죽으면 ~한다"는 기믹은 **죽기 전에 회수**하는 쪽으로
     표현하세요(`recycle`). → [DECISIONS #159](docs/DECISIONS.md)
+
+223. **소환 후유증을 풀 때는 `summonedTurn`을 지우세요.** `refreshMinions`가
+    `summonedTurn >= turnCount`로 판정하므로, `canAttack`만 켜면 다음 `refreshMinions`에서
+    **다시 묶입니다** — "즉시 공격"이 한 프레임만 사는 거짓이 됩니다.
+    → [DECISIONS #160](docs/DECISIONS.md)
+
+224. **`resolveMinionAttack(slotIdx, targetKey)`는 2인자입니다.** 계획 문서에 있는 3인자
+    (`sideKey, slotIdx, targetKey`) 버전은 실제 코드에 없습니다 — 상대 진영은
+    `foeMinionAttack(slotIdx, minion, targetKey)`입니다. 🐛 계획서 시그니처를 코드 확인 없이
+    써서 "피해 0"이 나왔고 기능이 깨진 것으로 오판했습니다. **계획서는 코드가 아닙니다.**
+    → [DECISIONS #160](docs/DECISIONS.md)

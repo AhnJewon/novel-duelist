@@ -971,6 +971,10 @@ async function suiteCombos() {
       BE.__test.helpers(side).charge.set('th-test', 2);
       // 🔁 반향은 되풀이할 직전 연계가 있어야 발동한다 (DECISIONS #155)
       BE.__test.helpers(side).recall.set('th-test', 'chainDamage');
+      // ⏳ 찰나 전개는 **이번 턴에 소환된** 카드군 소환수가 있어야 발동한다 (DECISIONS #160)
+      (side === 'player' ? state.playerMinions : state.bossMinions).push(
+        minion({ name: '갓 나온 검증병', themeId: 'th-test', themeName: '검증군',
+                 summonedTurn: state.turnCount, canAttack: false }));
       const before = snapshot();
       const beforeBuffs = JSON.stringify(BE.__test.buffs());
       // 상대 진영은 거울 뷰 + 진영 상대적 헬퍼로 **같은 구현**을 돈다 (DECISIONS #94)
@@ -1476,6 +1480,52 @@ async function suiteCombos() {
         (() => { state.playerMinions = [minion({ name: '무관', themeId: '다른군' })]; return run3('recycle') === null; })());
       check(S, 'recycle: 전장이 비면 발동하지 않는다',
         (() => { state.playerMinions = []; return run3('recycle') === null; })());
+    }
+
+    // ── ⏳ 영속 축 — 후유증 없음 + 턴 끝 소멸 (DECISIONS #160)
+    //    유저 선택: *"소환 후유증 없음 — 대신 턴 끝에 사라진다"*
+    check(S, 'ephemeral 액션이 있다', !!ARCHETYPE_COMBO_ACTIONS.ephemeral);
+    if (ARCHETYPE_COMBO_ACTIONS.ephemeral) {
+      resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 3 });
+      // 이번 턴에 소환된 카드군 소환수 (후유증이 걸려 있다) + 예전부터 있던 것
+      state.playerMinions = [
+        minion({ name: '갓 나온 검증병', themeId: 'th-test', summonedTurn: 3, canAttack: false }),
+        minion({ name: '고참 검증병', themeId: 'th-test', summonedTurn: 1, canAttack: true }),
+        minion({ name: '무관 병사', themeId: '다른군', summonedTurn: 3, canAttack: false })
+      ];
+      const outE = run3('ephemeral');
+      const 갓 = state.playerMinions.find(m => m.name === '갓 나온 검증병');
+      const 고참 = state.playerMinions.find(m => m.name === '고참 검증병');
+      const 무관 = state.playerMinions.find(m => m.name === '무관 병사');
+      check(S, 'ephemeral: 이번 턴에 소환된 카드군 소환수가 즉시 공격할 수 있게 된다',
+        !!outE && 갓.canAttack === true, `canAttack=${갓 && 갓.canAttack}`);
+      check(S, 'ephemeral: 그 대가로 소멸 표시가 붙는다',
+        Number.isFinite(갓.ephemeralUntil), `${갓 && 갓.ephemeralUntil}`);
+      check(S, 'ephemeral: 이미 공격할 수 있던 고참은 건드리지 않는다 (후유증이 없다)',
+        !Number.isFinite(고참.ephemeralUntil), `${고참 && 고참.ephemeralUntil}`);
+      check(S, 'ephemeral: 다른 카드군은 건드리지 않는다',
+        무관.canAttack === false && !Number.isFinite(무관.ephemeralUntil),
+        `canAttack=${무관 && 무관.canAttack}`);
+      // 🐛 후유증 판정은 `summonedTurn >= turnCount`다 — 남겨 두면 refreshMinions가
+      //    다시 묶어 버려 "즉시 공격"이 한 프레임만 사는 거짓이 된다
+      check(S, 'ephemeral: refreshMinions가 다시 묶지 않는다 (후유증 표시가 지워졌다)',
+        (() => { refreshMinions(BE.__test.sides().player);
+                 return (state.playerMinions.find(m => m.name === '갓 나온 검증병') || {}).canAttack === true; })(),
+        '다시 묶였다');
+
+      // ⏳ 턴 종료에 실제로 사라지는가 — 축의 대가가 지켜지는 지점이다
+      const 전 = state.playerMinions.length;
+      BE.__test.endTurn('player');
+      check(S, 'ephemeral: 내 턴이 끝나면 사라진다',
+        !state.playerMinions.some(m => m.name === '갓 나온 검증병'),
+        JSON.stringify(state.playerMinions.map(m => m.name)));
+      check(S, 'ephemeral: 표시가 없는 소환수는 남는다 (전부 쓸어가지 않는다)',
+        state.playerMinions.some(m => m.name === '고참 검증병') &&
+        state.playerMinions.some(m => m.name === '무관 병사'),
+        `${전} → ${state.playerMinions.length}`);
+      check(S, 'ephemeral: 회수할 것이 없으면 발동하지 않는다',
+        (() => { state.playerMinions = [minion({ name: '고참', themeId: 'th-test', summonedTurn: 1, canAttack: true })];
+                 return run3('ephemeral') === null; })());
     }
   }
 

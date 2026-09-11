@@ -898,6 +898,47 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         + `덱 맨 위에 되돌렸습니다 — 다음에 다시 뽑습니다. (덱 ${deck.length}장)`));
       return { name: `${theme.name} 회수 순환`, triggered: true };
     }
+  },
+
+  // ── ⏳ 영속 축 — 후유증 없음, 대신 턴 끝에 사라진다 (DECISIONS #160) ──
+  //
+  // 유저 요청: *"소환 후유증 없음 — 대신 턴 끝에 사라진다."*
+  //
+  // 이 게임의 소환수는 **낸 턴에 공격할 수 없고**(소환 후유증) 대신 **계속 남는다.**
+  // 이 축은 그 거래를 뒤집는다: 지금 때리고 사라진다. 전장을 깔 이유가 없어지므로
+  // 플레이가 통째로 달라진다 — 매 턴 폈다 접는다.
+  //
+  // ⚠️ 그래서 **오라·건축물·버프 연계와 전혀 안 맞는다.** 그게 이 축의 값이다 —
+  //    다른 길을 포기하고 얻는 것이지, 공짜로 얹는 것이 아니다.
+  // ⚠️ 소멸은 `endTurn(side)` **한 곳**에서 쓸어 간다. 여러 곳에서 지우면 진영마다
+  //    다르게 사라진다 (규칙 222와 같은 사정 — 처리 지점을 늘리지 않는다).
+  ephemeral: {
+    label: '찰나 전개', tier: 3,
+    hint: '영속: 이번 턴에 나온 카드군 소환수가 즉시 공격한다. 대신 내 턴 끝에 사라진다',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const turn = Number.isFinite(game.turnCount) ? game.turnCount : 0;
+      // 이번 턴에 소환돼 **아직 못 움직이는** 카드군 소환수만 대상이다.
+      //    이미 움직일 수 있는 고참에게 걸면 소멸만 얹는 손해다.
+      const fresh = (game.playerMinions || []).filter(m =>
+        m && m.currentHp > 0 && belongsToTheme(m, theme)
+        && Number.isFinite(m.summonedTurn) && m.summonedTurn >= turn);
+      if (fresh.length === 0) return null;
+
+      for (const m of fresh) {
+        // 🐛 `summonedTurn`을 **지워야** 한다. 남겨 두면 `refreshMinions`가
+        //    (`summonedTurn >= turnCount`) 다시 묶어서, "즉시 공격"이 한 프레임만
+        //    사는 거짓이 된다 — 실기가 아니라 검사로 먼저 잡았다.
+        delete m.summonedTurn;
+        m.canAttack = !m.blockedBy;
+        m.ephemeralUntil = turn;   // endTurn이 이 표시를 보고 쓸어 간다
+      }
+      audio.playSummon();
+      addBattleLog(comboLog('yellow', `⏳ [${escapeHtml(who(theme, helpers))} 찰나 전개]`,
+        `${fresh.map(m => `[${escapeHtml(m.name)}]`).join(' ')} 즉시 공격 가능 — `
+        + `대신 이번 턴이 끝나면 사라집니다.`));
+      return { name: `${theme.name} 찰나 전개`, triggered: true };
+    }
   }
 };
 

@@ -918,7 +918,9 @@ export const PLAYSTYLE_BY_ACTION = {
   stackDeck: 'toolbox',      // 필요한 것을 확정해 꺼낸다
   bury: 'control',           // 상대의 다음 수를 미룬다
   // ♻️ 순환 축 (DECISIONS #159)
-  recycle: 'turtle'          // 몸을 잃지 않고 버틴다 — 교환을 두려워하지 않는 쪽
+  recycle: 'turtle',         // 몸을 잃지 않고 버틴다 — 교환을 두려워하지 않는 쪽
+  // ⏳ 영속 축 (DECISIONS #160)
+  ephemeral: 'swarm'         // 매 턴 폈다 접는다 — 전개로 밀어붙이는 쪽
 };
 
 export function normalizePlaystyle(p) {

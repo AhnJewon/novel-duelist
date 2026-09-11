@@ -1981,7 +1981,24 @@ export function startTurn(side) {
 /** 턴 종료 — **양 진영 공용** (건축물 턴 종료 패시브) */
 export function endTurn(side) {
   triggerStructureEndTurnPassives(side);
+  sweepEphemeral(side);
   addBattleLog(`<span class="text-slate-400">--- ${escapeHtml(sideLabel(side))} 턴 종료 ---</span>`);
+}
+
+/**
+ * ⏳ 찰나 소환수를 쓸어 간다 (DECISIONS #160).
+ *
+ * `ephemeral` 연계가 "즉시 공격" 대신 붙인 대가를 여기서 받는다.
+ * ⚠️ **이 한 곳**에서만 지운다. 여러 곳에 두면 진영마다 다르게 사라지고, 그건
+ *    이 저장소가 계속 싸운 유형이다 (규칙 222 — 처리 지점을 늘리지 않는다).
+ * ⚠️ 자기 진영 턴 종료에만 사라진다 — 상대 턴에 사라지면 한 턴을 더 사는 셈이 된다.
+ */
+function sweepEphemeral(side) {
+  const gone = (side.minions || []).filter(m => m && Number.isFinite(m.ephemeralUntil));
+  if (gone.length === 0) return;
+  side.minions = side.minions.filter(m => !(m && Number.isFinite(m.ephemeralUntil)));
+  addBattleLog(`<span class="text-yellow-300">⏳ ${gone.map(m => `[${escapeHtml(m.name)}]`).join(' ')} `
+    + `찰나가 끝나 사라집니다.</span>`);
 }
 
 /** 플레이어 턴 시작 — startTurn(sides.player) + 내 화면 갱신 */
