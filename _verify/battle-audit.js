@@ -2995,6 +2995,92 @@ async function suiteCardArt() {
 }
 
 // ============================================================
+// 🃏 바닐라 표시 — 효과가 없으면 효과 머리말도 없다 (DECISIONS #147)
+// ------------------------------------------------------------
+// 유저 신고: *"이거 왜 바닐라 카드 공격? 효과? 이름이 다 똑같아?"*
+// 앞면이 바닐라에도 `⚔️ 스킬명`을 찍는데, 그 이름은 팩 컨셉에서 나온 폴백이라
+// 한 팩 안의 여러 장이 **같은 이름**을 달고 나왔다.
+// ============================================================
+async function suiteVanillaDisplay() {
+  const S = '바닐라 표시';
+  const CRen = await import('/js/card-renderer.js?v=' + Date.now());
+  const mk = (over = {}) => {
+    const c = Object.assign({
+      name: '화염의 용마 리드', cardType: 'unit', element: 'fire', rarity: 'rare',
+      cost: 3, attack: 13, defense: 7, hp: 27, themeName: '용맥'
+    }, over);
+    c.skill = c.skills[0];
+    return c;
+  };
+
+  const 바닐라 = mk({ skills: [{ name: '환상의 원소 마도사의 비기', isVanilla: true,
+                                description: '대지의 혈관을 타고 흐르는 불꽃의 왕.' }] });
+  const 앞면 = CRen.createCardElement(바닐라, { isSmall: true }).innerText.replace(/\s+/g, ' ');
+  // 🃏 효과가 없는 카드에 "⚔️ 무슨무슨 비기"를 달면 효과가 있는 것처럼 읽힌다.
+  //    카드 **상세**는 이미 이렇게 한다 — 앞면만 어긋나 있었다 (두 화면이 갈리면 안 된다).
+  check(S, '바닐라 카드 앞면은 스킬 이름을 찍지 않는다',
+    !앞면.includes('비기') && !앞면.includes('⚔️ 환상'), 앞면);
+  check(S, '바닐라 카드 앞면도 플레이버는 그대로 보인다 (내용까지 지우면 안 된다)',
+    앞면.includes('대지의 혈관을 타고 흐르는 불꽃의 왕.'), 앞면);
+  check(S, '바닐라 카드 앞면은 바닐라임을 밝힌다',
+    /바닐라/.test(앞면), 앞면);
+
+  // 🚫 음성 통제 — 효과가 있는 카드는 지금처럼 이름을 보여야 한다
+  const 효과카드 = mk({ skills: [{ name: '홍련의 일격', damage: 12,
+                                  description: '적 1체에게 12 피해.' }] });
+  const 앞면2 = CRen.createCardElement(효과카드, { isSmall: true }).innerText.replace(/\s+/g, ' ');
+  check(S, '효과가 있는 카드는 스킬 이름을 그대로 보여준다',
+    앞면2.includes('홍련의 일격'), 앞면2);
+  check(S, '효과가 있는 카드에는 바닐라 문구가 없다', !/바닐라/.test(앞면2), 앞면2);
+
+  // 🏷️ 폴백 스킬명은 **그 카드의 이름**에서 나와야 한다.
+  //    🐛 팩 컨셉(`baseConcept`)에서 뽑았는데 `pickConceptForType`이 `pool[i % pool.length]`라
+  //       같은 타입이 여러 장이면 컨셉이 겹쳐, 5장 중 여러 장이 같은 스킬명을 달았다.
+  const src = await fetch('/js/card-pack.js', { cache: 'reload' }).then(r => r.text());
+  check(S, '팩의 폴백 스킬명이 팩 공용 컨셉에서 나오지 않는다',
+    !/skillName\s*=\s*`\$\{baseConcept\}의 비기`/.test(src),
+    (src.match(/let skillName[^\n]*/) || ['없음'])[0]);
+  check(S, '팩의 폴백 스킬명은 카드 이름에서 파생된다',
+    /\$\{cardName\}의 비기/.test(src),
+    (src.match(/name: skillName[^\n]*/) || ['없음'])[0]);
+
+  // 🏷️ 컨셉 뽑기 — 한 팩에서 같은 이름이 여러 장 나오던 진짜 원인.
+  //    🐛 `pool = exact.length ? exact : neutral` 이라, 전용 컨셉이 **하나라도** 있으면
+  //       중립 컨셉을 통째로 버렸다. allround의 소환수 전용은 1개뿐이라 소환수 4장이
+  //       전부 같은 컨셉("환상의 원소 마도사")을 받았다 — 주석은 "중립은 아무 타입에나
+  //       써도 되므로 후보에 포함한다"였는데 코드가 정반대였다.
+  const CPk = await import('/js/card-pack.js?v=' + Date.now());
+  const CN2 = await import('/js/card-naming.js');
+  if (typeof CPk.pickConceptForType !== 'function') {
+    check(S, '컨셉 뽑기가 하네스에 노출된다', false, '없음');
+  } else {
+    const pick = CPk.pickConceptForType;
+    const allround = ['환상의 원소 마도사', '시공간 균열의 마나 첨탑', '천체의 비전 폭격',
+      '심연의 암살자 레이븐', '빛의 수호 성벽', '천둥의 무투가 안드로이드',
+      '차원을 가르는 반격', '운명을 뒤집는 계략'];
+    check(S, '전용 컨셉이 있어도 중립 컨셉을 버리지 않는다',
+      [0, 1, 2].map(i => pick(allround, 'unit', i)).filter((v, i, a) => a.indexOf(v) === i).length >= 2,
+      JSON.stringify([0, 1, 2].map(i => pick(allround, 'unit', i))));
+    // 한 팩에서 같은 컨셉을 두 번 쓰지 않는다 — **남은 것이 있는 동안은**.
+    // ⚠️ 풀이 바닥나면 다시 쓸 수밖에 없다. allround의 소환수 후보는 전용1+중립2 = 3개라
+    //    5장 팩에 소환수가 4장이면 마지막 한 장은 겹친다 — 그건 규칙대로다.
+    const used = new Set();
+    const 후보수 = allround.filter(c => { const h = CN2.conceptTypeHint(c); return h === 'unit' || !h; }).length;
+    const 뽑은것 = [0, 1, 2, 3].map(i => pick(allround, 'unit', i, used));
+    check(S, '풀이 바닥나기 전까지는 같은 컨셉을 다시 쓰지 않는다',
+      new Set(뽑은것.slice(0, 후보수)).size === 후보수,
+      `후보 ${후보수}개 / ${JSON.stringify(뽑은것)}`);
+    check(S, '풀이 바닥나면 거절하지 않고 다시 쓴다 (이름 없는 카드보다 낫다)',
+      뽑은것[3] !== null && 뽑은것[3] !== undefined, JSON.stringify(뽑은것));
+    // 🚫 음성 통제 — 타입 전용이 먼저다 (건축물에 인물 컨셉이 먼저 오면 안 된다)
+    check(S, '타입 전용 컨셉이 중립보다 먼저다',
+      pick(allround, 'structure', 0) === '시공간 균열의 마나 첨탑',
+      `${pick(allround, 'structure', 0)}`);
+    check(S, '후보가 없으면 null이다', pick([], 'unit', 0) === null);
+  }
+}
+
+// ============================================================
 // 🗃️ 보관함 — 같은 카드인가 판정 (이름을 고쳐도 중복은 중복이다)
 // ============================================================
 async function suiteCollection() {
@@ -4359,7 +4445,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]

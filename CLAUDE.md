@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (793항목):
+전투 로직은 **하네스가 있습니다** (805항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1022,3 +1022,17 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     반대로 **받는 쪽은 열지 마세요** — 함정은 전장에 서지 않고 건축물은 몸이 아닙니다.
     무성 **소환수**의 제약은 그대로입니다(무성은 관여하지 않습니다).
     → [DECISIONS #146](docs/DECISIONS.md)
+
+191. **바닐라 카드에 효과 이름을 붙이지 마세요.** 효과가 없는 것이 정의인데 `⚔️ 스킬명`을
+    달면 효과가 있는 것처럼 읽힙니다. 🐛 카드 **상세**는 이미 `🃏 바닐라`로 바꿔 찍고 있었는데
+    **앞면만** 그 분기가 없었습니다 — 같은 사실을 두 화면이 다르게 말하면 유저는 버그로 읽습니다.
+    카드 표시를 고칠 때는 `card-renderer.js`(앞면)와 `card-detail.js`(상세)를 **한 쌍으로** 보세요.
+    → [DECISIONS #147](docs/DECISIONS.md)
+
+192. **팩 컨셉은 카드마다 달라야 합니다.** 🐛 `pool = exact.length ? exact : neutral`이라
+    타입 전용 컨셉이 **하나라도** 있으면 중립 후보를 통째로 버렸고(바로 위 주석은 정반대를
+    약속하고 있었습니다), `allround`의 소환수 전용이 1개뿐이라 **소환수 전원이 같은 이름**으로
+    나왔습니다. 전용을 앞에 두되 중립도 후보에 남기고, 팩 단위 `usedConcepts`로 안 쓴 것을
+    먼저 주세요. 폴백 스킬명은 팩 공용 값이 아니라 **그 카드의 최종 이름**에서 만드세요 —
+    이름 교정(`fixCardName`·`retuneNameToElement`)이 **끝난 뒤**에.
+    → [DECISIONS #147](docs/DECISIONS.md)

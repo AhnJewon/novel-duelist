@@ -297,7 +297,13 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
     <!-- 📜 스킬 텍스트 박스 & 특수 효과 태그 뱃지 (고정 높이 & 내부 스크롤바) -->
     <div class="mt-1 p-1.5 rounded-lg bg-black/75 border border-slate-800 text-[9.5px] relative z-10 overflow-y-auto card-skill-scroll ${isSmall ? 'h-[62px]' : 'h-[78px]'} flex flex-col justify-start gap-1 shrink-0">
       <div class="flex items-center justify-between gap-1 shrink-0">
-        <span class="font-black ${elCfg.text} truncate">⚔️ ${escapeHtml(skill.name)}</span>
+        ${skill.isVanilla
+          // 🃏 바닐라는 **효과가 없는 것이 정의**다. 스킬 이름을 달면 효과가 있는 것처럼 읽힌다.
+          //    🐛 예전엔 앞면만 `⚔️ 스킬명`을 찍었는데, 그 이름은 팩 컨셉에서 나온 폴백이라
+          //       한 팩 안의 여러 장이 **같은 이름**을 달고 나왔다 (유저 신고).
+          //       카드 **상세**는 이미 이렇게 하고 있었다 — 두 화면이 갈려 있었다.
+          ? `<span class="font-black text-slate-500 truncate">🃏 바닐라</span>`
+          : `<span class="font-black ${elCfg.text} truncate">⚔️ ${escapeHtml(skill.name)}</span>`}
       </div>
       <div class="flex flex-wrap gap-1 items-center shrink-0">
         ${getSkillBadgesHtml(skill)}

@@ -121,7 +121,7 @@ const THEME_CONCEPTS = {
  * 건축물 카드에 인물 컨셉이 들어가 이름이 어긋난다.
  * 타입 힌트가 없는(중립) 컨셉은 아무 타입에나 써도 되므로 후보에 포함한다.
  */
-function pickConceptForType(concepts, cardType, seedIdx = 0) {
+export function pickConceptForType(concepts, cardType, seedIdx = 0, used = null) {
   if (!Array.isArray(concepts) || concepts.length === 0) return null;
   const exact = [];
   const neutral = [];
@@ -130,8 +130,23 @@ function pickConceptForType(concepts, cardType, seedIdx = 0) {
     if (hint === cardType) exact.push(c);
     else if (!hint) neutral.push(c);
   }
-  const pool = exact.length ? exact : neutral;
+  // 🐛 예전엔 `exact.length ? exact : neutral`이었다. 전용 컨셉이 **하나라도** 있으면
+  //    중립을 통째로 버려서, allround의 소환수 전용이 1개뿐인 탓에 **소환수 네 장이
+  //    전부 같은 이름**으로 나왔다 (유저 신고). 바로 위 주석이 "중립은 아무 타입에나
+  //    써도 되므로 후보에 포함한다"라고 적혀 있었는데 코드가 정반대였다.
+  //    전용을 앞에 두어 우선순위는 그대로 지킨다.
+  const pool = [...exact, ...neutral];
   if (!pool.length) return null;
+  // 🏷️ 한 팩 안에서는 같은 컨셉을 다시 쓰지 않는다 — 아직 안 쓴 것이 남아 있는 동안은.
+  //    seedIdx만으로는 `i % pool.length`라 풀이 작으면 곧바로 겹친다.
+  if (used) {
+    const fresh = pool.filter(c => !used.has(c));
+    if (fresh.length) {
+      const pick = fresh[seedIdx % fresh.length];
+      used.add(pick);
+      return pick;
+    }
+  }
   return pool[seedIdx % pool.length];
 }
 
@@ -281,6 +296,8 @@ export async function openBoosterPack(fastMode = false) {
   // 3. 5장의 카드 순차적 생성 및 공개 (중복 없이 5종 분배)
   const rawConcepts = THEME_CONCEPTS[currentPackTheme] || THEME_CONCEPTS.allround;
   const shuffledConcepts = [...rawConcepts].sort(() => 0.5 - Math.random());
+  // 🏷️ 이 팩에서 이미 쓴 컨셉 — 같은 이름이 여러 장 나오지 않게 한다 (DECISIONS #147)
+  const usedConcepts = new Set();
 
   // 🆕 이 팩에서 "새 카드군을 창작하라"는 지시를 받을 슬롯 (없으면 -1).
   //    🐛 수정: 프롬프트의 ARCHETYPE REUSE RULE이 "조금이라도 겹치면 기존에 편입"을 최우선으로
@@ -316,7 +333,7 @@ export async function openBoosterPack(fastMode = false) {
     //    그래서 건축물 롤인데 "그림자 속의 암흑 뱀파이어" 컨셉을 받고
     //    LLM이 그대로 "심연의 그림자 암살자"라는 소환수 이름을 지었다.
     //    타입에 어울리는 컨셉을 먼저 찾고, 없으면 중립 컨셉을 쓴다.
-    const baseConcept = pickConceptForType(shuffledConcepts, cardType, i)
+    const baseConcept = pickConceptForType(shuffledConcepts, cardType, i, usedConcepts)
       || shuffledConcepts[i % shuffledConcepts.length]
       || rawConcepts[0];
 
@@ -470,7 +487,12 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
   let llmTrapCondition = null;   // 🪤 그 조건이 요구하는 값 (속성·카드군 등)
   let llmEffects = null;         // ⚙️ LLM이 정한 실제 효과 수치 (없으면 굴린 damage만)
   let skillDamageTarget = null;  // 💥 피해를 본체에 꽂는가 전장에 꽂는가
-  let skillName = `${baseConcept}의 비기`;
+  // 🏷️ LLM이 스킬명을 안 주면 **그 카드의 최종 이름**에서 만든다 (조립부에서).
+  //    🐛 예전엔 여기서 `${baseConcept}의 비기`로 미리 정했다. baseConcept는 팩 공용 컨셉
+  //       목록에서 `pool[i % pool.length]`로 고르므로 같은 타입이 여러 장이면 **겹친다** —
+  //       그래서 한 팩에서 여러 장이 같은 스킬명("…의 비기")을 달고 나왔다 (유저 신고).
+  //       카드 이름은 장마다 다르니 폴백도 장마다 다르다.
+  let skillName = null;
   // 🐛 수정: 예전에는 함정에도 소환수 문구를 붙여 **"0 공격을 가합니다"**가 나왔다
   //    (함정은 공격력이 0이다). 건축물 문구도 실제 패시브와 무관한 고정 문장이었다.
   //    이제 소환수·주문만 문구를 주고, 나머지는 **비워서** sanitize가
@@ -1004,6 +1026,9 @@ Return ONLY JSON:
     console.info(`[카드팩] 이름 속성 정합: ${cardName} → ${nameFix.name} (${nameFix.word} → ${element})`);
     cardName = nameFix.name;
   }
+  // 🏷️ 스킬명 폴백은 **이름 교정이 다 끝난 뒤**에 붙인다 — 카드 이름이 여기서 확정되므로
+  //    이보다 앞에서 만들면 교정 전 이름이 스킬명에 남는다.
+  if (!skill.name) skill.name = `${cardName}의 비기`;
 
   const rawCard = {
     // 💎 코스트는 덱 커브에서 미리 굴려 LLM에 넘긴 값이다.
