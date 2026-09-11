@@ -490,18 +490,25 @@ export function getLastImageRequest() { return lastImageRequest; }
  * @param onResolved 실제로 보낸 프롬프트를 돌려받는 콜백. 화면의 칸에 되쓰는 데 쓴다 (DECISIONS #120).
  */
 // ============================================================
-// 🎨 레퍼런스(바이브 트랜스퍼) — 캐릭터를 붙잡는 선택지 (DECISIONS #145)
+// 🎨 이미지 레퍼런스 = **img2img** (DECISIONS #145)
 // ------------------------------------------------------------
-// 유저 지적: *"사이클을 적용하면 사이클마다 이미지 속 캐릭터가 달라지고, 일관성을 유지하려면
-// 레퍼런스 기능을 아날스를 사용해 이용해야 하니 이건 선택 사항으로 놓자."*
+// 유저 지적: *"바이브 트랜스 말고 이미지 레퍼런스 기능을 말하는 건데?"*
 //
-// ⚠️ **Anlas를 소모한다.** 그래서 기본은 꺼짐이고 유저가 켤 때만 실린다 —
-//    이 프로젝트의 나머지 생성은 전부 0 Anlas 규격으로 맞춰져 있다.
+// 🐛 처음에 **바이브 트랜스퍼**(`reference_image_multiple`)로 만들었는데 그건 다른 기능이다:
+//    바이브는 분위기·화풍을 옮기고, img2img는 **그 그림에서 출발해 다시 그린다.**
+//    사이클 단계마다 인물이 달라지는 문제에는 img2img가 맞다 — 같은 그림을 바탕으로
+//    삼으니 얼굴·복장이 그대로 남는다.
+//
+// 규격: `action: 'img2img'` + `parameters.image`(base64) + `strength` + `noise`.
+//   · `strength` = **얼마나 바꿀 것인가**. 낮을수록 원본에 가깝다 → 인물을 지키려면 낮게.
+//   · 원본은 목표 해상도에 맞춰 보낸다 — 크기가 다르면 결과가 뭉개지거나 거절된다.
+//
 // ⚠️ 외부 URL은 실을 수 없다. NovelAI는 base64 본문만 받으므로 `data:` 그림만 대상이다
-//    (기본 카드의 unsplash 그림은 레퍼런스가 될 수 없다 — 조용히 빠진다).
+//    (기본 카드의 스톡 그림은 레퍼런스가 될 수 없다 — 화면이 미리 알린다).
 // ============================================================
 
-export const REFERENCE_DEFAULTS = { strength: 0.6, infoExtracted: 1.0 };
+/** 인물을 지키는 쪽으로 낮게 잡는다. 0.7쯤이면 원본이 거의 안 남는다. */
+export const IMG2IMG_DEFAULTS = { strength: 0.45, noise: 0 };
 
 const clamp01 = (v, fallback) => {
   const n = Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
@@ -509,20 +516,43 @@ const clamp01 = (v, fallback) => {
 };
 
 /**
- * V4 규격의 레퍼런스 파라미터를 만든다. 실을 것이 없으면 **null**.
- * 순수 함수라 하네스가 네트워크 없이 검사한다.
+ * img2img 파라미터를 만든다. 실을 것이 없으면 **null**.
+ * 순수 함수라 하네스가 네트워크 없이 검사한다 (크기 맞추기는 호출부가 한다).
  */
-export function buildReferenceParams({ enabled = false, imageUrl = '', strength, infoExtracted } = {}) {
+export function buildImg2ImgParams({ enabled = false, imageUrl = '', strength, noise } = {}) {
   if (!enabled) return null;
   const url = String(imageUrl || '');
   if (!url.startsWith('data:image')) return null;      // 외부 URL은 못 싣는다
   const base64 = url.slice(url.indexOf(',') + 1);
   if (!base64) return null;
   return {
-    reference_image_multiple: [base64],
-    reference_strength_multiple: [clamp01(strength, REFERENCE_DEFAULTS.strength)],
-    reference_information_extracted_multiple: [clamp01(infoExtracted, REFERENCE_DEFAULTS.infoExtracted)]
+    image: base64,
+    strength: clamp01(strength, IMG2IMG_DEFAULTS.strength),
+    noise: clamp01(noise, IMG2IMG_DEFAULTS.noise)
   };
+}
+
+/**
+ * 원본을 목표 해상도로 맞춘다 (cover 크롭). img2img는 크기가 어긋나면 결과가 무너진다.
+ * 실패하면 원본을 그대로 돌려준다 — 그림 없이 보내는 것보다 낫다.
+ */
+async function fitImageTo(dataUrl, w, h) {
+  if (!dataUrl || !String(dataUrl).startsWith('data:image')) return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const k = Math.max(w / img.width, h / img.height);   // cover — 카드 프레임과 같은 규칙
+        const dw = img.width * k, dh = img.height * k;
+        cv.getContext('2d').drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        resolve(cv.toDataURL('image/png'));
+      } catch (e) { resolve(dataUrl); }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }
 
 export async function generateNovelAIImage({ prompt, negativePrompt = '', element = 'fire', cardType = 'unit', resolution = 'square-normal', timeoutMs = 120000, promptSpec = null, onResolved = null, reference = null }) {
@@ -640,23 +670,30 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
     ? expandedPrompt
     : [expandedPrompt, ...charList.map(c => c.prompt)].join(', ');
 
-  // 🎨 레퍼런스는 **유저가 켠 경우에만** 실린다 (Anlas 소모 — DECISIONS #145)
-  const refParams = buildReferenceParams(reference || {});
-  if (refParams) Object.assign(params, refParams);
+  // 🎨 이미지 레퍼런스(img2img)는 **유저가 켠 경우에만** 실린다 (DECISIONS #145).
+  //    원본을 목표 해상도로 맞춘 뒤 base64만 싣는다 — 크기가 어긋나면 결과가 무너진다.
+  const refSrc = reference && reference.enabled
+    ? await fitImageTo(reference.imageUrl, width, height)
+    : '';
+  const refParams = buildImg2ImgParams({ ...(reference || {}), imageUrl: refSrc });
+  if (refParams) {
+    Object.assign(params, refParams);
+    params.extra_noise_seed = params.seed;   // img2img는 노이즈 시드를 따로 받는다
+  }
 
   const payload = {
     input: inputPrompt,
     model: modelId,
-    action: 'generate',
+    // 🎨 img2img는 **action이 다르다** — 이걸 안 바꾸면 image를 실어도 그냥 새로 그린다
+    action: refParams ? 'img2img' : 'generate',
     parameters: params
   };
   lastImageRequest = {
     prompt: inputPrompt, negative: finalNegative, characters: charList.map(c => ({ ...c })),
     mode: resolved.mode, expanded: resolved.expanded,
     seed: params.seed, width, height, model: modelId, at: Date.now(),
-    // 🎨 레퍼런스를 실제로 실었는지도 기록한다 — Anlas가 나가는 요청이라 뒤에서 확인할 수 있어야 한다
-    reference: refParams ? { strength: refParams.reference_strength_multiple[0],
-                             infoExtracted: refParams.reference_information_extracted_multiple[0] } : null
+    // 🎨 img2img로 갔는지도 기록한다 — 결과가 이상할 때 무엇 때문인지 알아야 한다
+    reference: refParams ? { mode: 'img2img', strength: refParams.strength, noise: refParams.noise } : null
   };
   // 🖼️ **진짜 보낸 것**을 호출부에 돌려준다 — 화면의 칸이 시드가 아니라 기록이 되는 지점 (DECISIONS #120)
   //    부정은 두 몫으로 나눠 준다: `negative`는 편집 가능한 칸에, `negativeForced`는 읽기 전용

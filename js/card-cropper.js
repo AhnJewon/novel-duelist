@@ -3,7 +3,7 @@
 import { state, saveCardsToStorage, saveActiveDeckToStorage, saveSettingsToStorage, optimizeCardImage } from './storage.js';
 import { createCardElement } from './card-renderer.js';
 import { audio } from './audio.js';
-import { generateNovelAIImage, getLastImageRequest } from './ai-service.js';
+import { generateNovelAIImage, getLastImageRequest, IMG2IMG_DEFAULTS } from './ai-service.js';
 import { extractCoreSeedsFromConcept } from './dan-tag-gen.js';
 import { expandTagsDetailed } from './tag-slm.js';
 import { readPromptSpec, recordUsedPrompt, isPromptSpecEmpty } from './image-prompt.js';       // 🖼️ 프롬프트 명세 (DECISIONS #120)
@@ -363,7 +363,8 @@ export async function rerollCardImageAI(isMock = false) {
       //    기준은 **기본용 그림**이라, 성인·사이클 그림이 그 인물을 따라간다.
       reference: {
         enabled: !!state.settings.useReferenceImage,
-        imageUrl: referenceSourceFor(activeCroppingCard)
+        imageUrl: referenceSourceFor(activeCroppingCard),
+        strength: state.settings.referenceStrength
       },
       // 🖼️ 진짜 보낸 프롬프트를 칸과 카드에 되쓴다 — 칸이 기록이 되는 지점 (DECISIONS #120)
       onResolved: (used) => {
@@ -545,10 +546,11 @@ function paintRaceRoleWarning(card) {
 // ============================================================
 
 // ============================================================
-// 🎨 레퍼런스(바이브 트랜스퍼) 토글 (DECISIONS #145)
+// 🎨 이미지 레퍼런스(img2img) 토글 (DECISIONS #145)
 // ------------------------------------------------------------
-// 사이클(임신) 단계마다 캐릭터가 달라지는 문제를 붙잡는 유일한 수단인데 **Anlas를 쓴다.**
-// 그래서 기본 꺼짐이고, 선택은 설정에 남겨 다음에 열 때도 기억한다.
+// 사이클(임신) 단계마다 인물이 달라지는 문제를 붙잡는다. **바이브 트랜스퍼가 아니라**
+// img2img다 — 그 그림에서 출발해 다시 그리므로 얼굴·복장이 남는다.
+// 기본 꺼짐이고, 선택과 변화량은 설정에 남겨 다음에 열 때도 기억한다.
 // ============================================================
 
 /** 레퍼런스로 쓸 그림 — **기본용**이 기준이다. 성인/사이클 그림이 그 인물을 따라가야 한다. */
@@ -565,16 +567,36 @@ export function onReferenceToggle(on) {
   paintReferenceNote();
 }
 
+/** 변화량 — 낮을수록 원본에 가깝다. 인물을 지키려면 낮게. */
+export function onReferenceStrengthChange(v) {
+  const n = Math.max(0, Math.min(1, parseFloat(v) || IMG2IMG_DEFAULTS.strength));
+  state.settings.referenceStrength = n;
+  saveSettingsToStorage();
+  const out = document.getElementById('crop-reference-strength-val');
+  if (out) out.innerText = n.toFixed(2);
+}
+
 function paintReferenceNote() {
   const box = document.getElementById('crop-reference-note');
   const chk = document.getElementById('crop-use-reference');
-  if (chk) chk.checked = !!state.settings.useReferenceImage;
+  const row = document.getElementById('crop-reference-strength-row');
+  const on = !!state.settings.useReferenceImage;
+  if (chk) chk.checked = on;
+  if (row) row.classList.toggle('hidden', !on);
+
+  const slider = document.getElementById('crop-reference-strength');
+  const out = document.getElementById('crop-reference-strength-val');
+  const strength = Number.isFinite(parseFloat(state.settings.referenceStrength))
+    ? parseFloat(state.settings.referenceStrength) : IMG2IMG_DEFAULTS.strength;
+  if (slider) slider.value = String(strength);
+  if (out) out.innerText = strength.toFixed(2);
+
   if (!box) return;
-  if (!state.settings.useReferenceImage) { box.innerText = ''; return; }
+  if (!on) { box.innerText = ''; return; }
   const src = referenceSourceFor(activeCroppingCard);
   box.innerText = src.startsWith('data:image')
-    ? '✅ 기본용 그림을 레퍼런스로 씁니다.'
-    : '⚠️ 기본용 그림이 외부 링크(스톡 이미지)라 레퍼런스로 실을 수 없습니다 — 먼저 기본용을 뽑거나 올려 주세요.';
+    ? '✅ 기본용 그림에서 출발합니다 (img2img).'
+    : '⚠️ 기본용 그림이 외부 링크(스톡 이미지)라 실을 수 없습니다 — 먼저 기본용을 뽑거나 올려 주세요.';
 }
 
 /** 브라우저가 멈추지 않는 선. 최적화가 800px로 줄이지만 **읽기 전에** 걸러야 한다. */
