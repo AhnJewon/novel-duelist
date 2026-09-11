@@ -22,6 +22,7 @@
 import { state } from '/js/storage.js';
 import * as ST from '/js/storage.js';                         // 💾 기본 카드 새로고침 (유저 수정 보존)
 import * as CUE from '/js/card-user-edits.js';                // ✏️ 유저가 고친 항목 기록
+import * as CC from '/js/card-copies.js';                     // 🗃️ 보관함 중복 판정
 import * as BE from '/js/battle-engine.js';
 import { COMBO_TRIGGERS, COMBO_SCALINGS, COMBO_SCOPES, SCOPE_POWER_MULT,
          selfView, foeView, HAND_CAP, matchesScope, isElementAllowed } from '/js/archetype-identity.js';
@@ -2627,6 +2628,54 @@ function suiteStarterCards() {
 }
 
 // ============================================================
+// 🗃️ 보관함 — 같은 카드인가 판정 (이름을 고쳐도 중복은 중복이다)
+// ============================================================
+async function suiteCollection() {
+  const S = '보관함';
+  const snap = state.cardsCollection;
+  try {
+    const mk = (over) => Object.assign({ id: 'x' + Math.random().toString(36).slice(2, 7),
+      name: '원래이름', themeId: 'th-test', cardType: 'unit', rarity: 'common',
+      cost: 2, attack: 5, defense: 0, hp: 10, skills: [{}] }, over);
+
+    // ① 이름을 안 고쳤으면 지금처럼 중복으로 잡힌다
+    state.cardsCollection = [mk({ copies: 1 })];
+    let r = await CC.acquireCard(mk({}));
+    check(S, '같은 이름·카드군이면 중복으로 잡는다',
+      r.kind === 'copy' && state.cardsCollection.length === 1,
+      `${r.kind} / ${state.cardsCollection.length}장`);
+
+    // ② 🐛 유저가 이름을 고치면 판정이 빗나가 **원래 이름으로 한 장 더** 들어왔다 (DECISIONS #139)
+    const renamed = mk({ copies: 1, name: '내가 붙인 이름', originalName: '원래이름' });
+    state.cardsCollection = [renamed];
+    r = await CC.acquireCard(mk({}));   // 팩이 원래 이름으로 같은 카드를 다시 냈다
+    check(S, '이름을 고쳐도 팩의 같은 카드는 중복으로 잡는다',
+      r.kind === 'copy' && state.cardsCollection.length === 1 && state.cardsCollection[0].name === '내가 붙인 이름',
+      `${r.kind} / ${state.cardsCollection.length}장 / ${state.cardsCollection.map(c => c.name).join(',')}`);
+
+    // ③ 이름을 고친 기록이 남는가 (크롭 모달이 채운다)
+    const c = mk({ name: '원래이름' });
+    CUE.markUserEdits(c, { name: '내가 붙인 이름' });
+    CUE.rememberOriginalName(c, '내가 붙인 이름');
+    c.name = '내가 붙인 이름';
+    check(S, '이름을 처음 고칠 때 원래 이름을 기억한다',
+      c.originalName === '원래이름', `${c.originalName}`);
+    // 두 번째 개명은 **처음** 이름을 덮지 않는다 (팩은 처음 이름으로 나온다)
+    CUE.rememberOriginalName(c, '또 바꾼 이름');
+    c.name = '또 바꾼 이름';
+    check(S, '두 번째 개명이 처음 이름을 덮지 않는다', c.originalName === '원래이름', `${c.originalName}`);
+
+    // ④ 서로 다른 카드군이면 이름이 같아도 별개다 (기존 규칙 유지)
+    state.cardsCollection = [mk({ copies: 1 })];
+    r = await CC.acquireCard(mk({ themeId: 'th-other' }));
+    check(S, '카드군이 다르면 이름이 같아도 별개 카드',
+      r.kind === 'new' && state.cardsCollection.length === 2, `${r.kind} / ${state.cardsCollection.length}장`);
+  } finally {
+    state.cardsCollection = snap;
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -3905,7 +3954,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]

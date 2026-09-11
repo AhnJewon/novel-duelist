@@ -50,6 +50,27 @@ export function isUserEdited(card, field) {
   return !!(card && card.userEdited && card.userEdited[field]);
 }
 
+/**
+ * 개명하기 **전** 이름을 한 번만 기억한다.
+ *
+ * 🐛 보관함의 중복 판정은 `이름 + 카드군`이다. 유저가 이름을 고치면 그 판정이 빗나가,
+ *    팩에서 같은 카드가 다시 나올 때 **원래 이름으로 한 장 더** 들어왔다 — 유저 눈에는
+ *    "고친 게 초기화됐다"로 보인다 (DECISIONS #139).
+ *
+ * ⚠️ **처음** 이름만 남긴다. 두 번째 개명이 덮으면 팩이 내는 원래 이름과 다시 어긋난다.
+ */
+export function rememberOriginalName(card, nextName) {
+  if (!card || !nextName || nextName === card.name) return card;
+  if (!card.originalName) card.originalName = card.name;
+  return card;
+}
+
+/** 이 카드가 팩의 `newCard`와 같은 카드인가 — 유저가 붙인 이름과 원래 이름을 함께 본다 */
+export function sameCardName(card, otherName) {
+  if (!card || !otherName) return false;
+  return card.name === otherName || card.originalName === otherName;
+}
+
 /** 유저가 고쳤다고 표시된 항목의 **현재 값**을 떠 둔다 (마이그레이션 전에 부른다) */
 export function captureUserEdits(card) {
   const snap = {};

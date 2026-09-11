@@ -14,6 +14,7 @@
 //    초과분이 가루가 될 뿐이다.
 
 import { state, dbSave, dbLoad } from './storage.js';
+import { sameCardName } from './card-user-edits.js';   // ✏️ 개명한 카드도 같은 카드로 본다 (DECISIONS #139)
 
 /** 카드 1종의 보유 상한. 덱 최대 편성 매수와 같다. */
 export const MAX_CARD_COPIES = 3;
@@ -92,9 +93,11 @@ export async function acquireCard(newCard) {
 
   // 같은 카드인지 판정: id가 같거나, 이름+카드군이 같으면 같은 카드로 본다.
   // (AI가 사실상 같은 카드를 다른 id로 만들어내는 경우가 있다)
+  // 🐛 이름 판정이 유저의 개명에 걸려 빗나갔다 — 팩이 같은 카드를 내면 **원래 이름으로 한 장 더**
+  //    들어왔고, 유저 눈에는 "고친 게 초기화됐다"로 보였다. 원래 이름도 함께 본다 (DECISIONS #139).
   const existing = collection.find(c =>
     c.id === newCard.id ||
-    (c.name === newCard.name && (c.themeId || null) === (newCard.themeId || null))
+    (sameCardName(c, newCard.name) && (c.themeId || null) === (newCard.themeId || null))
   );
 
   if (!existing) {
