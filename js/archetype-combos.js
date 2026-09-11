@@ -789,6 +789,85 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         _echoGuard = false;
       }
     }
+  },
+
+  // ── 🕵️ 정보 축 — 손패를 털고 덱 순서를 주작한다 (DECISIONS #156) ──
+  //
+  // 지금까지 자원 조작은 **무작위**거나 **가져오는 것**뿐이었다:
+  //   handDisrupt(무작위 파기) · plunder(덱탑을 내 손으로) · search(덱에서 손으로)
+  // 아래 셋은 **확정**이고 **순서**를 건드린다. 그래서 "무엇을 뽑을지 아는" 플레이가 생긴다.
+
+  // 🕵️ 손패 털기 — 상대 손패를 **보고** 가장 비싼 카드를 골라 버린다.
+  //    handDisrupt와 다른 점: 무작위가 아니라 **확정**이다. 그래서 tier가 한 단계 높다.
+  //
+  // ⚠️ 규칙 13("상대 손패를 UI에 노출하지 마세요")의 **명시적 예외**다.
+  //    그 규칙이 막으려는 것은 UI가 수동적으로 흘리는 것이고, 여기서는 **카드 효과가
+  //    값을 치르고 공개**한다 — 실제 TCG의 핸드 확인 카드와 같은 자리다.
+  //    🚫 이걸 근거로 화면에 상대 손패를 상시 노출하지 마세요. 공개는 이 로그 한 줄뿐이다.
+  ransack: {
+    label: '손패 털기', tier: 4,
+    hint: '정보: 상대 손패를 보고 **가장 비싼** 카드를 골라 파기 (무작위가 아니다)',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const hand = game.bossHand || [];
+      if (hand.length === 0) return null;
+      // 가장 비싼 것 — 동률이면 앞쪽. 무작위를 안 쓰므로 PvP 락스텝과 무관하다(규칙 5).
+      let idx = 0;
+      for (let i = 1; i < hand.length; i++) {
+        if ((hand[i].cost || 0) > (hand[idx].cost || 0)) idx = i;
+      }
+      const taken = hand.splice(idx, 1)[0];
+      if (!taken) return null;
+      audio.playSlash();
+      addBattleLog(comboLog('purple', `🕵️ [${escapeHtml(who(theme, helpers))} 손패 털기]`,
+        `${foeLabel(helpers)}의 손패를 뒤져 가장 무거운 <b>[${escapeHtml(taken.name)}]</b>`
+        + `(${taken.cost || 0}마나)을(를) 파기했습니다. (남은 ${hand.length}장)`));
+      return { name: `${theme.name} 손패 털기`, triggered: true };
+    }
+  },
+
+  // 🗂️ 내 덱탑 주작 — 같은 카드군 카드를 덱 맨 위로 올린다. **다음 드로우를 확정한다.**
+  //    search와 다른 점: 손패로 가져오지 않으므로 **손패 상한을 먹지 않는다.**
+  //    손이 꽉 찬 상태에서도 쓸 수 있는 유일한 서치이고, 대신 한 턴을 기다려야 한다.
+  //    ⚠️ 덱의 **끝**이 맨 위다 (drawTo는 pop한다 — plunder와 같은 사정).
+  stackDeck: {
+    label: '덱탑 조작', tier: 3,
+    hint: '정보: 같은 카드군 카드를 내 덱 맨 위로 (다음 드로우 확정 — 손패 상한을 안 먹는다)',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const deck = game.playerDeck || [];
+      if (deck.length < 2) return null;
+      const top = deck.length - 1;
+      if (belongsToTheme(deck[top], theme)) return null;   // 이미 맨 위면 헛발동하지 않는다
+      const idx = deck.findIndex(c => belongsToTheme(c, theme));
+      if (idx === -1) return null;
+      const [picked] = deck.splice(idx, 1);
+      deck.push(picked);
+      audio.playDraw();
+      addBattleLog(comboLog('amber', `🗂️ [${escapeHtml(who(theme, helpers))} 덱탑 조작]`,
+        `<b>[${escapeHtml(picked.name)}]</b>을(를) 덱 맨 위로 올렸습니다 — 다음에 뽑습니다.`));
+      return { name: `${theme.name} 덱탑 조작`, triggered: true };
+    }
+  },
+
+  // ⛏️ 상대 덱탑 주작 — 맨 위를 **맨 아래로** 보낸다.
+  //    plunder(가져온다)·handDisrupt(파기한다)와 다른 축이다: 아무것도 없애지 않고
+  //    **순서만** 어긋나게 한다. 상대가 준비한 다음 수가 덱 바닥으로 간다.
+  bury: {
+    label: '덱탑 매장', tier: 3,
+    hint: '정보: 상대 덱 맨 위를 맨 아래로 (없애지 않고 순서만 어긋나게 한다)',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const deck = game.bossDeck || [];
+      if (deck.length < 2) return null;   // 한 장이면 순서가 안 바뀐다
+      const moved = deck.pop();
+      if (!moved) return null;
+      deck.unshift(moved);
+      audio.playShield();
+      addBattleLog(comboLog('blue', `⛏️ [${escapeHtml(who(theme, helpers))} 덱탑 매장]`,
+        `${foeLabel(helpers)}이(가) 다음에 뽑을 카드를 덱 맨 아래로 묻었습니다. (덱 ${deck.length}장)`));
+      return { name: `${theme.name} 덱탑 매장`, triggered: true };
+    }
   }
 };
 

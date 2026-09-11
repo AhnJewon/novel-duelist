@@ -1395,6 +1395,59 @@ async function suiteCombos() {
     check(S, 'echo: 되풀이한 연계가 불발이면 반향도 불발', runAct2('echo') === null);
   }
 
+  // ── 🕵️ 정보 축 — 손패 털기 · 덱탑 주작 (DECISIONS #156)
+  //    유저: *"상대 손패를 턴다든가 덱탑 주작이나 그런거 상대나 나를 대상으로"*
+  for (const k of ['ransack', 'stackDeck', 'bury']) {
+    check(S, `${k} 액션이 있다`, !!ARCHETYPE_COMBO_ACTIONS[k],
+      JSON.stringify(Object.keys(ARCHETYPE_COMBO_ACTIONS).slice(-5)));
+  }
+  if (ARCHETYPE_COMBO_ACTIONS.ransack && ARCHETYPE_COMBO_ACTIONS.stackDeck && ARCHETYPE_COMBO_ACTIONS.bury) {
+    const H3 = () => BE.__test.helpers('player');
+    const run3 = (action) => runArchetypeCombo(themeOf({ comboAction: action }),
+      card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' }), state, H3());
+
+    // 🕵️ 손패 털기 — 무작위(handDisrupt)와 달리 **골라서** 버린다
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    state.bossHand = [card({ name: '싼카드', cost: 1 }), card({ name: '비싼카드', cost: 7 }), card({ name: '중간', cost: 3 })];
+    const out3 = run3('ransack');
+    check(S, 'ransack: 가장 비싼 카드를 골라 버린다 (무작위가 아니다)',
+      !!out3 && !state.bossHand.some(c => c.name === '비싼카드') && state.bossHand.length === 2,
+      JSON.stringify(state.bossHand.map(c => c.name)));
+    check(S, 'ransack: 손패가 비면 발동하지 않는다',
+      (() => { state.bossHand = []; return run3('ransack') === null; })());
+
+    // 🗂️ 내 덱탑 주작 — 다음 드로우를 확정한다. 손패 상한을 먹지 않는 것이 search와의 차이다.
+    //    ⚠️ 덱의 **끝**이 맨 위다 (drawTo는 pop한다 — plunder 주석과 같은 사정)
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    state.playerDeck = [card({ name: '무관A' }), card({ name: '검증의칼', themeId: 'th-test' }), card({ name: '무관B' })];
+    const 손패전 = state.playerHand.length;
+    const outS = run3('stackDeck');
+    check(S, 'stackDeck: 같은 카드군 카드를 덱 맨 위(끝)로 올린다',
+      !!outS && state.playerDeck[state.playerDeck.length - 1].themeId === 'th-test',
+      JSON.stringify(state.playerDeck.map(c => c.name)));
+    check(S, 'stackDeck: 덱 장수는 그대로다 (가져오는 게 아니라 순서만 바꾼다)',
+      state.playerDeck.length === 3, `${state.playerDeck.length}`);
+    check(S, 'stackDeck: 손패를 늘리지 않는다 (search와 다른 점)',
+      state.playerHand.length === 손패전, `${손패전} → ${state.playerHand.length}`);
+    check(S, 'stackDeck: 이미 맨 위면 발동하지 않는다 (헛발동 없음)', run3('stackDeck') === null);
+    state.playerDeck = [card({ name: '무관A' }), card({ name: '무관B' })];
+    check(S, 'stackDeck: 올릴 카드가 없으면 발동하지 않는다', run3('stackDeck') === null);
+
+    // ⛏️ 상대 덱탑 주작 — 맨 위를 **맨 아래로** 보낸다. plunder(가져온다)와 다른 축이다.
+    resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+    state.bossDeck = [card({ name: '바닥' }), card({ name: '중간' }), card({ name: '덱탑' })];
+    const outB = run3('bury');
+    check(S, 'bury: 상대 덱 맨 위를 맨 아래로 보낸다',
+      !!outB && state.bossDeck[0].name === '덱탑' && state.bossDeck[state.bossDeck.length - 1].name === '중간',
+      JSON.stringify(state.bossDeck.map(c => c.name)));
+    check(S, 'bury: 상대 덱 장수는 그대로다 (파기가 아니다)',
+      state.bossDeck.length === 3, `${state.bossDeck.length}`);
+    state.bossDeck = [card({ name: '하나' })];
+    check(S, 'bury: 한 장뿐이면 발동하지 않는다 (순서가 안 바뀐다)', run3('bury') === null);
+    state.bossDeck = [];
+    check(S, 'bury: 덱이 비면 발동하지 않는다', run3('bury') === null);
+  }
+
   // ── 범위 판정
   const t = themeOf({ comboScope: 'archetype' });
   check(S, 'archetype: themeId 일치', belongsToTheme({ themeId: 'th-test' }, t) === true);

@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (981항목):
+전투 로직은 **하네스가 있습니다** (1001항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1178,3 +1178,18 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     저장에 새지 않고 `initBattle`이 버프를 비울 때 함께 사라집니다. **카드군마다 따로**여야
     합니다 — 한 칸을 공유하면 다른 카드군의 자원·기억을 써 버립니다.
     → [DECISIONS #154](docs/DECISIONS.md), [#155](docs/DECISIONS.md)
+
+215. **덱의 끝이 맨 위입니다** (`drawTo`가 pop합니다). 맨 위로 올리려면 `push`,
+    맨 아래로 보내려면 `pop` → `unshift`입니다. 반대로 하면 **아무 효과가 없습니다** —
+    `plunder`가 같은 함정을 주석으로 남겨 뒀습니다.
+    → [DECISIONS #156](docs/DECISIONS.md)
+
+216. **규칙 13의 예외: 카드 효과가 값을 치르고 공개하는 것은 됩니다** (`ransack`).
+    규칙 13이 막으려는 것은 **UI가 수동적으로 흘리는 것**입니다. 🚫 이걸 근거로 화면에
+    상대 손패를 **상시** 노출하지 마세요 — 공개는 그 효과의 로그 한 줄뿐입니다.
+    → [DECISIONS #156](docs/DECISIONS.md)
+
+217. **확정 선택은 무작위보다 한 등급 비쌉니다.** `handDisrupt`(무작위 파기)는 tier 3,
+    `ransack`(골라서 파기)은 tier 4입니다. 그리고 **무작위를 안 쓰는 선택**(가장 비싼 것
+    등)은 `battleRng`를 거치지 않으므로 PvP 락스텝과 무관합니다 — 규칙 5를 어기는 게
+    아닙니다. → [DECISIONS #156](docs/DECISIONS.md)
