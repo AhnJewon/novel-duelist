@@ -9,7 +9,7 @@ import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed,
-         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus,
+         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag } from './archetype-identity.js';
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
@@ -371,6 +371,19 @@ export async function registerNewArchetype(themeData) {
     //       그 카드군 카드들이 일관된 방향으로 쌓인다.
     if (!existing.playstyle) existing.playstyle = inferPlaystyle(existing);
 
+    // 🏷️ 흡수되는 쪽이 **다중 키워드**였으면 그 키워드는 버려진다 (DECISIONS #152).
+    //    위 정책대로 기존 카드군의 성격은 덮지 않지만, 조용히 버리지는 않는다 —
+    //    "서리+뇌정 결사"를 만들었는데 기존 "서리" 카드군에 흡수되면 유저는 왜 뇌정이
+    //    안 먹히는지 알 방법이 없다. 유지가 맞는지는 화면에서 보고 판단할 문제다.
+    const incomingKws = readThemeKeywords({ keyword: trimmedKeyword,
+                                            keywords: themeData.keywords || themeData.themeKeywords });
+    const keptKws = readThemeKeywords(existing);
+    const dropped = incomingKws.filter(k => !keptKws.includes(k));
+    if (dropped.length > 0) {
+      console.info(`[카드군] 🏷️ 흡수로 버려진 키워드: [${dropped.join(', ')}] `
+        + `— [${existing.name}]은(는) [${keptKws.join(', ')}]를 유지합니다`);
+    }
+
     // 흡수한 표기 변형을 별칭으로 남겨두면 다음 판정이 더 정확해진다
     if (trimmedName && trimmedName !== existing.name) {
       if (!existing.aliases) existing.aliases = [];
@@ -402,11 +415,19 @@ export async function registerNewArchetype(themeData) {
   if (scopePair.demoted) console.info(`[카드군] ${trimmedName}: ${scopePair.demoted}`);
   delete scopePair.demoted;
 
+  // 🏷️ 이름 키워드는 **여러 개일 수 있다** (DECISIONS #152). 대표(`keyword`)는 늘 목록의
+  //    첫째다 — 병합·작명 교정·UI가 대표 하나를 읽으므로 어긋나면 화면과 규칙이 갈린다.
+  const kwSpec = sanitizeThemeKeywords({
+    keyword: trimmedKeyword,
+    keywords: themeData.keywords || themeData.themeKeywords
+  });
+
   const newTheme = {
     id: newId,
     name: trimmedName,
     title: themeData.title || trimmedName,
-    keyword: trimmedKeyword,
+    keyword: kwSpec.keyword || trimmedKeyword,
+    keywords: kwSpec.keywords,
     icon: themeData.icon || '⚜️',
     badge: themeData.badge || 'bg-slate-800 text-slate-200 border-slate-600',
     description: themeData.description || themeData.themeComboDesc || `${trimmedName} 카드군 연계`,
@@ -928,9 +949,17 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       ? normalizeComboStatus(arc.comboStatus)
       : inferComboStatusFromText(`${arc.name || ''} ${arc.keyword || ''} ${arc.description || ''}`);
 
+    // 🏷️ 다중 키워드는 나중에 생겼다(DECISIONS #152). 목록이 비어 있으면 대표로 채운다 —
+    //    비워 두면 `readThemeKeywords`가 대표를 대신 읽어 동작은 같지만, 저장된 값과
+    //    읽히는 값이 갈려 있는 상태가 남는다 (상태이상 축을 채운 것과 같은 사정).
+    const fixedKeywords = sanitizeThemeKeywords({ keyword: fixedKeyword, keywords: arc.keywords }).keywords;
+
     const changes = [];
     if (fixedName !== arc.name) changes.push(`이름 "${arc.name}" → "${fixedName}"`);
     if (fixedKeyword !== arc.keyword) changes.push(`키워드 "${arc.keyword}" → "${fixedKeyword}"`);
+    if (JSON.stringify(fixedKeywords) !== JSON.stringify(arc.keywords || [])) {
+      changes.push(`키워드 목록 → [${fixedKeywords.join(', ')}]`);
+    }
     if (fixedAction !== arc.comboAction) changes.push(`콤보 "${arc.comboAction}" → "${fixedAction}"`);
     if (fixedStatus !== arc.comboStatus) changes.push(`상태이상 축 "${arc.comboStatus || '없음'}" → "${fixedStatus}"`);
 
@@ -939,6 +968,7 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
     if (!dryRun) {
       arc.name = fixedName;
       arc.keyword = fixedKeyword;
+      arc.keywords = fixedKeywords;
       arc.comboAction = fixedAction;
       arc.comboStatus = fixedStatus;
       if (arc.synergy) arc.synergy.type = fixedAction;

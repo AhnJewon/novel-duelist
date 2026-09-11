@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (912항목):
+전투 로직은 **하네스가 있습니다** (929항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1121,3 +1121,22 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     도메인 낱말을 내가 아는 뜻으로 먼저 해석하면 구현·검사·문서 한 벌이 버려집니다
     (규칙 198과 같은 사정 — 추측 한 번의 비용이 큽니다).
     → [DECISIONS #151](docs/DECISIONS.md)
+
+206. **카드군 이름 키워드는 여러 개일 수 있습니다** (`keyword` 대표 + `keywords` 목록,
+    `element`/`elements`와 같은 패턴). 읽기는 **`readThemeKeywords()` 한 곳**입니다 —
+    `theme.keyword`를 직접 읽으면 다중 키워드 카드군에서 한쪽만 봅니다(규칙 116과 같은 사정).
+    정규화는 **대표를 늘 첫째로** 둡니다 — 어긋나면 화면과 규칙이 갈립니다.
+    새 축을 추가하면 `slimTheme`(규칙 172)·`repairArchetypeRecords`·프롬프트 **응답 읽기**
+    (규칙 42)를 함께 챙기세요. → [DECISIONS #152](docs/DECISIONS.md)
+
+207. **연계 조건·비례는 `ctx.theme`을 읽을 수 있습니다.** `checkTrigger`/`applyScaling`이
+    관문에서 `theme`을 ctx에 넣어 줍니다 — 호출부마다 챙기게 두면 한 곳을 빠뜨리고 그
+    조건만 조용히 불발합니다. 개수가 아니라 **종류**를 세는 축(`perKeywordKind`)이
+    "같은 카드 도배"와 "고르게 섞기"를 구별합니다.
+    → [DECISIONS #152](docs/DECISIONS.md)
+
+208. **카드군 흡수는 빈 칸만 채웁니다 — 버리는 것은 콘솔에 남기세요.** 동일성 게이트가
+    대표 키워드로 판정하므로 "서리+뇌정 결사"는 기존 [서리] 카드군에 흡수되고 뇌정은
+    버려집니다. 정책은 맞지만 조용하면 유저가 원인을 찾을 수 없습니다. 게이트를
+    **키워드 집합 비교로 바꾸지 마세요** — 유사 카드군이 다시 불어납니다(#97·#112).
+    → [DECISIONS #152](docs/DECISIONS.md)

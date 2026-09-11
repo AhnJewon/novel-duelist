@@ -4,7 +4,7 @@
 // 비워둔 항목만 LLM이 정한다. 지정한 값도 파워 예산 검증은 그대로 거친다.
 
 import { ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
-import { comboStatusList, describeStatusAxis } from './archetype-identity.js';
+import { comboStatusList, describeStatusAxis, readThemeKeywords } from './archetype-identity.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
 
@@ -216,7 +216,10 @@ export function refreshCustomThemeOptions(archetypes = []) {
       .filter(a => a && a.id && a.name)
       .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'))
       .map(a => {
-        const kw = a.keyword ? ` (${a.keyword})` : '';
+        // 🏷️ 카드군은 이름 키워드를 여러 개 가질 수 있다 — 목록을 다 보인다 (규칙 71).
+        //    안 보이면 "서리+뇌정 카드군"인 줄 모르고 한쪽만 모은다.
+        const kws = readThemeKeywords(a);
+        const kw = kws.length ? ` (${kws.join('·')})` : '';
         const els = (a.elements || [a.element]).filter(Boolean).join('/');
         return `<option value="${a.id}">${a.name}${kw}${els ? ' · ' + els : ''}</option>`;
       }).join('');

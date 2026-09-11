@@ -54,6 +54,7 @@ export function slimTheme(theme) {
     id: theme.id,
     name: theme.name,
     keyword: theme.keyword,
+    keywords: theme.keywords || [theme.keyword],   // 🏷️ 다중 이름 키워드 (규칙 172 — 안 실으면 락스텝이 어긋난다)
     element: theme.element,
     elements: theme.elements || [theme.element],
     elementPolicy: theme.elementPolicy || 'mono',

@@ -638,7 +638,8 @@ Return ONLY JSON:
   "name": "컨셉에 맞춘 독창적인 한국어 카드 이름",
   "themeId": "기존 카드군이면 위 목록의 id를 그대로 복사. 완전히 새로운 카드군일 때만 null",
   "themeName": "카드군 테마명 (기존 카드군이면 목록의 이름을 그대로 사용)",
-  "themeKeyword": "카드군 핵심 키워드 (2~4글자 한국어)",
+  "themeKeyword": "카드군 **대표** 이름 키워드 (2~4글자 한국어). 이 카드군 카드 이름에 들어간다",
+  "themeKeywords": ["대표를 포함한 이름 키워드 목록, 최대 3종. 여러 낱말을 아우르는 카드군이면 2~3개를 적는다 (예: 서리+뇌정). 한 낱말이면 대표만"],
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],
@@ -822,6 +823,7 @@ Return ONLY JSON:
           id: cardJson.themeId || null,
           name: cardJson.themeName,
           keyword: cardJson.themeKeyword,
+          keywords: cardJson.themeKeywords,   // 🏷️ 다중 이름 키워드 (규칙 42 — 프롬프트에 요구했으면 읽어야 한다)
           element: element,
           playstyle: cardJson.themePlaystyle,   // 🎭 LLM이 고른 플레이스타일
           comboAction: cardJson.themeComboAction,

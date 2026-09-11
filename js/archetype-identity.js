@@ -149,6 +149,64 @@ export const HAND_CAP = { player: HAND_LIMIT, boss: HAND_LIMIT };
 /** `deckLow` 조건의 기준. 덱이 이만큼 남으면 "막바지"다. */
 export const DECK_LOW = 5;
 
+// ============================================================
+// 🏷️ 다중 이름 키워드 카드군 (DECISIONS #152)
+// ------------------------------------------------------------
+// 유저 요청: *"단일 키워드뿐만 아니라 다양한 키워드를 종합해서 쓰는 카드군도 필요하다"*
+// (여기서 키워드는 **서리·심연·뇌정·홍염** — `theme.keyword`다)
+//
+// 지금까지 카드군은 이름 키워드를 **하나**만 가졌다. 그래서 "서리와 뇌정을 함께 다루는
+// 카드군"을 만들 수 없었고, 카드군 하나 = 낱말 하나라 컨셉의 폭이 낱말 길이에 묶였다.
+//
+// 모양은 **속성 축을 그대로 따른다** — `element`(대표) + `elements`(목록)이 이미 그 패턴이다.
+//   `keyword`(대표, 기존 필드 그대로) + `keywords`(목록)
+// 대표를 남기는 이유: 병합·UI·작명 교정이 전부 `keyword` 하나를 읽고 있다. 그걸 배열로
+// 바꾸면 그 전부를 동시에 고쳐야 하고, 한 곳만 빠뜨리면 조용히 깨진다 (규칙 116과 같은 사정).
+// ============================================================
+
+/** 한 카드군이 가질 수 있는 이름 키워드 수. 넘기면 컨셉이 흐려지고 이름 교정이 싸운다. */
+export const THEME_KEYWORD_CAP = 3;
+
+/** 카드군의 이름 키워드 전부. 목록이 없으면 대표 하나로 읽는다 (기존 카드군 호환). */
+export function readThemeKeywords(theme) {
+  if (!theme) return [];
+  const list = Array.isArray(theme.keywords) ? theme.keywords : [];
+  const out = (list.length > 0 ? list : [theme.keyword])
+    .map(k => String(k || '').trim())
+    .filter(k => k.length >= 2);
+  return [...new Set(out)];
+}
+
+/**
+ * 목록을 정규화한다. **대표 키워드가 늘 첫째**다 — 병합·작명이 대표를 읽으므로
+ * 목록의 순서가 대표와 어긋나면 화면과 규칙이 갈린다.
+ */
+export function sanitizeThemeKeywords(theme) {
+  const rep = String((theme && theme.keyword) || '').trim();
+  const rest = readThemeKeywords(theme).filter(k => k !== rep);
+  const keywords = [...(rep.length >= 2 ? [rep] : []), ...rest].slice(0, THEME_KEYWORD_CAP);
+  return { keyword: keywords[0] || rep || '', keywords };
+}
+
+/** 이 이름이 카드군의 키워드 중 **하나라도** 담고 있는가 */
+export function nameHasThemeKeyword(name, theme) {
+  const n = String(name || '');
+  if (!n) return false;
+  return readThemeKeywords(theme).some(k => n.includes(k));
+}
+
+/**
+ * 내 전장에 이 카드군의 키워드가 **몇 종** 모였는가 (개수가 아니라 종류 수).
+ * 🔗 여러 키워드를 **모으는 것** 자체가 값이 되는 지점이다 — 같은 카드 도배와 구별된다.
+ */
+function keywordKindsOnBoard(ctx) {
+  const theme = ctx && ctx.theme;
+  const kws = readThemeKeywords(theme);
+  if (kws.length === 0) return 0;
+  const names = selfView(ctx).minions.map(m => String((m && m.name) || ''));
+  return kws.filter(k => names.some(n => n.includes(k))).length;
+}
+
 function viewOf(ctx, who) {
   const g = (ctx && ctx.game) || {};
   // 뷰의 player* 필드 = 발동한 진영 자신, currentBoss/boss* = 그 상대 (이름은 유산, 의미는 self/foe)
@@ -251,6 +309,14 @@ export const COMBO_TRIGGERS = {
     label: '내 전장이 비었을 때',
     desc: '내 전장에 소환수가 없을 때만 — 밀린 판을 되돌리는 조건',
     test: (ctx) => selfView(ctx).minions.length === 0
+  },
+  // 🏷️ 여러 키워드를 **모으는 것**이 조건이 된다 (DECISIONS #152).
+  //    같은 카드 도배로는 만족할 수 없다 — 서로 다른 키워드를 골라 섞어야 한다.
+  //    키워드가 하나뿐인 카드군에서는 만족할 수 없으므로, 다중 키워드 카드군 전용 조건이다.
+  keywordVariety: {
+    label: '키워드를 2종 이상 모았을 때',
+    desc: '내 전장에 이 카드군의 서로 다른 이름 키워드가 2종 이상 있을 때만 (다중 키워드 카드군용)',
+    test: (ctx) => keywordKindsOnBoard(ctx) >= 2
   }
 };
 
@@ -400,6 +466,13 @@ export const COMBO_SCALINGS = {
     label: '깔린 상태이상 수 비례',
     desc: '상대 전장에 걸린 상태이상이 많을수록 강해진다 — 부여·전이 연계와 이어진다',
     value: (base, ctx) => base + countBoardStatuses(foeView(ctx).minions) * Math.max(2, Math.round(base * 0.35))
+  },
+  // 🏷️ **종류** 수에 비례한다 — 개수가 아니다 (DECISIONS #152).
+  //    같은 키워드 3장은 1종이다. "고르게 섞는" 덱이 강해지는 유일한 비례다.
+  perKeywordKind: {
+    label: '모은 키워드 종류 수 비례',
+    desc: '내 전장에 모인 이 카드군 키워드의 종류가 많을수록 강해진다 (같은 키워드 여러 장은 1종)',
+    value: (base, ctx) => base + keywordKindsOnBoard(ctx) * Math.max(3, Math.round(base * 0.5))
   }
 };
 
@@ -449,15 +522,24 @@ export function normalizeScaling(s) {
 }
 
 /** 발동 조건 판정 */
+/**
+ * ⚠️ 조건·비례는 `ctx.theme`을 읽을 수 있다 (keywordVariety·perKeywordKind가 그렇다).
+ *    호출부가 theme을 따로 넘기므로 **여기서 ctx에 넣어 준다** — 호출부마다 챙기게 두면
+ *    한 곳을 빠뜨리고 그 조건만 조용히 불발한다 (규칙 53과 같은 사정).
+ */
+function withTheme(theme, ctx) {
+  return (ctx && ctx.theme) ? ctx : { ...(ctx || {}), theme };
+}
+
 export function checkTrigger(theme, ctx) {
   const key = normalizeTrigger(theme.comboTrigger);
-  return { key, spec: COMBO_TRIGGERS[key], passed: COMBO_TRIGGERS[key].test(ctx) };
+  return { key, spec: COMBO_TRIGGERS[key], passed: COMBO_TRIGGERS[key].test(withTheme(theme, ctx)) };
 }
 
 /** 위력 계산 */
 export function applyScaling(theme, base, ctx) {
   const key = normalizeScaling(theme.comboScaling);
-  return Math.max(1, Math.round(COMBO_SCALINGS[key].value(base, ctx)));
+  return Math.max(1, Math.round(COMBO_SCALINGS[key].value(base, withTheme(theme, ctx))));
 }
 
 /** 카드군 연계를 사람이 읽는 문장으로 */
@@ -496,7 +578,8 @@ export const COMBO_SCOPES = {
       if (!card || !theme) return false;
       if (card.themeId && card.themeId === theme.id) return true;
       if (card.themeName && card.themeName === theme.name) return true;
-      if (!card.themeId && theme.keyword && theme.keyword.length >= 2 && card.name && card.name.includes(theme.keyword)) return true;
+      // 🏷️ 이름 키워드는 **여러 개일 수 있다** — 하나라도 담겨 있으면 기여한다 (DECISIONS #152)
+      if (!card.themeId && nameHasThemeKeyword(card.name, theme)) return true;
       return false;
     }
   },

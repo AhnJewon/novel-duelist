@@ -436,7 +436,8 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "visualSeeds": "이 카드의 그림을 묘사하는 영어 구절. 완성된 태그 목록이 아니라 핵심만 (아래 그림 지시를 따를 것)",
   "themeId": "기존 카드군이면 위 목록의 id를 그대로 복사. 완전히 새로운 카드군일 때만 null",
   "themeName": "카드군 테마명 (기존 카드군이면 목록의 이름을 한 글자도 바꾸지 말 것)",
-  "themeKeyword": "카드군 핵심 키워드 (2~4글자 한국어)",
+  "themeKeyword": "카드군 **대표** 이름 키워드 (2~4글자 한국어). 이 카드군 카드 이름에 들어간다",
+  "themeKeywords": ["대표를 포함한 이름 키워드 목록, 최대 3종. 여러 낱말을 아우르는 카드군이면 2~3개를 적는다 (예: 서리+뇌정). 한 낱말이면 대표만"],
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],
@@ -985,6 +986,7 @@ export async function applyGeneratedCardData(rawData) {
     const proposal = await proposeArchetype({
       name: data.themeName,
       keyword: data.themeKeyword,
+      keywords: data.themeKeywords,   // 🏷️ 다중 이름 키워드 (규칙 42)
       element: targetElem,
       comboAction: data.themeComboAction || data.comboAction,
       comboTrigger: data.comboTrigger,

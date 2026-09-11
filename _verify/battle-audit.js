@@ -988,7 +988,13 @@ async function suiteCombos() {
     foeBoardFull: [{ foeBoardFull: true }, { foeBoardFull: false }],
     deckLow: [{ deckLow: true }, { deckLow: false }],
     statusOnBoard: [{ foeStatus: true }, { foeStatus: false }],
-    boardEmpty: [{ withAlly: false }, { withAlly: true }]
+    boardEmpty: [{ withAlly: false }, { withAlly: true }],
+    // 🏷️ 다중 키워드 — 내 전장에 **서로 다른** 키워드가 2종 모여야 통과한다 (DECISIONS #152).
+    //    같은 키워드 2장은 1종이므로 차단되어야 한다.
+    keywordVariety: [
+      { theme: { keyword: '서리', keywords: ['서리', '뇌정'] }, myNames: ['서리의 검사', '뇌정의 술사'] },
+      { theme: { keyword: '서리', keywords: ['서리', '뇌정'] }, myNames: ['서리의 검사', '서리의 궁수'] }
+    ]
   };
   // 조건 표에 항목을 추가하면 **검사 케이스도** 있어야 한다 — 없으면 조용히 안 재진다
   check(S, '모든 발동조건에 검사 케이스가 있다',
@@ -1026,9 +1032,14 @@ async function suiteCombos() {
           state[foeKey] = Array.from({ length: n }, (_, i) => minion({ name: `적${i}` }));
           if (cfg.foeStatus) state[foeKey][0].statuses = { burn: { turns: 2, value: 3 } };
         }
+        // 🏷️ 이름으로 판정하는 조건(keywordVariety)은 전장의 **이름**을 지정해야 한다
+        if (cfg.myNames) {
+          const key = side === 'player' ? 'playerMinions' : 'bossMinions';
+          state[key] = cfg.myNames.map(n => minion({ name: n, themeId: 'th-test', themeName: '검증군' }));
+        }
         const src = card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
         // 항상 상태를 바꾸는 액션으로 고정 (조건 판정만 보기 위해)
-        return runArchetypeCombo(themeOf({ comboAction: 'chainDamage', comboTrigger: trigger }),
+        return runArchetypeCombo(themeOf({ comboAction: 'chainDamage', comboTrigger: trigger, ...(cfg.theme || {}) }),
           src, side === 'boss' ? BE.__test.foeGame() : state, BE.__test.helpers(side));
       };
       const passed = !!run(passCfg);
@@ -1043,10 +1054,14 @@ async function suiteCombos() {
   //    빠져 본체 체력 차이로 잴 수 없다. 그래서 상대 판을 읽는 비례는 여기서 잰다.
   {
     const st = { burn: { turns: 2, value: 3 }, shock: { turns: 1, value: 2 } };
-    const lean = { game: { turnCount: 1, playerHand: [], playerMinions: [], bossMinions: [] }, allies: 0 };
+    // 🏷️ 이름으로 세는 비례(perKeywordKind)까지 재려면 ctx에 theme과 **이름**이 있어야 한다
+    const kwTheme = { keyword: '서리', keywords: ['서리', '뇌정'] };
+    const lean = { game: { turnCount: 1, playerHand: [], playerMinions: [], bossMinions: [] },
+                   allies: 0, theme: kwTheme };
     const rich = { game: { turnCount: 9, playerHand: [card(), card(), card()],
-                           playerMinions: [minion({}), minion({})],
-                           bossMinions: [minion({ statuses: st }), minion({ statuses: st })] }, allies: 3 };
+                           playerMinions: [minion({ name: '서리의 검사' }), minion({ name: '뇌정의 술사' })],
+                           bossMinions: [minion({ statuses: st }), minion({ statuses: st })] },
+                   allies: 3, theme: kwTheme };
     for (const [key, spec] of Object.entries(COMBO_SCALINGS)) {
       const lo = spec.value(10, lean), hi = spec.value(10, rich);
       check(S, `비례 ${key}: 빈 판 ${lo} → 꽉 찬 판 ${hi}`,
@@ -1059,9 +1074,11 @@ async function suiteCombos() {
   }
 
   // ── 증가방식 × 2 진영: 최소 상황 vs 최대 상황 (엔진 경로)
-  //    ⚠️ 상대 판을 읽는 비례는 위 순수 검사에서 잰다 — 여기서는 본체 체력으로 재기 때문이다
-  const FOE_READING = new Set(['perFoeMinion', 'perStatus']);
-  for (const scaling of Object.keys(COMBO_SCALINGS).filter(k => !FOE_READING.has(k))) {
+  //    ⚠️ 아래 비례는 위 순수 검사에서 잰다:
+  //       · 상대 판을 읽는 것(perFoeMinion·perStatus) — 여기서는 본체 체력 차이로 재기 때문
+  //       · 이름을 읽는 것(perKeywordKind) — 이 루프의 픽스처는 다중 키워드를 표현하지 못한다
+  const PURE_ONLY = new Set(['perFoeMinion', 'perStatus', 'perKeywordKind']);
+  for (const scaling of Object.keys(COMBO_SCALINGS).filter(k => !PURE_ONLY.has(k))) {
     for (const side of ['player', 'boss']) {
       const measure = (rich) => {
         const themed = (n) => minion({ name: n, themeId: 'th-test', themeName: '검증군' });
@@ -1123,6 +1140,68 @@ async function suiteCombos() {
     const dmg = 999 - state.currentBoss.currentHp;
     const want = Math.max(1, Math.round(6 * SCOPE_POWER_MULT[scope]));
     check(S, `범위 ${scope} — 위력 ${dmg} (기대 ${want})`, dmg === want, `${dmg} vs ${want}`);
+  }
+
+  // ── 🏷️ 다중 이름 키워드 카드군 (DECISIONS #152)
+  //    유저 요청: *"단일 키워드뿐만 아니라 다양한 키워드를 종합해서 쓰는 카드군도 필요하다"*
+  //    (키워드 = 서리·심연·뇌정·홍염 — `theme.keyword`다)
+  //    `element`(대표) + `elements`(목록) 패턴을 그대로 따른다: `keyword` + `keywords`.
+  if (typeof AI.readThemeKeywords !== 'function' || typeof AI.sanitizeThemeKeywords !== 'function') {
+    check(S, '다중 키워드 판독기·정규화가 노출된다', false, '없음');
+  } else {
+    const rk = AI.readThemeKeywords, sk = AI.sanitizeThemeKeywords;
+    check(S, '목록이 없으면 대표 키워드 하나로 읽는다 (기존 카드군 호환)',
+      JSON.stringify(rk({ keyword: '서리' })) === JSON.stringify(['서리']),
+      JSON.stringify(rk({ keyword: '서리' })));
+    check(S, '목록이 있으면 전부 읽는다',
+      JSON.stringify(rk({ keyword: '서리', keywords: ['서리', '뇌정'] })) === JSON.stringify(['서리', '뇌정']));
+    check(S, '아무것도 없으면 빈 배열 (NaN·undefined가 안 샌다)',
+      JSON.stringify(rk({})) === '[]' && JSON.stringify(rk(null)) === '[]');
+    // 정규화: 대표는 늘 첫째 · 중복 제거 · 2글자 미만 제외 · 상한
+    const s1 = sk({ keyword: '뇌정', keywords: ['서리', '뇌정', '서리', '가', ''] });
+    check(S, '정규화: 대표 키워드가 첫째로 온다', s1.keywords[0] === '뇌정', JSON.stringify(s1));
+    check(S, '정규화: 중복과 한 글자를 걸러낸다',
+      JSON.stringify(s1.keywords) === JSON.stringify(['뇌정', '서리']), JSON.stringify(s1.keywords));
+    check(S, `정규화: 상한 ${AI.THEME_KEYWORD_CAP}종을 넘지 않는다`,
+      sk({ keyword: 'A1', keywords: ['A1', 'B2', 'C3', 'D4', 'E5'] }).keywords.length === AI.THEME_KEYWORD_CAP,
+      JSON.stringify(sk({ keyword: 'A1', keywords: ['A1', 'B2', 'C3', 'D4', 'E5'] }).keywords));
+    check(S, '정규화: 대표도 목록도 없으면 빈 목록',
+      JSON.stringify(sk({}).keywords) === '[]');
+
+    // 소속 판정 — 이름에 **어느 키워드라도** 들어 있으면 기여한다
+    const tm = themeOf({ comboScope: 'archetype', keyword: '서리', keywords: ['서리', '뇌정'] });
+    check(S, 'archetype: 목록의 어느 키워드라도 이름에 있으면 기여',
+      belongsToTheme({ name: '서리의 검사' }, tm) === true &&
+      belongsToTheme({ name: '뇌정의 술사' }, tm) === true,
+      `서리=${belongsToTheme({ name: '서리의 검사' }, tm)} 뇌정=${belongsToTheme({ name: '뇌정의 술사' }, tm)}`);
+    check(S, 'archetype: 목록에 없는 낱말은 여전히 제외',
+      belongsToTheme({ name: '홍염의 기사' }, tm) === false);
+
+    // 🔗 유기성 — 여러 키워드를 **모으는 것**이 조건·위력이 된다
+    const board = (names) => ({ game: { playerMinions: names.map(n => ({ name: n, currentHp: 1 })) },
+                                theme: tm, allies: names.length });
+    check(S, '조건 keywordVariety: 서로 다른 키워드가 2종 모였을 때만',
+      COMBO_TRIGGERS.keywordVariety.test(board(['서리의 검사', '뇌정의 술사'])) === true &&
+      COMBO_TRIGGERS.keywordVariety.test(board(['서리의 검사', '서리의 궁수'])) === false,
+      `섞임=${COMBO_TRIGGERS.keywordVariety.test(board(['서리의 검사', '뇌정의 술사']))} 같음=${COMBO_TRIGGERS.keywordVariety.test(board(['서리의 검사', '서리의 궁수']))}`);
+    const lo = COMBO_SCALINGS.perKeywordKind.value(10, board(['서리의 검사']));
+    const hi = COMBO_SCALINGS.perKeywordKind.value(10, board(['서리의 검사', '뇌정의 술사']));
+    const same = COMBO_SCALINGS.perKeywordKind.value(10, board(['서리의 검사', '서리의 궁수']));
+    check(S, '비례 perKeywordKind: 개수가 아니라 **종류** 수에 비례한다',
+      hi > lo && same === lo, `1종=${lo} 2종=${hi} 같은키워드2장=${same}`);
+
+    // 🌐 PvP 거울이 목록을 실어야 한다 (규칙 172 — 안 실으면 락스텝이 조용히 어긋난다)
+    const psrc = await fetch('/js/pvp-session.js', { cache: 'reload' }).then(r => r.text());
+    check(S, 'slimTheme이 키워드 목록을 싣는다', /keywords:/.test(psrc),
+      (psrc.match(/keyword:[^\n]*/) || ['없음'])[0]);
+
+    // 📌 흡수 정책을 못 박는다: 기존 카드군의 키워드 목록은 **덮이지 않는다**.
+    //    실기로 확인된 것 — "서리+뇌정 결사"를 만들면 기존 "서리" 카드군에 흡수되고
+    //    뇌정은 버려진다. 그게 이 파일의 정책("성격은 한 번 정해지면 유지")과 일관되지만,
+    //    조용히 버리면 안 되므로 콘솔에 남긴다. 정책이 바뀌면 이 검사가 먼저 빨개진다.
+    const asrc2 = await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text());
+    check(S, '흡수로 버려지는 키워드를 콘솔에 남긴다 (조용히 버리지 않는다)',
+      /흡수로 버려진 키워드/.test(asrc2), '없음');
   }
 
   // ── 범위 판정
