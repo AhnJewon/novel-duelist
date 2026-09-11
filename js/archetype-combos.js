@@ -844,6 +844,60 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         `${foeLabel(helpers)}이(가) 다음에 뽑을 카드를 덱 맨 아래로 묻었습니다. (덱 ${deck.length}장)`));
       return { name: `${theme.name} 덱탑 매장`, triggered: true };
     }
+  },
+
+  // ── ♻️ 순환 축 — 필드 → 덱 (DECISIONS #159) ───────────────────
+  //
+  // 유저 요청: *"묘지가 없다 — 죽으니 덱으로 돌아간다."*
+  //
+  // ⚠️ **진짜 사망 가로채기는 하지 않았다.** 죽음 처리(`removeDead`)가 **13곳**에 흩어져
+  //    있어서, 거기를 가로채면 일부 경로에서만 되돌아오는 반쪽 기능이 된다 — 이 저장소가
+  //    계속 싸워 온 유형이다(#94의 두 벌 구현, 규칙 120의 두 경로). 사망 훅을 만들려면
+  //    소유 진영을 소환수에 새겨야 하고(지금은 `instanceId` 접두에만 있다) 13곳을 전부
+  //    한 지점으로 모아야 한다 — 그건 별도 작업이다.
+  //
+  // 대신 **죽기 전에 회수한다.** "잃지 않고 순환한다"는 느낌은 같고 위험이 없다.
+  // 그리고 방향 자체가 새 축이다 — 지금까지 **필드 → 덱**은 하나도 없었다
+  // (search 덱→손 · plunder 상대덱→손 · stackDeck 덱 내부 · fusion 필드 합침).
+  //
+  // 값과 대가: 다친 몸을 **온전하게** 되살리지만 **덱**으로 간다 — 다시 뽑아야 한다.
+  //   `stackDeck`(맨 위로)과 이으면 다음 턴에 되찾고, `deckLow`와는 반대로 작용한다.
+  recycle: {
+    label: '회수 순환', tier: 3,
+    hint: '순환: 가장 다친 카드군 소환수를 **온전한 몸**으로 내 덱에 되돌린다 (손패가 아니다)',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio } = helpers;
+      const field = game.playerMinions || [];
+      const deck = game.playerDeck;
+      if (!Array.isArray(deck)) return null;
+      const mine = field.filter(m => m && m.currentHp > 0 && belongsToTheme(m, theme));
+      if (mine.length === 0) return null;
+
+      // 🩹 **가장 다친 것**을 회수한다 — 멀쩡한 것을 뺄 이유가 없다.
+      //    비율로 재야 큰 몸과 작은 몸을 공평하게 비교한다. 무작위를 안 쓰므로 락스텝 무관(규칙 217).
+      let victim = mine[0];
+      const ratio = (m) => (m.currentHp || 0) / Math.max(1, m.maxHp || m.currentHp || 1);
+      for (const m of mine) { if (ratio(m) < ratio(victim)) victim = m; }
+
+      const idx = field.indexOf(victim);
+      if (idx === -1) return null;
+      field.splice(idx, 1);
+
+      // ♻️ **전장 상태를 벗기고** 온전한 몸으로 되돌린다.
+      //    🐛 그대로 넣으면 체력 3짜리가 덱에 남아 다시 뽑아도 死카드다. 상태이상·소환
+      //       후유증·부여 기록도 전장에서만 의미가 있으므로 함께 벗긴다.
+      const fresh = { ...victim };
+      delete fresh.statuses; delete fresh.summonedTurn; delete fresh.canAttack;
+      delete fresh.keywordGranted; delete fresh.stepBuffed; delete fresh.blockedBy;
+      if (fresh.maxHp) fresh.currentHp = fresh.maxHp;
+      deck.push(fresh);   // ⚠️ 덱의 끝이 맨 위다 — 회수한 것을 바로 다시 뽑는다 (규칙 215)
+
+      audio.playSummon();
+      addBattleLog(comboLog('emerald', `♻️ [${escapeHtml(who(theme, helpers))} 회수 순환]`,
+        `[${escapeHtml(victim.name)}](${victim.currentHp}/${victim.maxHp || '?'})을(를) 온전한 몸으로 `
+        + `덱 맨 위에 되돌렸습니다 — 다음에 다시 뽑습니다. (덱 ${deck.length}장)`));
+      return { name: `${theme.name} 회수 순환`, triggered: true };
+    }
   }
 };
 

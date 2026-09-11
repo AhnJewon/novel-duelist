@@ -1442,6 +1442,41 @@ async function suiteCombos() {
     check(S, 'bury: 한 장뿐이면 발동하지 않는다 (순서가 안 바뀐다)', run3('bury') === null);
     state.bossDeck = [];
     check(S, 'bury: 덱이 비면 발동하지 않는다', run3('bury') === null);
+
+    // ── ♻️ 순환 축 — 필드 → 덱 (DECISIONS #159)
+    //    유저 선택: *"묘지가 없다 — 죽으니 덱으로 돌아간다"*
+    //    ⚠️ 진짜 사망 가로채기는 하지 않았다(죽음 처리가 13곳이라 반쪽 기능이 된다).
+    //       대신 **죽기 전에 회수**한다 — 잃지 않고 순환한다는 느낌은 같고 위험이 없다.
+    check(S, 'recycle 액션이 있다', !!ARCHETYPE_COMBO_ACTIONS.recycle);
+    if (ARCHETYPE_COMBO_ACTIONS.recycle) {
+      resetBoard({ boss: { maxHp: 999, currentHp: 999, shield: 0 }, turnCount: 1 });
+      state.playerDeck = [card({ name: '덱카드' })];
+      state.playerMinions = [
+        minion({ name: '멀쩡한 검증병', themeId: 'th-test', currentHp: 20, maxHp: 20 }),
+        minion({ name: '다친 검증병', themeId: 'th-test', currentHp: 3, maxHp: 20 })
+      ];
+      const outR = run3('recycle');
+      check(S, 'recycle: **가장 다친** 카드군 소환수를 회수한다 (멀쩡한 것을 뺄 이유가 없다)',
+        !!outR && state.playerMinions.length === 1 && state.playerMinions[0].name === '멀쩡한 검증병',
+        JSON.stringify(state.playerMinions.map(m => m.name)));
+      check(S, 'recycle: 손패가 아니라 **덱**으로 간다 (다시 뽑아야 한다 — 그게 값이다)',
+        state.playerDeck.some(c => c.name === '다친 검증병') && state.playerHand.every(c => c.name !== '다친 검증병'),
+        JSON.stringify(state.playerDeck.map(c => c.name)));
+      check(S, 'recycle: 회수한 것은 **온전한 몸**으로 돌아간다 (체력 3으로 덱에 남으면 死카드)',
+        (state.playerDeck.find(c => c.name === '다친 검증병') || {}).currentHp === undefined ||
+        (state.playerDeck.find(c => c.name === '다친 검증병') || {}).currentHp ===
+        (state.playerDeck.find(c => c.name === '다친 검증병') || {}).maxHp,
+        JSON.stringify(state.playerDeck.find(c => c.name === '다친 검증병')));
+      // 🚫 전장 상태를 남기지 않는다 — 상태이상·소환 후유증이 덱으로 따라가면 안 된다
+      const back = state.playerDeck.find(c => c.name === '다친 검증병') || {};
+      check(S, 'recycle: 전장 상태(상태이상·후유증)를 덱으로 들고 가지 않는다',
+        !back.statuses || Object.keys(back.statuses).length === 0,
+        JSON.stringify(back.statuses));
+      check(S, 'recycle: 회수할 카드군 소환수가 없으면 발동하지 않는다',
+        (() => { state.playerMinions = [minion({ name: '무관', themeId: '다른군' })]; return run3('recycle') === null; })());
+      check(S, 'recycle: 전장이 비면 발동하지 않는다',
+        (() => { state.playerMinions = []; return run3('recycle') === null; })());
+    }
   }
 
   // ── 범위 판정

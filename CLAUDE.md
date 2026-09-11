@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1024항목):
+전투 로직은 **하네스가 있습니다** (1033항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1209,3 +1209,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     없는 자리(import 0이어야 하는 모듈, 프롬프트 문자열)라면 **애초에 조사가 붙지 않는
     문장**으로 쓰세요 — `[비용: …]`처럼요. 규칙 170과 같은 사정입니다.
     → [DECISIONS #158](docs/DECISIONS.md)
+
+221. **필드에서 덱으로 되돌릴 때는 전장 상태를 벗기세요** (`statuses`·`summonedTurn`·
+    `canAttack`·`keywordGranted`·`stepBuffed`·`blockedBy`). 🐛 그대로 넣으면 **체력 3짜리가
+    덱에 남아** 다시 뽑아도 死카드입니다. `maxHp`로 체력을 되살리고, 덱의 **끝**에 넣으세요
+    (규칙 215 — 앞에 넣으면 영영 안 돌아옵니다).
+    → [DECISIONS #159](docs/DECISIONS.md)
+
+222. **죽음을 가로채는 훅을 만들지 마세요 — 지금은 못 합니다.** `removeDead`가 **13곳**에서
+    불립니다. 한두 곳만 가로채면 일부 죽음 경로에서만 되는 반쪽 기능이 됩니다(#94·규칙 120과
+    같은 유형). 하려면 ① 소유 진영을 소환수에 새기고 ② 13곳을 한 지점으로 모으는 것이
+    **선행 작업**입니다. 그 전까지 "죽으면 ~한다"는 기믹은 **죽기 전에 회수**하는 쪽으로
+    표현하세요(`recycle`). → [DECISIONS #159](docs/DECISIONS.md)

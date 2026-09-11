@@ -916,7 +916,9 @@ export const PLAYSTYLE_BY_ACTION = {
   echo: 'toolbox',           // 앞에 무엇을 냈는지로 색이 바뀐다 — 상황 대응형이다
   // 🗂️ 덱 순서 축 (DECISIONS #156)
   stackDeck: 'toolbox',      // 필요한 것을 확정해 꺼낸다
-  bury: 'control'            // 상대의 다음 수를 미룬다
+  bury: 'control',           // 상대의 다음 수를 미룬다
+  // ♻️ 순환 축 (DECISIONS #159)
+  recycle: 'turtle'          // 몸을 잃지 않고 버틴다 — 교환을 두려워하지 않는 쪽
 };
 
 export function normalizePlaystyle(p) {
