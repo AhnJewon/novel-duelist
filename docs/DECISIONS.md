@@ -6336,7 +6336,7 @@ card.artAdult = { imageUrl, crop, prompt, promptSpec }   ← 성인용
 
 ---
 
-## 145. 레퍼런스(바이브 트랜스퍼) — 켤 때만, Anlas를 쓰니까
+## 145. 이미지 레퍼런스 = **Precise Reference** — 켤 때만, Anlas를 쓰니까 (두 번 틀린 뒤)
 
 **유저 판단:** *"사이클은 애매한데 이미지 생성 특성상 일관성이 떨어져서 사이클을 적용하면
 사이클마다 이미지 속 캐릭터가 달라지고, 만약 일관성을 유지하려면 레퍼런스 기능을 아날스를
@@ -6389,3 +6389,62 @@ card.artAdult = { imageUrl, crop, prompt, promptSpec }   ← 성인용
 **실측 (fetch 가로채기 — 네트워크로 내보내지 않고 payload만 확인):**
 `action: "img2img"`, `image` 실림, `strength 0.4`, `extra_noise_seed` 있음,
 바이브 필드 없음, 레퍼런스가 640×640으로 목표 해상도와 일치, **끄면 `action: "generate"`**.
+
+**두 번째 정정 (#145 최종 — Precise Reference):** 위의 img2img도 **틀렸다.**
+유저가 말한 것은 NovelAI의 **Precise Reference**라는 이름 붙은 기능이었다:
+*"Precise Reference 이 기능을 말하는 거야."* 세 번째에야 맞췄다.
+
+| | 하는 일 | 인물 | 구도 |
+|---|---|---|---|
+| 바이브 트랜스퍼 | 분위기·화풍을 옮긴다 | 또 달라진다 | 자유 |
+| img2img | 그 그림을 **캔버스로** 삼아 덧그린다 | 남는다 | **원본에 묶인다** |
+| **Precise Reference** | 인물의 **정체만** 참고 자료로 싣는다 | 남는다 | **프롬프트가 정한다** |
+
+이 차이가 결정적이다. 우리가 풀려는 문제는 "같은 캐릭터의 **다음 장면**"인데, img2img는
+구도까지 묶어서 사이클 단계마다 자세를 바꿀 수 없다. Precise Reference가 정확히 이 용도다.
+
+**규격** (`action`은 그대로 `'generate'` — img2img가 아니다). 인덱스가 맞물린 다섯 배열:
+
+| 필드 | 뜻 |
+|---|---|
+| `director_reference_images` | base64 본문 |
+| `director_reference_descriptions` | `{ caption:{ base_caption, char_captions }, legacy_uc:false }` |
+| `director_reference_strength_values` | Strength — 레퍼런스를 얼마나 따를 것인가 |
+| `director_reference_secondary_strength_values` | Fidelity — ⚠️ **반전해서** 싣는다 |
+| `director_reference_information_extracted` | 원본에서 얼마나 뽑아낼 것인가 (1 = 전부) |
+
+`base_caption`이 곧 레퍼런스 **종류**다: `character` / `style` / `character&style`.
+여러 장을 실으면 **섞인다** — 별개 인물이 되지 않는다(그래서 우리는 한 장만 싣는다).
+
+### ⚠️ Fidelity 반전 — 남의 발견이고, 우리가 검증하지 못했다
+웹 UI의 Fidelity 1.0(가장 엄격)은 와이어에서 `secondary_strength` **0**에 해당한다는
+제3자 구현들의 보고가 있다. 그대로 보내면 같은 설정인데도 흐릿하고 덜 닮은 결과가 나온다고
+한다. 그래서 `1 - fidelity`를 싣는다 — 다만 **실제 응답으로 확인하지 않았다**(Anlas 소모).
+결과가 웹 UI와 어긋나면 여기를 **가장 먼저** 의심하라. 화면에는 유저가 이해하는 Fidelity를
+보이고, 반전은 전송 직전 `buildPreciseReferenceParams` 한 곳에서만 한다 — 두 곳에서 뒤집으면
+원래대로 돌아온다.
+
+### 되살아난 것: Anlas 경고 (규칙 189)
+img2img 판에서 "별도 과금 근거가 없다"며 뺐는데, 그건 img2img 전제에서만 맞았다.
+Precise Reference는 공식 문서가 **생성 1회당 +5 Anlas이고 레퍼런스 장수에 비례한다**고
+명시한다. 경고를 되살렸고, 진행 중 문구도 `0 Anlas` 대신 `+5 Anlas · 🎯 레퍼런스`로 바뀐다.
+
+### V4.5 전용
+다른 모델에는 **아예 싣지 않는다**(`supportsPreciseReference`). 조용히 무시되거나 거절되는데,
+둘 다 유저가 원인을 알 수 없는 실패다. 화면이 미리 알린다 — 못 실릴 이유는 셋이고
+(모델·외부 URL·꺼짐) 각각 다른 문구를 낸다. 바이브 트랜스퍼와는 **함께 쓸 수 없다**.
+
+### 검증
+하네스 769 → **780**항목. fail-first 확인(구현 전 빨강). 780/780 연속 2회.
+실기(fetch 가로채기 — 네트워크로 내보내지 않고 payload만 확인):
+`action: "generate"`, 다섯 배열이 모두 실림, Strength 0.7 → `0.7`,
+**Fidelity 0.9 → secondary `0.1`(반전 확인)**, `base_caption: "character"`,
+img2img·바이브 필드 흔적 없음(`image`·`noise`·`reference_image_multiple` 전부 없음).
+실기(UI): V4.5·`data:` 그림이면 "+5 Anlas" 안내, V3로 바꾸면 "V4.5 전용" 경고,
+외부 URL이면 "먼저 기본용을 뽑거나 올려 주세요", 끄면 안내가 사라지고 설정 행이 접힌다.
+
+### 세 번 틀린 것에 대해
+바이브 트랜스퍼 → img2img → Precise Reference. 매번 "레퍼런스"라는 낱말에서 **내가 아는
+기능**을 골랐고, 유저는 **이름이 붙은 특정 기능**을 말하고 있었다. 세 번째에 유저가 기능
+이름을 그대로 적어 주고서야 맞췄다. 다음에 이런 낱말을 들으면 구현 전에 **그 서비스의 기능
+목록을 먼저 확인**하라 — 추측 한 번의 비용이 구현·검사·문서 한 벌이다.

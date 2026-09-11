@@ -3,7 +3,7 @@
 import { state, saveCardsToStorage, saveActiveDeckToStorage, saveSettingsToStorage, optimizeCardImage } from './storage.js';
 import { createCardElement } from './card-renderer.js';
 import { audio } from './audio.js';
-import { generateNovelAIImage, getLastImageRequest, IMG2IMG_DEFAULTS } from './ai-service.js';
+import { generateNovelAIImage, getLastImageRequest, PRECISE_REF_DEFAULTS, PRECISE_REF_TYPES, supportsPreciseReference } from './ai-service.js';
 import { extractCoreSeedsFromConcept } from './dan-tag-gen.js';
 import { expandTagsDetailed } from './tag-slm.js';
 import { readPromptSpec, recordUsedPrompt, isPromptSpecEmpty } from './image-prompt.js';       // 🖼️ 프롬프트 명세 (DECISIONS #120)
@@ -350,7 +350,12 @@ export async function rerollCardImageAI(isMock = false) {
   }
 
   if (loadingEl) loadingEl.classList.remove('hidden');
-  if (loadingText) loadingText.innerText = `NovelAI V4.5로 새 일러스트 연성 중... (${chosenRes} · 0 Anlas)`;
+  // 💰 레퍼런스를 실으면 더 이상 0 Anlas가 아니다 — 진행 중에도 그렇게 적는다 (규칙 189)
+  const refWillLoad = !!state.settings.useReferenceImage
+    && supportsPreciseReference(state.settings.model || 'nai-diffusion-4-5-full')
+    && referenceSourceFor(activeCroppingCard).startsWith('data:image');
+  if (loadingText) loadingText.innerText =
+    `NovelAI V4.5로 새 일러스트 연성 중... (${chosenRes} · ${refWillLoad ? '+5 Anlas · 🎯 레퍼런스' : '0 Anlas'})`;
 
   try {
     const rawImage = await generateNovelAIImage({
@@ -359,12 +364,15 @@ export async function rerollCardImageAI(isMock = false) {
       element: element,
       cardType: cardType,
       resolution: chosenRes,
-      // 🎨 레퍼런스 — 유저가 켰을 때만. Anlas를 쓴다 (DECISIONS #145).
+      // 🎯 Precise Reference — 유저가 켰을 때만. 생성당 +5 Anlas다 (DECISIONS #145).
       //    기준은 **기본용 그림**이라, 성인·사이클 그림이 그 인물을 따라간다.
+      //    Fidelity 반전은 ai-service가 전송 직전에 한 번만 한다 — 여기서는 화면 값 그대로 넘긴다.
       reference: {
         enabled: !!state.settings.useReferenceImage,
         imageUrl: referenceSourceFor(activeCroppingCard),
-        strength: state.settings.referenceStrength
+        strength: state.settings.referenceStrength,
+        fidelity: state.settings.referenceFidelity,
+        refType: currentRefType()
       },
       // 🖼️ 진짜 보낸 프롬프트를 칸과 카드에 되쓴다 — 칸이 기록이 되는 지점 (DECISIONS #120)
       onResolved: (used) => {
@@ -546,11 +554,11 @@ function paintRaceRoleWarning(card) {
 // ============================================================
 
 // ============================================================
-// 🎨 이미지 레퍼런스(img2img) 토글 (DECISIONS #145)
+// 🎯 Precise Reference 토글 (DECISIONS #145)
 // ------------------------------------------------------------
-// 사이클(임신) 단계마다 인물이 달라지는 문제를 붙잡는다. **바이브 트랜스퍼가 아니라**
-// img2img다 — 그 그림에서 출발해 다시 그리므로 얼굴·복장이 남는다.
-// 기본 꺼짐이고, 선택과 변화량은 설정에 남겨 다음에 열 때도 기억한다.
+// 사이클(임신) 단계마다 인물이 달라지는 문제를 붙잡는다. 바이브 트랜스퍼도 img2img도 아니다 —
+// 인물의 **정체만** 가져오고 구도·자세는 프롬프트가 정하므로, "같은 캐릭터의 다음 장면"이 된다.
+// 기본 꺼짐이고(+5 Anlas), 종류·Strength·Fidelity는 설정에 남겨 다음에 열 때도 기억한다.
 // ============================================================
 
 /** 레퍼런스로 쓸 그림 — **기본용**이 기준이다. 성인/사이클 그림이 그 인물을 따라가야 한다. */
@@ -567,13 +575,37 @@ export function onReferenceToggle(on) {
   paintReferenceNote();
 }
 
-/** 변화량 — 낮을수록 원본에 가깝다. 인물을 지키려면 낮게. */
+/** Strength — 레퍼런스를 얼마나 따를 것인가. */
 export function onReferenceStrengthChange(v) {
-  const n = Math.max(0, Math.min(1, parseFloat(v) || IMG2IMG_DEFAULTS.strength));
-  state.settings.referenceStrength = n;
+  state.settings.referenceStrength = clampSetting(v, PRECISE_REF_DEFAULTS.strength);
   saveSettingsToStorage();
   const out = document.getElementById('crop-reference-strength-val');
-  if (out) out.innerText = n.toFixed(2);
+  if (out) out.innerText = state.settings.referenceStrength.toFixed(2);
+}
+
+/** Fidelity — 얼마나 엄격하게 붙잡을 것인가. 반전은 **전송 직전**에 한 번만 한다. */
+export function onReferenceFidelityChange(v) {
+  state.settings.referenceFidelity = clampSetting(v, PRECISE_REF_DEFAULTS.fidelity);
+  saveSettingsToStorage();
+  const out = document.getElementById('crop-reference-fidelity-val');
+  if (out) out.innerText = state.settings.referenceFidelity.toFixed(2);
+}
+
+export function onReferenceTypeChange(v) {
+  state.settings.referenceType = PRECISE_REF_TYPES[v] ? v : PRECISE_REF_DEFAULTS.refType;
+  saveSettingsToStorage();
+  paintReferenceNote();
+}
+
+const clampSetting = (v, fallback) => {
+  const n = Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
+  return Math.max(0, Math.min(1, n));
+};
+const settingOr = (v, fallback) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback);
+/** 지금 고른 레퍼런스 종류. 모르는 값이 저장돼 있어도 기본값으로 떨어진다. */
+function currentRefType() {
+  const t = state.settings.referenceType;
+  return PRECISE_REF_TYPES[t] ? t : PRECISE_REF_DEFAULTS.refType;
 }
 
 function paintReferenceNote() {
@@ -584,19 +616,40 @@ function paintReferenceNote() {
   if (chk) chk.checked = on;
   if (row) row.classList.toggle('hidden', !on);
 
-  const slider = document.getElementById('crop-reference-strength');
-  const out = document.getElementById('crop-reference-strength-val');
-  const strength = Number.isFinite(parseFloat(state.settings.referenceStrength))
-    ? parseFloat(state.settings.referenceStrength) : IMG2IMG_DEFAULTS.strength;
-  if (slider) slider.value = String(strength);
-  if (out) out.innerText = strength.toFixed(2);
+  // 셀렉트는 표에서 채운다 — 종류를 추가하면 화면이 저절로 따라온다 (규칙 26)
+  const sel = document.getElementById('crop-reference-type');
+  const kind = currentRefType();
+  if (sel) {
+    if (sel.options.length !== Object.keys(PRECISE_REF_TYPES).length) {
+      sel.innerHTML = Object.entries(PRECISE_REF_TYPES)
+        .map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+    }
+    sel.value = kind;
+  }
+  const hint = document.getElementById('crop-reference-type-hint');
+  if (hint) hint.innerText = PRECISE_REF_TYPES[kind].hint;
+
+  const paintSlider = (id, val) => {
+    const s = document.getElementById(id);
+    const o = document.getElementById(`${id}-val`);
+    if (s) s.value = String(val);
+    if (o) o.innerText = val.toFixed(2);
+  };
+  paintSlider('crop-reference-strength', settingOr(state.settings.referenceStrength, PRECISE_REF_DEFAULTS.strength));
+  paintSlider('crop-reference-fidelity', settingOr(state.settings.referenceFidelity, PRECISE_REF_DEFAULTS.fidelity));
 
   if (!box) return;
   if (!on) { box.innerText = ''; return; }
+  // 세 가지가 다 맞아야 실린다 — 못 실릴 이유를 **미리** 알린다 (규칙 189)
   const src = referenceSourceFor(activeCroppingCard);
-  box.innerText = src.startsWith('data:image')
-    ? '✅ 기본용 그림에서 출발합니다 (img2img).'
-    : '⚠️ 기본용 그림이 외부 링크(스톡 이미지)라 실을 수 없습니다 — 먼저 기본용을 뽑거나 올려 주세요.';
+  const model = state.settings.model || 'nai-diffusion-4-5-full';
+  if (!supportsPreciseReference(model)) {
+    box.innerText = `⚠️ Precise Reference는 V4.5 전용입니다 — 지금 모델(${model})에는 실리지 않습니다.`;
+  } else if (!src.startsWith('data:image')) {
+    box.innerText = '⚠️ 기본용 그림이 외부 링크(스톡 이미지)라 실을 수 없습니다 — 먼저 기본용을 뽑거나 올려 주세요.';
+  } else {
+    box.innerText = '✅ 기본용 그림을 레퍼런스로 싣습니다. 생성 1회당 +5 Anlas가 듭니다.';
+  }
 }
 
 /** 브라우저가 멈추지 않는 선. 최적화가 800px로 줄이지만 **읽기 전에** 걸러야 한다. */

@@ -490,25 +490,49 @@ export function getLastImageRequest() { return lastImageRequest; }
  * @param onResolved 실제로 보낸 프롬프트를 돌려받는 콜백. 화면의 칸에 되쓰는 데 쓴다 (DECISIONS #120).
  */
 // ============================================================
-// 🎨 이미지 레퍼런스 = **img2img** (DECISIONS #145)
+// 🎯 이미지 레퍼런스 = NovelAI **Precise Reference** (DECISIONS #145)
 // ------------------------------------------------------------
-// 유저 지적: *"바이브 트랜스 말고 이미지 레퍼런스 기능을 말하는 건데?"*
+// 유저 지적: *"Precise Reference 이 기능을 말하는 거야"*
 //
-// 🐛 처음에 **바이브 트랜스퍼**(`reference_image_multiple`)로 만들었는데 그건 다른 기능이다:
-//    바이브는 분위기·화풍을 옮기고, img2img는 **그 그림에서 출발해 다시 그린다.**
-//    사이클 단계마다 인물이 달라지는 문제에는 img2img가 맞다 — 같은 그림을 바탕으로
-//    삼으니 얼굴·복장이 그대로 남는다.
+// 🐛 두 번 틀렸다. 처음엔 **바이브 트랜스퍼**(`reference_image_multiple`) — 분위기·화풍만
+//    옮겨서 인물이 또 달라진다. 다음엔 **img2img**(`action:'img2img'` + `image`) — 그 그림을
+//    캔버스로 삼아 덧그리는 것이라 구도가 통째로 묶이고, 사이클 단계마다 자세를 바꿀 수 없다.
+//    Precise Reference는 **인물의 정체만** 가져오고 구도·자세는 프롬프트가 정한다 —
+//    "같은 캐릭터의 다음 장면"이 정확히 이 기능이다.
 //
-// 규격: `action: 'img2img'` + `parameters.image`(base64) + `strength` + `noise`.
-//   · `strength` = **얼마나 바꿀 것인가**. 낮을수록 원본에 가깝다 → 인물을 지키려면 낮게.
-//   · 원본은 목표 해상도에 맞춰 보낸다 — 크기가 다르면 결과가 뭉개지거나 거절된다.
+// 규격: `action`은 그대로 `'generate'`. 파라미터에 다섯 배열을 **나란히** 싣는다
+//    (인덱스가 곧 레퍼런스 한 장 — 여러 장은 섞인다, 별개 인물이 되지 않는다):
+//      director_reference_images                      base64 본문
+//      director_reference_descriptions                { caption:{ base_caption, char_captions }, legacy_uc:false }
+//      director_reference_strength_values             Strength — 레퍼런스를 얼마나 따를 것인가
+//      director_reference_secondary_strength_values   Fidelity — ⚠️ **반전해서** 싣는다
+//      director_reference_information_extracted       원본에서 얼마나 뽑아낼 것인가 (1 = 전부)
 //
-// ⚠️ 외부 URL은 실을 수 없다. NovelAI는 base64 본문만 받으므로 `data:` 그림만 대상이다
-//    (기본 카드의 스톡 그림은 레퍼런스가 될 수 없다 — 화면이 미리 알린다).
+// ⚠️ Fidelity 반전: 웹 UI의 Fidelity 1.0(가장 엄격)은 와이어에서 secondary_strength 0에
+//    해당한다. 그대로 보내면 같은 설정인데도 **흐릿하고 덜 닮은** 결과가 나온다.
+//    (제3자 구현들의 보고이며 우리가 실제 응답으로 검증한 것은 아니다 — 결과가 어긋나면
+//    여기를 먼저 의심하라.)
+//
+// ⚠️ **V4.5 전용**이고 바이브 트랜스퍼와 **함께 쓸 수 없다.** 다른 모델에 실으면 조용히
+//    무시되거나 거절되므로 아예 싣지 않는다.
+// ⚠️ 외부 URL은 실을 수 없다 — base64 본문만 받는다 (기본 카드의 스톡 그림은 대상이 아니다).
+// 💰 생성 1회당 +5 Anlas이고 레퍼런스 장수에 비례한다 — 기본 꺼짐 + 명시적 경고 (규칙 189).
 // ============================================================
 
-/** 인물을 지키는 쪽으로 낮게 잡는다. 0.7쯤이면 원본이 거의 안 남는다. */
-export const IMG2IMG_DEFAULTS = { strength: 0.45, noise: 0 };
+/** Strength는 인물을 살릴 만큼, Fidelity는 프롬프트가 자세를 바꿀 여지를 남길 만큼. */
+export const PRECISE_REF_DEFAULTS = { strength: 0.6, fidelity: 0.5, refType: 'character', extracted: 1 };
+
+/** 레퍼런스에서 무엇을 가져올 것인가. 화면 셀렉트는 이 표에서 파생된다 (규칙 26). */
+export const PRECISE_REF_TYPES = {
+  'character':       { label: '캐릭터',      hint: '인물의 생김새·복장만 가져온다 (화풍은 프롬프트가 정한다)' },
+  'style':           { label: '화풍',        hint: '그림체만 가져온다 (인물은 프롬프트가 정한다)' },
+  'character&style': { label: '캐릭터+화풍', hint: '둘 다 가져온다 — 가장 닮지만 가장 안 바뀐다' }
+};
+
+/** Precise Reference는 V4.5에만 있다. */
+export function supportsPreciseReference(modelId) {
+  return /nai-diffusion-4-5/.test(String(modelId || ''));
+}
 
 const clamp01 = (v, fallback) => {
   const n = Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
@@ -516,43 +540,32 @@ const clamp01 = (v, fallback) => {
 };
 
 /**
- * img2img 파라미터를 만든다. 실을 것이 없으면 **null**.
- * 순수 함수라 하네스가 네트워크 없이 검사한다 (크기 맞추기는 호출부가 한다).
+ * Precise Reference 파라미터를 만든다. 실을 것이 없으면 **null**.
+ * 순수 함수라 하네스가 네트워크 없이 검사한다.
  */
-export function buildImg2ImgParams({ enabled = false, imageUrl = '', strength, noise } = {}) {
+export function buildPreciseReferenceParams({
+  enabled = false, imageUrl = '', strength, fidelity, refType, model = ''
+} = {}) {
   if (!enabled) return null;
+  if (!supportsPreciseReference(model)) return null;   // V4.5 전용 — 다른 모델엔 아예 안 싣는다
   const url = String(imageUrl || '');
   if (!url.startsWith('data:image')) return null;      // 외부 URL은 못 싣는다
   const base64 = url.slice(url.indexOf(',') + 1);
   if (!base64) return null;
-  return {
-    image: base64,
-    strength: clamp01(strength, IMG2IMG_DEFAULTS.strength),
-    noise: clamp01(noise, IMG2IMG_DEFAULTS.noise)
-  };
-}
 
-/**
- * 원본을 목표 해상도로 맞춘다 (cover 크롭). img2img는 크기가 어긋나면 결과가 무너진다.
- * 실패하면 원본을 그대로 돌려준다 — 그림 없이 보내는 것보다 낫다.
- */
-async function fitImageTo(dataUrl, w, h) {
-  if (!dataUrl || !String(dataUrl).startsWith('data:image')) return dataUrl;
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        const k = Math.max(w / img.width, h / img.height);   // cover — 카드 프레임과 같은 규칙
-        const dw = img.width * k, dh = img.height * k;
-        cv.getContext('2d').drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
-        resolve(cv.toDataURL('image/png'));
-      } catch (e) { resolve(dataUrl); }
-    };
-    img.onerror = () => resolve(dataUrl);
-    img.src = dataUrl;
-  });
+  const kind = PRECISE_REF_TYPES[refType] ? refType : PRECISE_REF_DEFAULTS.refType;
+  const fid = clamp01(fidelity, PRECISE_REF_DEFAULTS.fidelity);
+  return {
+    director_reference_images: [base64],
+    director_reference_descriptions: [{
+      caption: { base_caption: kind, char_captions: [] },
+      legacy_uc: false
+    }],
+    director_reference_strength_values: [clamp01(strength, PRECISE_REF_DEFAULTS.strength)],
+    // ⚠️ 반전 — 웹 UI의 Fidelity 1.0이 여기서는 0이다 (위 주석 참고)
+    director_reference_secondary_strength_values: [Number((1 - fid).toFixed(4))],
+    director_reference_information_extracted: [PRECISE_REF_DEFAULTS.extracted]
+  };
 }
 
 export async function generateNovelAIImage({ prompt, negativePrompt = '', element = 'fire', cardType = 'unit', resolution = 'square-normal', timeoutMs = 120000, promptSpec = null, onResolved = null, reference = null }) {
@@ -670,30 +683,30 @@ export async function generateNovelAIImage({ prompt, negativePrompt = '', elemen
     ? expandedPrompt
     : [expandedPrompt, ...charList.map(c => c.prompt)].join(', ');
 
-  // 🎨 이미지 레퍼런스(img2img)는 **유저가 켠 경우에만** 실린다 (DECISIONS #145).
-  //    원본을 목표 해상도로 맞춘 뒤 base64만 싣는다 — 크기가 어긋나면 결과가 무너진다.
-  const refSrc = reference && reference.enabled
-    ? await fitImageTo(reference.imageUrl, width, height)
-    : '';
-  const refParams = buildImg2ImgParams({ ...(reference || {}), imageUrl: refSrc });
-  if (refParams) {
-    Object.assign(params, refParams);
-    params.extra_noise_seed = params.seed;   // img2img는 노이즈 시드를 따로 받는다
-  }
+  // 🎯 Precise Reference는 **유저가 켠 경우에만** 실린다 (DECISIONS #145, +5 Anlas).
+  //    원본을 해상도에 맞출 필요가 없다 — img2img와 달리 캔버스가 아니라 **참고 자료**다.
+  const refParams = buildPreciseReferenceParams({ ...(reference || {}), model: modelId });
+  if (refParams) Object.assign(params, refParams);
 
   const payload = {
     input: inputPrompt,
     model: modelId,
-    // 🎨 img2img는 **action이 다르다** — 이걸 안 바꾸면 image를 실어도 그냥 새로 그린다
-    action: refParams ? 'img2img' : 'generate',
+    // 🎯 Precise Reference는 새로 그리는 것이므로 action은 그대로 'generate'다 (img2img가 아니다)
+    action: 'generate',
     parameters: params
   };
   lastImageRequest = {
     prompt: inputPrompt, negative: finalNegative, characters: charList.map(c => ({ ...c })),
     mode: resolved.mode, expanded: resolved.expanded,
     seed: params.seed, width, height, model: modelId, at: Date.now(),
-    // 🎨 img2img로 갔는지도 기록한다 — 결과가 이상할 때 무엇 때문인지 알아야 한다
-    reference: refParams ? { mode: 'img2img', strength: refParams.strength, noise: refParams.noise } : null
+    // 🎯 레퍼런스를 실었는지도 기록한다 — 결과가 이상할 때 무엇 때문인지 알아야 한다.
+    //    Fidelity는 **보낸 값**(반전된 값)을 적는다 — 화면의 값과 다른 것이 정상이다.
+    reference: refParams ? {
+      mode: 'precise-reference',
+      refType: refParams.director_reference_descriptions[0].caption.base_caption,
+      strength: refParams.director_reference_strength_values[0],
+      secondaryStrength: refParams.director_reference_secondary_strength_values[0]
+    } : null
   };
   // 🖼️ **진짜 보낸 것**을 호출부에 돌려준다 — 화면의 칸이 시드가 아니라 기록이 되는 지점 (DECISIONS #120)
   //    부정은 두 몫으로 나눠 준다: `negative`는 편집 가능한 칸에, `negativeForced`는 읽기 전용

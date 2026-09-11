@@ -2892,34 +2892,54 @@ async function suiteCardArt() {
       v({ type: 'text/plain', size: 10, name: 'x.txt' }).reason.length > 0);
   }
 
-  // ⑦ 🎨 이미지 레퍼런스 = **img2img** (DECISIONS #145). 바이브 트랜스퍼가 아니다 —
-  //    그 그림에서 **출발해서** 다시 그리는 것이라 인물이 그대로 남는다.
-  if (typeof AIS.buildImg2ImgParams !== 'function') {
-    check(S, 'img2img 조립이 노출된다', false, '없음');
+  // ⑦ 🎯 Precise Reference (V4.5 캐릭터 레퍼런스) — DECISIONS #145.
+  //    바이브 트랜스퍼도 img2img도 아니다. 인물을 그대로 재현하는 전용 기능이다.
+  if (typeof AIS.buildPreciseReferenceParams !== 'function') {
+    check(S, 'Precise Reference 조립이 노출된다', false, '없음');
   } else {
-    const b = AIS.buildImg2ImgParams;
-    const dataUrl = 'data:image/webp;base64,AAAABBBB';
-    check(S, 'img2img: 꺼져 있으면 아무것도 싣지 않는다',
-      b({ enabled: false, imageUrl: dataUrl }) === null);
-    check(S, 'img2img: 켜도 그림이 없으면 싣지 않는다', b({ enabled: true, imageUrl: '' }) === null);
-    check(S, 'img2img: 외부 URL은 싣지 않는다 (base64만 보낼 수 있다)',
-      b({ enabled: true, imageUrl: 'https://example.com/a.png' }) === null);
+    const b = AIS.buildPreciseReferenceParams;
+    const img = 'data:image/webp;base64,AAAABBBB';
+    const v45 = 'nai-diffusion-4-5-full';
+    const on = (over = {}) => b(Object.assign({ enabled: true, imageUrl: img, model: v45 }, over));
 
-    const p = b({ enabled: true, imageUrl: dataUrl, strength: 0.5, noise: 0.1 });
-    check(S, 'img2img: data URL 접두를 떼고 base64만 싣는다',
-      !!p && p.image === 'AAAABBBB', JSON.stringify(p && p.image));
-    check(S, 'img2img: strength·noise가 함께 간다',
-      !!p && p.strength === 0.5 && p.noise === 0.1, JSON.stringify(p));
-    check(S, 'img2img: 바이브 트랜스퍼 필드를 쓰지 않는다 (다른 기능이다)',
-      !!p && !('reference_image_multiple' in p), JSON.stringify(Object.keys(p)));
+    check(S, 'PR: 꺼져 있으면 싣지 않는다', b({ enabled: false, imageUrl: img, model: v45 }) === null);
+    check(S, 'PR: 그림이 없으면 싣지 않는다', on({ imageUrl: '' }) === null);
+    check(S, 'PR: 외부 URL은 싣지 않는다 (base64만 보낼 수 있다)',
+      on({ imageUrl: 'https://example.com/a.png' }) === null);
+    // V4.5 전용 — 다른 모델에 실으면 거절되거나 조용히 무시된다
+    check(S, 'PR: V4.5가 아니면 싣지 않는다',
+      on({ model: 'nai-diffusion-3' }) === null && on({ model: 'nai-diffusion-4-full' }) === null,
+      `v3=${on({ model: 'nai-diffusion-3' })} v4=${on({ model: 'nai-diffusion-4-full' })}`);
 
-    const clamped = b({ enabled: true, imageUrl: dataUrl, strength: 9, noise: -3 });
-    check(S, 'img2img: 범위를 벗어난 값은 잘라 낸다',
-      clamped.strength <= 1 && clamped.strength >= 0 && clamped.noise >= 0 && clamped.noise <= 1,
-      JSON.stringify(clamped));
-    check(S, 'img2img: strength 기본값은 인물을 지킬 만큼 낮다 (0.5 이하)',
-      b({ enabled: true, imageUrl: dataUrl }).strength <= 0.5,
-      `${b({ enabled: true, imageUrl: dataUrl }).strength}`);
+    const p = on({ strength: 0.7, fidelity: 0.9, refType: 'character' });
+    check(S, 'PR: 5개 배열을 나란히 싣는다',
+      !!p && ['director_reference_images', 'director_reference_descriptions',
+              'director_reference_strength_values', 'director_reference_secondary_strength_values',
+              'director_reference_information_extracted'].every(k => Array.isArray(p[k])),
+      JSON.stringify(Object.keys(p || {})));
+    check(S, 'PR: data URL 접두를 떼고 base64만 싣는다',
+      p.director_reference_images[0] === 'AAAABBBB');
+    check(S, 'PR: strength는 그대로 간다', p.director_reference_strength_values[0] === 0.7);
+    // 🐛 여기가 함정이다 — Fidelity는 **와이어에서 반전**된다 (1 - fidelity).
+    //    그대로 보내면 고정밀로 놓아도 결과가 흐려진다 (실제로 보고된 버그).
+    check(S, 'PR: Fidelity는 반전해서 보낸다 (1 - fidelity)',
+      Math.abs(p.director_reference_secondary_strength_values[0] - 0.1) < 1e-9,
+      `${p.director_reference_secondary_strength_values[0]} (기대 0.1)`);
+    check(S, 'PR: 레퍼런스 종류가 base_caption에 들어간다',
+      p.director_reference_descriptions[0].caption.base_caption === 'character' &&
+      on({ refType: 'style' }).director_reference_descriptions[0].caption.base_caption === 'style' &&
+      on({ refType: 'character&style' }).director_reference_descriptions[0].caption.base_caption === 'character&style',
+      JSON.stringify(p.director_reference_descriptions[0]));
+    check(S, 'PR: 모르는 종류는 character로 떨어진다',
+      on({ refType: '없는것' }).director_reference_descriptions[0].caption.base_caption === 'character');
+    const cl = on({ strength: 9, fidelity: -3 });
+    check(S, 'PR: 범위를 벗어난 값은 잘라 낸다',
+      cl.director_reference_strength_values[0] <= 1 &&
+      cl.director_reference_secondary_strength_values[0] >= 0 &&
+      cl.director_reference_secondary_strength_values[0] <= 1,
+      JSON.stringify([cl.director_reference_strength_values[0], cl.director_reference_secondary_strength_values[0]]));
+    check(S, 'PR: 바이브 트랜스퍼 필드와 섞지 않는다 (둘은 배타적이다)',
+      !('reference_image_multiple' in p) && !('image' in p), JSON.stringify(Object.keys(p)));
   }
 
   // ⑧ 렌더러가 **직접** imageUrl을 읽지 않는가 (읽으면 팩을 켜도 기본 그림이 나온다)
