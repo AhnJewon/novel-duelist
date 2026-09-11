@@ -2733,6 +2733,49 @@ function suiteCardSex() {
     ['female', 'neuter'].every(s => G.breeding.canSeed({ cardType: 'unit', sex: s }) === false),
     G.breeding ? CS.CARD_SEX_KEYS.map(s => `${s}=${G.breeding.canSeed({ cardType: 'unit', sex: s })}`).join(' ') : '게이트 표 없음');
 
+  // ②-d 마법·함정·건축물도 **걸 수 있다** (DECISIONS #147).
+  //     유저 지적: *"마법이나 함정도 기생이나 임신시키는 능력을 가질 수 있는 거지?
+  //     기생 함정, 촉수 함정, 음충 함정이나 그런 마법도 가능하잖아?"*
+  //     🐛 몸 조건이 **몸이 없는 것**에까지 걸려서, 번식 래퍼에서 촉수 함정이 무성으로
+  //        추론돼 효과가 통째로 떼였다. 제약은 몸을 가진 것(소환수)에만 건다 —
+  //        주문·함정·건축물은 **외부에서 오는 힘**이라 생물학적 조건을 걸 근거가 없다.
+  const 몸없는것 = ['spell', 'trap', 'structure'];
+  for (const t of 몸없는것) {
+    const 카드 = { cardType: t, name: '촉수 제물', skills: [{ statusEffect: { type: 'parasite', duration: 3 } }] };
+    check(S, `번식 래퍼: ${t}은(는) 몸이 없어도 걸 수 있다 (촉수 함정·음충 마법)`,
+      !!G.breeding && G.breeding.canSeed(카드) === true,
+      G.breeding ? `${G.breeding.canSeed(카드)}` : '게이트 표 없음');
+    check(S, `감염 래퍼: ${t}도 걸 수 있다 (기생 함정·포자 마법)`,
+      !!G.infection && G.infection.canSeed(카드) === true);
+    // 받는 쪽은 여전히 못 된다 — 함정은 전장에 서지 않고, 건축물은 몸이 아니다
+    check(S, `${t}은(는) 숙주가 되지는 않는다 (거는 쪽만 열린다)`,
+      CR.canHostCycle(카드, 'parasite') === false && CR.canHostCycle(카드, null) === false,
+      `감염=${CR.canHostCycle(카드, 'parasite')}`);
+  }
+  // 🚫 음성 통제 — 소환수의 몸 조건까지 풀리면 안 된다 (유저가 정한 규칙: 무성은 관여하지 않는다)
+  check(S, '번식 래퍼: 무성 **소환수**는 여전히 못 건다 (몸이 있는 것의 조건은 남는다)',
+    !!G.breeding && G.breeding.canSeed({ cardType: 'unit', sex: 'neuter' }) === false);
+  check(S, '번식 래퍼: 여성체 소환수도 여전히 못 건다',
+    !!G.breeding && G.breeding.canSeed({ cardType: 'unit', sex: 'female' }) === false);
+  // sanitize까지 살아남아야 진짜다 — 설계 시 관문이 떼면 카드가 백지가 된다 (규칙 119)
+  {
+    const savedGate2 = SC.STATUS_CYCLES.parasite.gate;
+    try {
+      SC.STATUS_CYCLES.parasite.gate = 'breeding';
+      for (const t of ['trap', 'spell']) {
+        const raw = {
+          name: '촉수의 함정', cardType: t, element: 'dark', rarity: 'rare', cost: 3,
+          trapTrigger: t === 'trap' ? 'foePlaysUnit' : undefined,
+          skills: [{ name: '촉수의 함정', targetSide: 'foe', statusEffect: { type: 'parasite', duration: 3 } }]
+        };
+        const out = CFG.sanitizeAndClampCardData(JSON.parse(JSON.stringify(raw)), 'rare');
+        const kept = (out.skills || []).some(s => s.statusEffect && s.statusEffect.type === 'parasite');
+        check(S, `sanitize: 번식 래퍼에서도 ${t}의 기생 효과가 남는다`,
+          kept === true, JSON.stringify(out.skills && out.skills[0] && out.skills[0].statusEffect));
+      }
+    } finally { SC.STATUS_CYCLES.parasite.gate = savedGate2; }
+  }
+
   // 사이클이 어느 래퍼를 쓰는지는 **표에 적힌다** — 팩이 기생을 임신으로 바꿔 끼울 수 있다
   const male = { cardType: 'unit', sex: 'male' };
   const savedGate = SC.STATUS_CYCLES.parasite.gate;
