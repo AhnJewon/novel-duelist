@@ -3,7 +3,9 @@
 import { state, saveSettingsToStorage } from './storage.js';
 import { resetTagSlmCache } from './tag-slm.js';
 // 🌐 메인 LLM 제공자 (DECISIONS #163)
-import { llmProviderOptions, readLlmProvider, isLlmProvider, providerSpec } from './llm-providers.js';
+import { llmProviderOptions, readLlmProvider, isLlmProvider, providerSpec,
+         curatedModels, buildModelListRequest, extractModelList } from './llm-providers.js';
+import { getInstalledOllamaModels, llmApiKeyFor } from './ai-service.js';
 import { escapeHtml } from './dom-utils.js';
 
 export function switchTab(tabId) {
@@ -107,6 +109,7 @@ export function openSettingsModal() {
   document.getElementById('setting-scale').value = state.settings.scale || 5.0;
   document.getElementById('setting-llm-url').value = state.settings.llmUrl || 'http://localhost:11434';
   paintLlmProvider();   // 🌐 제공자 선택칸·키 칸·안내 (DECISIONS #163)
+  paintModelChoices();  // 📋 그 제공자의 모델 목록 (DECISIONS #165)
   const embedEl = document.getElementById('setting-embed-model');
   if (embedEl) embedEl.value = state.settings.embedModel || 'bge-m3';
   const slmPreset = document.getElementById('setting-tag-slm-preset');
@@ -259,4 +262,88 @@ export function onLlmProviderChange(key) {
   const modelEl = document.getElementById('setting-llm-model');
   if (modelEl) modelEl.value = spec.defaultModel;
   paintLlmProvider();
+  paintModelChoices();   // 📋 제공자가 바뀌면 모델 목록도 그 제공자 것으로 (DECISIONS #165)
+}
+
+// ============================================================
+// 📋 모델 목록 — 제공자별 기본 목록 + 실시간 조회 (DECISIONS #165)
+// ------------------------------------------------------------
+// 유저 요청: *"모델이 로컬만 있는데 각 서비스 제공자에 맞게 추가하거나
+//            실시간으로 받아와서 고를 수 있나?"*
+//
+// ⚠️ 실시간 조회는 **버튼**이다. 설정 창을 열 때마다 자동으로 부르면 매번 네트워크를 타고,
+//    키가 틀렸을 때 창을 열 수도 없게 된다. (조회는 GET이라 돈은 안 나간다)
+// ⚠️ **직접 입력 칸을 없애지 않는다.** 목록에 없는 모델을 쓰는 사람이 막히면 안 된다 —
+//    셀렉트의 `custom`이 그 자리다 (규칙 92: 셀렉트를 만들면 읽는 코드도 만들 것).
+// ============================================================
+
+/** 셀렉트를 이 목록으로 채운다. 지금 값은 목록에 없어도 **살려 둔다**. */
+function fillModelSelect(models, { keepCurrent = true } = {}) {
+  const sel = document.getElementById('setting-llm-model-select');
+  const input = document.getElementById('setting-llm-model');
+  if (!sel) return;
+  const cur = (input && input.value.trim()) || state.settings.llmModel || '';
+  const list = [...new Set(models.filter(Boolean))];
+  // 🐛 지금 쓰는 모델이 목록에 없으면 셀렉트가 그걸 **조용히 버린다** — 저장 때 다른 모델로
+  //    바뀐다. 그래서 앞에 끼워 넣는다.
+  if (keepCurrent && cur && !list.includes(cur)) list.unshift(cur);
+  sel.innerHTML = list.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
+    + '<option value="custom">✏️ 직접 입력…</option>';
+  if (cur && list.includes(cur)) sel.value = cur;
+  if (input) input.value = cur;
+}
+
+/** 제공자를 바꿨을 때 그 제공자의 기본 목록으로 갈아 끼운다 */
+export function paintModelChoices() {
+  const prov = readLlmProvider(state.settings);
+  fillModelSelect(curatedModels(prov));
+  const st = document.getElementById('setting-llm-model-status');
+  if (st) st.innerText = prov === 'ollama'
+    ? '로컬 설치 목록은 "목록 불러오기"로 가져옵니다.'
+    : '기본 목록입니다. "목록 불러오기"를 누르면 제공자가 지금 주는 목록을 받아옵니다.';
+}
+
+/**
+ * 🔄 제공자에게 모델 목록을 **실시간으로** 받아 온다.
+ * 실패해도 기본 목록은 그대로 남는다 — 창이 죽지 않는다.
+ */
+export async function refreshLlmModels() {
+  const st = document.getElementById('setting-llm-model-status');
+  const say = (msg) => { if (st) st.innerText = msg; };
+  const prov = readLlmProvider(state.settings);
+  const urlEl = document.getElementById('setting-llm-url');
+  const baseUrl = (urlEl && urlEl.value.trim()) || providerSpec(prov).defaultUrl;
+  say('불러오는 중…');
+
+  try {
+    if (prov === 'ollama') {
+      // 🖥️ 로컬은 전용 경로가 있다 — 실제 **설치된** 모델을 준다
+      const models = await getInstalledOllamaModels(baseUrl);
+      if (models.length === 0) { say('설치된 모델을 찾지 못했습니다 (Ollama가 떠 있는지 확인하세요).'); return; }
+      fillModelSelect(models);
+      say(`설치된 모델 ${models.length}개를 불러왔습니다.`);
+      return;
+    }
+    // ☁️ 클라우드 — 입력 중인 키를 우선 쓴다(아직 저장 전일 수 있다)
+    const keyEl = document.getElementById('setting-llm-key');
+    const apiKey = ((keyEl && keyEl.value.trim()) || llmApiKeyFor(prov) || '').trim();
+    // 🐛 키가 없다고 **미리 막지 않는다.** 실측: Vercel Gateway의 `/v1/models`는 인증 헤더가
+    //    **없을 때** 공개 목록을 준다(200). 틀린 키를 보내면 오히려 401이다. 미리 막으면
+    //    키를 넣기 전에는 목록을 볼 수 없게 된다 — 그냥 보내고 제공자의 답을 보여 준다.
+    const req = buildModelListRequest(prov, { baseUrl, apiKey });
+    if (!req) { say('이 제공자는 목록 조회를 지원하지 않습니다.'); return; }
+    const resp = await fetch(req.url, { headers: req.headers });
+    if (!resp.ok) {
+      const t = await resp.text().catch(() => '');
+      say(`목록 조회 실패 (HTTP ${resp.status}): ${t.slice(0, 120)}`);
+      return;
+    }
+    const models = extractModelList(prov, await resp.json());
+    if (models.length === 0) { say('응답에서 모델을 찾지 못했습니다 — 기본 목록을 그대로 씁니다.'); return; }
+    fillModelSelect(models);
+    say(`${models.length}개를 불러왔습니다.`);
+  } catch (e) {
+    // 🌐 CORS·네트워크는 브라우저에서 TypeError로만 보인다 (규칙 231)
+    say(`목록 조회 실패: ${e.message}. 기본 목록을 그대로 씁니다.`);
+  }
 }

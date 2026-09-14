@@ -9,7 +9,7 @@ import { initBattle, playCard, attackWithMinion, playerEndTurn, changeBoss, rest
 import { updateForgePromptPreview, shuffleConceptInput, addTag, clearForgePrompt, expandCurrentPromptWithDanTagGen, generatePromptWithLLM, generatePromptSmartRandom, generateAICard, generateMockCard, setForgeType } from './card-forge.js';
 import { renderGrimoire, filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt } from './deck-builder.js';
 import { renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype } from './card-pack.js';
-import { switchTab, checkCustomModelInput, checkCustomLlmInput, openSettingsModal, closeSettingsModal, saveSettingsFromModal, syncReasoningSelects, onLlmProviderChange } from './ui.js';
+import { switchTab, checkCustomModelInput, checkCustomLlmInput, openSettingsModal, closeSettingsModal, saveSettingsFromModal, syncReasoningSelects, onLlmProviderChange, refreshLlmModels } from './ui.js';
 import { checkOllamaOnline } from './ai-service.js';
 import { toggleMute } from './audio.js';
 import { openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, initCropperDragEvents, rerollCardPromptAndTags, rerollCardImageAI, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange } from './card-cropper.js';
@@ -29,7 +29,7 @@ Object.assign(window, {
   shuffleConceptInput, addTag, clearForgePrompt, expandCurrentPromptWithDanTagGen, generatePromptWithLLM, generatePromptSmartRandom, generateAICard, generateMockCard, setForgeType,
   renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype,
   filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt,
-  openSettingsModal, closeSettingsModal, saveSettingsFromModal, checkCustomModelInput, checkCustomLlmInput, onLlmProviderChange,
+  openSettingsModal, closeSettingsModal, saveSettingsFromModal, checkCustomModelInput, checkCustomLlmInput, onLlmProviderChange, refreshLlmModels,
   openBossForgeModal, closeBossForgeModal, generateBossWithLLM, generateAIBoss, generateMockBoss, saveAndFightBoss,
   openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange,
   rerollCardPromptAndTags, rerollCardImageAI,

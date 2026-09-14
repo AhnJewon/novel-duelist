@@ -3984,6 +3984,53 @@ async function suiteLlmProviders() {
   check(S, 'Vertex는 개인키 위험을 따로 경고한다',
     /개인키|서비스 계정/.test(LP.LLM_PROVIDERS.vertex.browserNote),
     LP.LLM_PROVIDERS.vertex.browserNote);
+
+  // ⑦ 📋 모델 목록 — 기본 목록 + 실시간 조회 (DECISIONS #165)
+  //    유저 요청: *"모델이 로컬만 있는데 각 서비스 제공자에 맞게 추가하거나 실시간으로 받아와서 고를 수 있나?"*
+  check(S, '모든 제공자가 기본 모델 목록을 갖는다 (키가 없어도 고를 게 있다)',
+    keys.every(k => LP.curatedModels(k).length > 0),
+    JSON.stringify(keys.filter(k => LP.curatedModels(k).length === 0)));
+  check(S, '기본 모델이 그 목록 안에 있다 (셀렉트에서 사라지지 않는다)',
+    keys.every(k => LP.curatedModels(k).includes(LP.LLM_PROVIDERS[k].defaultModel)),
+    JSON.stringify(keys.filter(k => !LP.curatedModels(k).includes(LP.LLM_PROVIDERS[k].defaultModel))));
+  check(S, 'Gateway 모델 이름에는 제공자 접두가 붙는다 (그 규격이다)',
+    LP.curatedModels('gateway').every(m => m.includes('/')), JSON.stringify(LP.curatedModels('gateway')));
+
+  // 실시간 조회 요청 — **GET이고 토큰을 안 쓴다** (눌러도 돈이 안 나간다)
+  check(S, 'Ollama는 공통 목록 조회를 쓰지 않는다 (설치 목록 경로가 따로 있다)',
+    LP.buildModelListRequest('ollama', { apiKey: 'K' }) === null);
+  for (const k of ['openai', 'gateway', 'anthropic', 'aistudio', 'vertex']) {
+    const lr = LP.buildModelListRequest(k, { apiKey: 'TEST-KEY' });
+    check(S, `${k}: 목록 조회 요청이 /models로 간다`, !!lr && /\/models$/.test(lr.url), lr && lr.url);
+    check(S, `${k}: 목록 조회에 키가 실린다`,
+      !!lr && JSON.stringify(lr.headers).includes('TEST-KEY'), JSON.stringify(lr && lr.headers));
+  }
+  check(S, 'anthropic 목록 조회도 브라우저 헤더를 붙인다',
+    LP.buildModelListRequest('anthropic', { apiKey: 'K' })
+      .headers['anthropic-dangerous-direct-browser-access'] === 'true');
+
+  // 응답 해석 — 제공자마다 모양이 다르다 (실측한 모양 그대로)
+  check(S, 'OpenAI 규격 목록을 읽는다',
+    JSON.stringify(LP.extractModelList('openai', { data: [{ id: 'gpt-4o' }, { id: 'o4-mini' }] }))
+      === JSON.stringify(['gpt-4o', 'o4-mini']));
+  check(S, 'Gateway도 같은 규격이다 (실측: {object,data:[{id}]})',
+    JSON.stringify(LP.extractModelList('gateway', { object: 'list', data: [{ id: 'alibaba/qwen-3-14b' }] }))
+      === JSON.stringify(['alibaba/qwen-3-14b']));
+  check(S, 'Anthropic도 {data:[{id}]}다',
+    JSON.stringify(LP.extractModelList('anthropic', { data: [{ id: 'claude-sonnet-5' }] }))
+      === JSON.stringify(['claude-sonnet-5']));
+  // 🔧 구글은 'models/…' 접두가 붙어 온다 — 떼지 않으면 호출 URL이 '…/models/models/x'가 된다
+  check(S, '구글 규격은 models/ 접두를 떼어 낸다',
+    JSON.stringify(LP.extractModelList('aistudio', { models: [{ name: 'models/gemini-2.0-flash' }] }))
+      === JSON.stringify(['gemini-2.0-flash']));
+  check(S, 'Vertex의 publishers/google/models/ 접두도 떼어 낸다',
+    JSON.stringify(LP.extractModelList('vertex', { publisherModels: [{ name: 'publishers/google/models/gemini-1.5-pro' }] }))
+      === JSON.stringify(['gemini-1.5-pro']));
+  // 🐛 모르는 모양에 예외가 나면 설정 창이 죽는다 — 빈 배열로 떨어져야 한다
+  check(S, '모르는 모양·빈 응답에도 예외를 던지지 않는다',
+    keys.every(k => Array.isArray(LP.extractModelList(k, {})) && Array.isArray(LP.extractModelList(k, null))
+      && LP.extractModelList(k, { 이상한: 1 }).length === 0),
+    JSON.stringify(keys.map(k => LP.extractModelList(k, {}))));
 }
 
 // ============================================================

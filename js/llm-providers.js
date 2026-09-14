@@ -36,6 +36,8 @@ export const LLM_PROVIDERS = {
     needsKey: false,
     defaultUrl: 'http://127.0.0.1:11434',
     defaultModel: 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M',
+    // 🖥️ 로컬은 getInstalledOllamaModels가 실제 설치 목록을 준다 — 기본 목록은 참고용이다
+    models: ['hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M', 'qwen3.5:4b', 'qwen2.5:7b', 'qwen2.5:3b'],
     // 🧠 Ollama만 네이티브 thinking 필드(`think`)를 갖는다 (DECISIONS #96)
     supportsThinkFlag: true,
     browserNote: '로컬이라 CORS 문제가 없습니다. 기본값이며 API 키가 필요 없습니다.',
@@ -50,6 +52,8 @@ export const LLM_PROVIDERS = {
     needsKey: true,
     defaultUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-4o-mini',
+    lister: 'openaiStyle',
+    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o4-mini'],
     keyHint: 'sk-로 시작하는 키',
     browserNote: '브라우저에서 직접 호출됩니다(CORS 허용). 키가 이 브라우저에 평문 저장됩니다.',
     buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
@@ -76,6 +80,8 @@ export const LLM_PROVIDERS = {
     needsKey: true,
     defaultUrl: 'https://ai-gateway.vercel.sh/v1',
     defaultModel: 'openai/gpt-4o-mini',
+    lister: 'openaiStyle',
+    models: ['openai/gpt-4o-mini', 'openai/gpt-4o', 'anthropic/claude-sonnet-4', 'google/gemini-2.0-flash'],
     keyHint: 'AI Gateway API 키',
     // ✅ 실측(2026-09-14): `/v1/chat/completions`에 POST(json+Authorization)가 400 JSON을 돌려줬다
     //    = 브라우저에서 도달한다. 🐛 처음 한 번은 `Failed to fetch`가 나서 "CORS 막힘"으로
@@ -91,6 +97,8 @@ export const LLM_PROVIDERS = {
     needsKey: true,
     defaultUrl: 'https://api.anthropic.com/v1',
     defaultModel: 'claude-sonnet-5',
+    lister: 'anthropic',
+    models: ['claude-sonnet-5', 'claude-opus-5', 'claude-haiku-4-5-20251001'],
     keyHint: 'sk-ant-로 시작하는 키',
     browserNote: '브라우저 직접 호출에는 `anthropic-dangerous-direct-browser-access` 헤더가 필요합니다 — 자동으로 붙입니다. 키가 평문 저장됩니다.',
     buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
@@ -130,6 +138,8 @@ export const LLM_PROVIDERS = {
     needsKey: true,
     defaultUrl: 'https://generativelanguage.googleapis.com/v1beta',
     defaultModel: 'gemini-2.0-flash',
+    lister: 'google',
+    models: ['gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-pro', 'gemini-1.5-flash'],
     keyHint: 'AI Studio API 키',
     browserNote: '브라우저에서 직접 호출됩니다. 키가 **URL 질의 문자열**이 아니라 헤더로 나갑니다.',
     buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
@@ -168,6 +178,8 @@ export const LLM_PROVIDERS = {
     // 지역·프로젝트가 URL에 들어가므로 유저가 통째로 적는다
     defaultUrl: 'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT/locations/us-central1/publishers/google',
     defaultModel: 'gemini-2.0-flash',
+    lister: 'vertex',
+    models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'],
     keyHint: '서비스 계정 JSON 전체를 붙여 넣거나, 액세스 토큰(gcloud auth print-access-token)을 붙여 넣으세요',
     // ✅ 실측(2026-09-14): Vertex API와 구글 토큰 엔드포인트 모두 브라우저 CORS를 **통과**했다.
     //    그래서 서비스 계정 JSON → JWT 서명 → 토큰 교환까지 서버 없이 된다 (gcp-auth.js).
@@ -192,6 +204,96 @@ export const LLM_PROVIDERS = {
 
 function trimSlash(u) {
   return String(u || '').replace(/\/+$/, '');
+}
+
+// ============================================================
+// 📋 모델 목록 (DECISIONS #165)
+// ------------------------------------------------------------
+// 유저 요청: *"모델이 로컬만 있는데 각 서비스 제공자에 맞게 추가하거나
+//            실시간으로 받아와서 고를 수 있나?"*
+//
+// 둘 다 한다:
+//   ① `models` — 손으로 고른 **기본 목록**. 키가 없거나 목록 호출이 실패해도 고를 게 있다.
+//   ② `listRequest`/`extractModels` — **실시간 조회**. 제공자가 지금 주는 것을 그대로 본다.
+//
+// ✅ 실측(2026-09-14): 네 제공자의 목록 엔드포인트가 모두 브라우저에서 **CORS 통과**했다
+//    (키 없이 401/403이 오면 도달한 것이다). Gateway는 키 없이도 200으로 목록을 준다.
+// ⚠️ 목록 조회는 **GET이고 토큰을 안 쓴다** — 눌러도 돈이 나가지 않는다. 그래서 버튼이다
+//    (자동으로 부르면 설정 창을 열 때마다 네트워크를 탄다).
+// ⚠️ Vertex 목록은 응답 모양을 **확인하지 못했다** — 못 읽으면 기본 목록으로 떨어진다.
+// ============================================================
+
+/** OpenAI 규격 `{data:[{id}]}` — OpenAI·Gateway·Anthropic이 공유한다 */
+function extractOpenAiStyleModels(data) {
+  const arr = (data && Array.isArray(data.data)) ? data.data : [];
+  return arr.map(m => (m && m.id) || '').filter(Boolean);
+}
+
+/** 구글 규격 `{models:[{name:'models/gemini-…'}]}` — 접두를 떼어 낸다 */
+function extractGoogleModels(data) {
+  const arr = (data && (Array.isArray(data.models) ? data.models
+    : Array.isArray(data.publisherModels) ? data.publisherModels : [])) || [];
+  return arr
+    .map(m => String((m && m.name) || ''))
+    // 🐛 `/^.*\/models\//`로 썼다가 `'models/gemini-…'`(앞에 슬래시가 없다)를 못 잡았다.
+    //    앞 경로를 **선택적**으로 둬야 두 모양을 다 잡는다.
+    .map(n => n.replace(/^(?:.*\/)?models\//, ''))   // 'models/x' · 'publishers/google/models/x' → 'x'
+    .filter(Boolean);
+}
+
+const MODEL_LISTERS = {
+  openaiStyle: {
+    listRequest: ({ baseUrl, apiKey }) => ({
+      url: `${trimSlash(baseUrl)}/models`,
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
+    }),
+    extractModels: extractOpenAiStyleModels
+  },
+  anthropic: {
+    listRequest: ({ baseUrl, apiKey }) => ({
+      url: `${trimSlash(baseUrl)}/models`,
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      }
+    }),
+    extractModels: extractOpenAiStyleModels
+  },
+  google: {
+    listRequest: ({ baseUrl, apiKey }) => ({
+      url: `${trimSlash(baseUrl)}/models`,
+      headers: { 'x-goog-api-key': apiKey }
+    }),
+    extractModels: extractGoogleModels
+  },
+  vertex: {
+    listRequest: ({ baseUrl, apiKey }) => ({
+      url: `${trimSlash(baseUrl)}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` }
+    }),
+    extractModels: extractGoogleModels
+  }
+};
+
+/** 이 제공자의 목록 조회 요청. 못 만들면 null (Ollama는 기존 경로가 따로 있다). */
+export function buildModelListRequest(providerKey, { baseUrl, apiKey = '' } = {}) {
+  const spec = providerSpec(providerKey);
+  const lister = MODEL_LISTERS[spec.lister];
+  if (!lister) return null;
+  return lister.listRequest({ baseUrl: baseUrl || spec.defaultUrl, apiKey });
+}
+
+/** 목록 응답에서 모델 이름만 뽑는다. 모르는 모양이면 빈 배열 (예외를 던지지 않는다). */
+export function extractModelList(providerKey, data) {
+  const lister = MODEL_LISTERS[providerSpec(providerKey).lister];
+  if (!lister) return [];
+  try { return lister.extractModels(data) || []; } catch (e) { return []; }
+}
+
+/** 손으로 고른 기본 목록 — 키가 없거나 조회가 실패해도 고를 것이 있다 */
+export function curatedModels(providerKey) {
+  return (providerSpec(providerKey).models || []).slice();
 }
 
 export const LLM_PROVIDER_KEYS = Object.keys(LLM_PROVIDERS);

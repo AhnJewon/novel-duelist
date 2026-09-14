@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1101항목):
+전투 로직은 **하네스가 있습니다** (1122항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1277,3 +1277,11 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     "막힘"이라 문서에 적었는데 다시 재니 통과였습니다. 가르는 방법: `mode:'no-cors'`로 보내
     **서버에 닿는지** 먼저 확인하세요(닿으면 opaque 응답, 못 닿으면 그때도 던집니다).
     → [DECISIONS #164](docs/DECISIONS.md)
+
+232. **모델 목록은 제공자마다 다릅니다** — `models`(기본 목록) + `buildModelListRequest`/
+    `extractModelList`(실시간 조회). 조회는 **GET이고 토큰을 안 써서 무료**지만 **버튼**으로
+    두세요(창을 열 때마다 부르면 매번 네트워크를 탑니다). 🐛 **키가 없다고 미리 막지 마세요** —
+    Vercel Gateway의 `/v1/models`는 인증 헤더가 **없을 때** 공개 목록을 주고 틀린 키에는
+    401입니다. 🔧 구글은 `models/` 접두를 붙여 주므로 떼어 내세요(안 떼면 `…/models/models/x`).
+    지금 쓰는 모델이 목록에 없으면 **앞에 끼워 넣으세요** — 안 그러면 셀렉트가 조용히 버리고
+    저장 때 다른 모델이 됩니다. → [DECISIONS #165](docs/DECISIONS.md)

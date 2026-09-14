@@ -1362,8 +1362,13 @@
           <div class="space-y-1">
             <label class="text-slate-300 font-bold flex items-center justify-between">
               <span>기획용 LLM 모델</span>
-              <span class="text-[10px] text-amber-300">추론 속도 최적화</span>
+              <!-- 📋 실시간 목록 (DECISIONS #165). GET이고 토큰을 안 쓰므로 눌러도 돈이 안 나간다 -->
+              <button type="button" onclick="refreshLlmModels()"
+                      class="text-[10px] px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300">
+                🔄 목록 불러오기
+              </button>
             </label>
+            <p id="setting-llm-model-status" class="text-[10px] text-slate-400 mb-1"></p>
             <select id="setting-llm-model-select" onchange="checkCustomLlmInput()" class="w-full bg-[#191d33] border border-brand-border text-white text-xs font-bold rounded-xl px-3 py-2 outline-none cursor-pointer">
               <option value="hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M" selected>🌟 Qwen 3.5 4B (HuggingFace 1위 bartowski Q4_K_M / 설치됨)</option>
               <option value="qwen3.5:4b">🧠 Qwen 3.5 4B (Ollama 공식 패키지)</option>
