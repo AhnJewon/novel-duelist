@@ -4009,6 +4009,33 @@ async function suiteLlmProviders() {
     LP.buildModelListRequest('anthropic', { apiKey: 'K' })
       .headers['anthropic-dangerous-direct-browser-access'] === 'true');
 
+  // 🐛 유저 신고: "버텍스 코스에러 뜨는데?" — 목록 조회에서만 났다 (DECISIONS #166).
+  //    실측: 프로젝트 경로 GET은 **CORS 막힘**, 프로젝트 없는 퍼블리셔 경로는 **통과**.
+  //    되돌아가면 같은 오류가 재발하므로 못 박는다.
+  {
+    const vurl = LP.buildModelListRequest('vertex', {
+      baseUrl: 'https://europe-west4-aiplatform.googleapis.com/v1/projects/my-proj/locations/europe-west4/publishers/google',
+      apiKey: 'K'
+    }).url;
+    check(S, 'Vertex 목록은 **프로젝트 경로를 쓰지 않는다** (그 경로의 GET은 CORS가 막힌다)',
+      !/\/projects\//.test(vurl), vurl);
+    check(S, 'Vertex 목록은 퍼블리셔 경로다', /\/v1beta1\/publishers\/google\/models$/.test(vurl), vurl);
+    // 🌍 지역은 호스트에 들어 있다 — 유저가 고른 지역을 그대로 따라가야 한다
+    check(S, 'Vertex 목록이 유저가 고른 지역(호스트)을 유지한다',
+      vurl.startsWith('https://europe-west4-aiplatform.googleapis.com/'), vurl);
+    check(S, 'Vertex URL이 이상해도 목록 조회는 만들어진다 (기본 지역으로 떨어진다)',
+      /^https:\/\/[^/]+\/v1beta1\/publishers\/google\/models$/.test(
+        LP.buildModelListRequest('vertex', { baseUrl: '엉망진창', apiKey: 'K' }).url),
+      LP.buildModelListRequest('vertex', { baseUrl: '엉망진창', apiKey: 'K' }).url);
+    // ⚠️ **생성 호출**은 프로젝트 경로가 맞다 (그쪽 POST는 CORS가 열려 있다) — 같이 바꾸면 안 된다
+    const vgen = LP.buildLlmRequest('vertex', {
+      baseUrl: 'https://europe-west4-aiplatform.googleapis.com/v1/projects/my-proj/locations/europe-west4/publishers/google',
+      apiKey: 'K', model: 'gemini-2.0-flash', messages: [{ role: 'user', content: 'x' }]
+    }).url;
+    check(S, '생성 호출은 여전히 프로젝트 경로다 (그쪽 POST는 열려 있다)',
+      /\/projects\/my-proj\//.test(vgen) && /:generateContent$/.test(vgen), vgen);
+  }
+
   // 응답 해석 — 제공자마다 모양이 다르다 (실측한 모양 그대로)
   check(S, 'OpenAI 규격 목록을 읽는다',
     JSON.stringify(LP.extractModelList('openai', { data: [{ id: 'gpt-4o' }, { id: 'o4-mini' }] }))

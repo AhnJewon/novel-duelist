@@ -7514,3 +7514,44 @@ Gateway는 처음 재 봤을 때 `TypeError: Failed to fetch`가 나서 **"CORS 
 하네스 1101 → **1122**항목. 1122/1122 연속 2회.
 실기: 제공자를 바꾸면 목록이 따라 바뀌고(Anthropic 3종·Gemini 4종·Gateway 4종),
 Gateway 실시간 조회로 **376개**를 받아 셀렉트를 채웠다.
+
+---
+
+## 166. 🐛 Vertex CORS — 구글은 **엔드포인트마다** CORS를 따로 연다
+
+**유저 신고:** *"버텍스 코스에러 뜨는데?"*
+
+재현됐다. 그리고 #164에서 내가 *"Vertex는 CORS 통과"*라고 적은 것은 **절반만 맞았다** —
+`:generateContent`만 재 보고 전체가 된다고 단정했다.
+
+### 실측으로 가른 것 (2026-09-14)
+규칙 231대로 `mode:'no-cors'`를 먼저 써서 **닿는지**부터 확인했다 — 셋 다 **서버에 닿았다.**
+그러니 네트워크가 아니라 CORS다:
+
+| 요청 | 결과 |
+|---|---|
+| `POST /v1/projects/…/publishers/google/models/X:generateContent` | ✅ 통과 (401 JSON) |
+| `GET /v1/projects/…/publishers/google/models` | ❌ **막힘** |
+| `GET /v1beta1/projects/…/publishers/google/models` | ❌ **막힘** |
+| `GET /v1beta1/publishers/google/models` (프로젝트 없음) | ✅ 통과 (401 JSON) |
+
+구글은 **엔드포인트·메서드 단위로** CORS를 연다. 프로젝트 경로의 GET은 안 열려 있다.
+
+### 고친 것
+Vertex **목록 조회만** 프로젝트 없는 퍼블리셔 경로로 보낸다:
+`{지역 호스트}/v1beta1/publishers/google/models`. 모델 목록은 프로젝트마다 다르지 않으므로
+정보가 줄지 않는다. 지역은 호스트에 들어 있어 유저가 고른 지역을 그대로 따라간다.
+
+⚠️ **생성 호출은 건드리지 않았다** — 그쪽 POST는 열려 있고, 프로젝트 경로가 **맞다**.
+같이 바꾸면 호출이 깨진다. 검사가 둘을 각각 못 박는다.
+
+### 배운 것
+"CORS 통과"는 **엔드포인트별로** 확인해야 한다. 한 엔드포인트가 된다고 그 호스트 전체가
+되는 게 아니다. #164에서 내가 그렇게 단정했고, 유저가 실제로 막혔다.
+(#164에서는 반대 방향 실수도 했다 — 한 번의 `Failed to fetch`로 "막힘"이라 단정한 것.
+**양쪽 다 한 엔드포인트·한 번의 시도로 일반화한 것**이 원인이다.)
+
+### 검증
+하네스 1122 → **1127**항목. 1127/1127 연속 2회.
+실기: 고친 URL로 실제 호출 → `https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google/models`
+가 **401 JSON**을 돌려줬다(= CORS 통과, 인증만 필요).

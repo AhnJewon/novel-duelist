@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1122항목):
+전투 로직은 **하네스가 있습니다** (1127항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1285,3 +1285,10 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     401입니다. 🔧 구글은 `models/` 접두를 붙여 주므로 떼어 내세요(안 떼면 `…/models/models/x`).
     지금 쓰는 모델이 목록에 없으면 **앞에 끼워 넣으세요** — 안 그러면 셀렉트가 조용히 버리고
     저장 때 다른 모델이 됩니다. → [DECISIONS #165](docs/DECISIONS.md)
+
+233. **CORS는 호스트가 아니라 엔드포인트·메서드 단위로 확인하세요.** 🐛 Vertex의
+    `:generateContent`(POST)는 열려 있는데 **같은 호스트의 프로젝트 경로 GET은 막혀 있습니다** —
+    한 엔드포인트가 된다고 전체가 되는 게 아닙니다. Vertex **목록 조회**는 프로젝트 없는
+    `{지역호스트}/v1beta1/publishers/google/models`를 쓰세요(모델 목록은 프로젝트마다 다르지
+    않습니다). ⚠️ **생성 호출은 프로젝트 경로가 맞습니다** — 같이 바꾸면 깨집니다.
+    → [DECISIONS #166](docs/DECISIONS.md)

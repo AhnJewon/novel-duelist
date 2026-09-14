@@ -223,6 +223,16 @@ function trimSlash(u) {
 // ⚠️ Vertex 목록은 응답 모양을 **확인하지 못했다** — 못 읽으면 기본 목록으로 떨어진다.
 // ============================================================
 
+/**
+ * Vertex 엔드포인트에서 **호스트만** 뽑는다 (지역이 호스트에 들어 있다).
+ * 목록 조회는 프로젝트 경로를 쓸 수 없어서(위 주석) 호스트 + 퍼블리셔 경로로 다시 만든다.
+ * ⚠️ 못 파싱하면 기본 지역으로 떨어진다 — 목록을 못 보는 것보다 낫다.
+ */
+function vertexOrigin(baseUrl) {
+  try { return new URL(String(baseUrl)).origin; }
+  catch (e) { return 'https://us-central1-aiplatform.googleapis.com'; }
+}
+
 /** OpenAI 규격 `{data:[{id}]}` — OpenAI·Gateway·Anthropic이 공유한다 */
 function extractOpenAiStyleModels(data) {
   const arr = (data && Array.isArray(data.data)) ? data.data : [];
@@ -268,8 +278,16 @@ const MODEL_LISTERS = {
     extractModels: extractGoogleModels
   },
   vertex: {
+    // 🐛 유저 신고: *"버텍스 코스에러 뜨는데?"* — 목록 조회에서만 났다.
+    //    실측(2026-09-14)으로 가른 결과:
+    //      · `/v1/projects/…/locations/…/publishers/google/models` (GET) → **CORS 막힘**
+    //      · `/v1beta1/publishers/google/models`                  (GET) → **통과** (401 JSON)
+    //      · `…/publishers/google/models/X:generateContent`       (POST) → **통과** (401 JSON)
+    //    즉 구글은 **엔드포인트마다** CORS를 따로 연다. 프로젝트 경로의 GET은 안 열려 있다.
+    //    목록은 프로젝트와 무관한 **퍼블리셔 경로**를 쓴다 (모델 목록은 프로젝트마다 다르지 않다).
+    //    ⚠️ `mode:'no-cors'`로 재 보니 서버에는 **닿았다** — 네트워크 문제가 아니라 CORS다 (규칙 231).
     listRequest: ({ baseUrl, apiKey }) => ({
-      url: `${trimSlash(baseUrl)}/models`,
+      url: `${vertexOrigin(baseUrl)}/v1beta1/publishers/google/models`,
       headers: { Authorization: `Bearer ${apiKey}` }
     }),
     extractModels: extractGoogleModels
