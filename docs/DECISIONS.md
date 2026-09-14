@@ -7555,3 +7555,36 @@ Vertex **목록 조회만** 프로젝트 없는 퍼블리셔 경로로 보낸다
 하네스 1122 → **1127**항목. 1127/1127 연속 2회.
 실기: 고친 URL로 실제 호출 → `https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google/models`
 가 **401 JSON**을 돌려줬다(= CORS 통과, 인증만 필요).
+
+---
+
+## 167. 🐛 목록 조회 401 — 인증을 얻는 자리가 두 벌이었다
+
+**유저 신고:** `GET …/v1beta1/publishers/google/models 401 (Unauthorized)`
+
+#166으로 CORS는 뚫렸고(401이 왔다는 것 자체가 도달했다는 뜻이다) 이제 **인증**이 틀렸다.
+원인은 내 버그다:
+
+| 경로 | 서비스 계정 JSON 처리 |
+|---|---|
+| 생성 호출(`callCloudChat`) | ✅ JWT 서명 → 토큰 교환 |
+| **모델 목록 조회**(`refreshLlmModels`) | ❌ **JSON을 그대로 `Bearer`에 실었다** |
+
+`Authorization: Bearer {"type":"service_account",…}` 를 보냈으니 401이 당연하다.
+
+### 이 저장소가 반복해 겪은 유형이다
+"인증을 어떻게 얻는가"가 **두 곳에 따로** 쓰여 있었고, 한쪽만 고쳐져 있었다 —
+#94의 player/boss 두 벌 구현, 규칙 120의 상태이상 두 경로와 **같은 모양**이다.
+`resolveLlmAuth(provider, apiKey, baseUrl)` **한 자리**로 모으고, 두 경로가 그걸 지나게 했다.
+소스 검사로 못 박는다 — 한쪽이 다시 키를 직접 실으면 빨개진다.
+
+### 검증
+하네스 1127 → **1133**항목. 1133/1133 연속 2회.
+실기(진짜 RSA 키 쌍으로 만든 가짜 서비스 계정 + fetch 가로채기):
+```
+① 토큰 교환
+② 목록 조회 → …/v1beta1/publishers/google/models
+              Authorization: Bearer ya29.교환된토큰   ← JSON이 아니라 토큰이다
+③ "1개를 불러왔습니다." (publishers/google/models/ 접두도 떼였다)
+```
+⚠️ 진짜 자격증명으로는 여전히 확인하지 못했다 — 유저 쪽에서 한 번 눌러 봐야 한다.

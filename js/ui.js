@@ -5,7 +5,7 @@ import { resetTagSlmCache } from './tag-slm.js';
 // 🌐 메인 LLM 제공자 (DECISIONS #163)
 import { llmProviderOptions, readLlmProvider, isLlmProvider, providerSpec,
          curatedModels, buildModelListRequest, extractModelList } from './llm-providers.js';
-import { getInstalledOllamaModels, llmApiKeyFor } from './ai-service.js';
+import { getInstalledOllamaModels, llmApiKeyFor, resolveLlmAuth } from './ai-service.js';
 import { escapeHtml } from './dom-utils.js';
 
 export function switchTab(tabId) {
@@ -330,7 +330,11 @@ export async function refreshLlmModels() {
     // 🐛 키가 없다고 **미리 막지 않는다.** 실측: Vercel Gateway의 `/v1/models`는 인증 헤더가
     //    **없을 때** 공개 목록을 준다(200). 틀린 키를 보내면 오히려 401이다. 미리 막으면
     //    키를 넣기 전에는 목록을 볼 수 없게 된다 — 그냥 보내고 제공자의 답을 보여 준다.
-    const req = buildModelListRequest(prov, { baseUrl, apiKey });
+    // 🔑 인증은 **한 자리**에서 얻는다 (DECISIONS #167). 🐛 예전엔 여기서 키를 그대로
+    //    Bearer에 실어, 서비스 계정 JSON을 넣은 사람은 목록 조회가 **401**이었다 —
+    //    생성 호출만 토큰 교환을 하고 있었다.
+    const auth = await resolveLlmAuth(prov, apiKey, baseUrl);
+    const req = buildModelListRequest(prov, { baseUrl: auth.baseUrl, apiKey: auth.bearer });
     if (!req) { say('이 제공자는 목록 조회를 지원하지 않습니다.'); return; }
     const resp = await fetch(req.url, { headers: req.headers });
     if (!resp.ok) {

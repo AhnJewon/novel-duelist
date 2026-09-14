@@ -99,6 +99,36 @@ export function llmApiKeyFor(provider) {
 }
 
 /**
+ * 🔑 **인증을 얻는 단 하나의 자리** (DECISIONS #167).
+ *
+ * Vertex는 키가 **서비스 계정 JSON**일 수 있다 — 그 JSON은 토큰이 아니라 서명 재료다
+ * (JWT를 RS256으로 서명해 액세스 토큰으로 바꾼다, DECISIONS #164).
+ *
+ * 🐛 이 처리가 **생성 호출에만** 있었다. 모델 목록 조회는 JSON을 그대로 `Bearer`에 실어
+ *    보내서 **401**이 났다 (유저 신고). "인증을 어떻게 얻는가"가 두 벌로 갈린 것이고,
+ *    이 저장소가 반복해 겪은 유형이다 (#94의 두 벌 구현, 규칙 59·120).
+ *    → 두 경로가 **이 함수 하나**를 지나게 했다.
+ *
+ * ⚠️ 토큰은 1시간이라 gcp-auth가 캐시하고 만료 전에 갱신한다 — 매번 교환하면
+ *    카드 한 장에 토큰 요청이 여러 번 나간다.
+ *
+ * @returns {{bearer, baseUrl}} 실제로 보낼 인증값과 (프로젝트가 채워진) URL
+ */
+export async function resolveLlmAuth(provider, apiKey, baseUrl) {
+  const spec = providerSpec(provider);
+  let url = baseUrl || spec.defaultUrl;
+  if (!(spec.acceptsServiceAccountJson && looksLikeServiceAccount(apiKey))) {
+    return { bearer: apiKey, baseUrl: url };
+  }
+  const sa = parseServiceAccount(apiKey);
+  if (!sa) throw new Error('서비스 계정 JSON을 읽지 못했습니다.');
+  const bearer = await getAccessToken(sa);
+  // 🌐 URL의 `PROJECT` 자리를 JSON의 프로젝트로 채운다 — 안 채우면 404인데
+  //    원인이 URL이라는 걸 알아채기 어렵다.
+  return { bearer, baseUrl: fillProjectInUrl(url, sa.projectId) };
+}
+
+/**
  * ☁️ 클라우드 제공자 호출 (DECISIONS #163).
  *
  * Ollama 경로와 **같은 계약**을 지킨다: `format`이 있으면 파싱된 객체를, 없으면 원문 문자열을
@@ -118,19 +148,9 @@ async function callCloudChat(provider, { messages, model, temperature, timeoutMs
   const targetModel = model || state.settings.llmModel || spec.defaultModel;
   let baseUrl = state.settings.llmUrl || spec.defaultUrl;
 
-  // 🔑 Vertex는 키가 **서비스 계정 JSON**일 수 있다 (DECISIONS #164 — 유저 지적).
-  //    그 JSON은 토큰이 아니라 서명 재료다: JWT를 RS256으로 서명해 액세스 토큰으로 바꾼다.
-  //    ⚠️ 토큰은 1시간이라 gcp-auth가 **캐시하고 만료 전에 갱신**한다 — 여기서 매번 교환하면
-  //       카드 한 장 만들 때마다 토큰 요청이 두 번 더 나간다.
-  let bearer = apiKey;
-  if (spec.acceptsServiceAccountJson && looksLikeServiceAccount(apiKey)) {
-    const sa = parseServiceAccount(apiKey);
-    if (!sa) throw new Error('서비스 계정 JSON을 읽지 못했습니다.');
-    bearer = await getAccessToken(sa);
-    // 🌐 URL의 `PROJECT` 자리를 JSON의 프로젝트로 채운다 — 안 채우면 404인데
-    //    원인이 URL이라는 걸 알아채기 어렵다.
-    baseUrl = fillProjectInUrl(baseUrl, sa.projectId);
-  }
+  const resolved = await resolveLlmAuth(provider, apiKey, baseUrl);
+  const bearer = resolved.bearer;
+  baseUrl = resolved.baseUrl;
 
   // 🧠 심층 추론은 두 단계다 (규칙 103과 같은 설계). 다만 이유가 다르다 —
   //    Ollama는 think+json이 본문을 비우는 **버그** 때문이었고, 여기서는 기획을 먼저 시키면

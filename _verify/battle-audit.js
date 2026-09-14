@@ -4036,6 +4036,34 @@ async function suiteLlmProviders() {
       /\/projects\/my-proj\//.test(vgen) && /:generateContent$/.test(vgen), vgen);
   }
 
+  // 🔑 인증은 **한 자리**에서 얻는다 (DECISIONS #167)
+  //    🐛 유저 신고: 목록 조회가 401. 생성 호출만 서비스 계정 JSON을 토큰으로 바꾸고,
+  //       목록 조회는 **JSON을 그대로 Bearer에 실어** 보내고 있었다 (두 벌로 갈린 처리).
+  {
+    const AIS2 = await import('/js/ai-service.js?v=' + Date.now());
+    check(S, '인증 해석기가 노출된다', typeof AIS2.resolveLlmAuth === 'function');
+    if (typeof AIS2.resolveLlmAuth === 'function') {
+      // 서비스 계정이 아닌 값은 그대로 통과한다 (액세스 토큰·일반 API 키)
+      const plain = await AIS2.resolveLlmAuth('vertex', 'ya29.PLAIN-TOKEN', 'https://h/v1/projects/PROJECT/x');
+      check(S, '액세스 토큰은 그대로 쓴다 (교환하지 않는다)',
+        plain.bearer === 'ya29.PLAIN-TOKEN', JSON.stringify(plain));
+      check(S, '프로젝트를 모르면 URL의 PROJECT를 그대로 둔다',
+        plain.baseUrl === 'https://h/v1/projects/PROJECT/x', plain.baseUrl);
+      const other = await AIS2.resolveLlmAuth('openai', 'sk-abc', 'https://api.openai.com/v1');
+      check(S, '서비스 계정을 안 받는 제공자는 손대지 않는다',
+        other.bearer === 'sk-abc' && other.baseUrl === 'https://api.openai.com/v1');
+    }
+    // 🚧 **두 경로가 같은 자리를 지나는가** — 소스로 확인한다. 한쪽만 고치면 또 갈린다.
+    const uisrc = await fetch('/js/ui.js', { cache: 'reload' }).then(r => r.text());
+    check(S, '목록 조회가 인증 해석기를 지난다 (키를 그대로 싣지 않는다)',
+      /resolveLlmAuth\(/.test(uisrc) &&
+      !/buildModelListRequest\(prov,\s*\{\s*baseUrl,\s*apiKey\s*\}\)/.test(uisrc),
+      (uisrc.match(/buildModelListRequest\([^\n]*/) || ['없음'])[0]);
+    const aisrc = await fetch('/js/ai-service.js', { cache: 'reload' }).then(r => r.text());
+    check(S, '생성 호출도 같은 해석기를 지난다',
+      /resolveLlmAuth\(provider, apiKey, baseUrl\)/.test(aisrc), '없음');
+  }
+
   // 응답 해석 — 제공자마다 모양이 다르다 (실측한 모양 그대로)
   check(S, 'OpenAI 규격 목록을 읽는다',
     JSON.stringify(LP.extractModelList('openai', { data: [{ id: 'gpt-4o' }, { id: 'o4-mini' }] }))

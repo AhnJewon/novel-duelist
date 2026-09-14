@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1127항목):
+전투 로직은 **하네스가 있습니다** (1133항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1292,3 +1292,9 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     `{지역호스트}/v1beta1/publishers/google/models`를 쓰세요(모델 목록은 프로젝트마다 다르지
     않습니다). ⚠️ **생성 호출은 프로젝트 경로가 맞습니다** — 같이 바꾸면 깨집니다.
     → [DECISIONS #166](docs/DECISIONS.md)
+
+234. **인증을 얻는 자리는 `resolveLlmAuth` 하나입니다.** 🐛 생성 호출만 서비스 계정 JSON을
+    토큰으로 교환하고 **모델 목록 조회는 JSON을 그대로 `Bearer`에 실어** 401이 났습니다.
+    "인증을 어떻게 얻는가"를 두 곳에 쓰면 반드시 한쪽만 고쳐집니다(#94의 두 벌 구현,
+    규칙 120과 같은 모양). 새 경로가 키를 쓰면 **그 함수를 지나게** 하세요 — 소스 검사가 지킵니다.
+    → [DECISIONS #167](docs/DECISIONS.md)
