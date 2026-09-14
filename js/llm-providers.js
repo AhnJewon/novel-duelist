@@ -1,0 +1,248 @@
+// llm-providers.js - 🌐 메인 LLM 제공자 표 (Ollama + 클라우드 API)
+//
+// 유저 요청: *"메인 LLM을 AI 제공업체의 API로 쓸 수 있게 해줄 수 있어?
+//            Vertex나 OpenAI, 앤트로픽, AI Studio, 게이트웨이(버셀) 같은 곳."*
+//
+// 지금까지 메인 LLM은 **로컬 Ollama 하나**였다. 그래서 4B 모델의 한계가 곧 게임의 한계였고,
+// 프롬프트를 고칠 때마다 "이건 4B가 못 따라온다"가 제약이었다 (규칙 44·157·197).
+//
+// ── 이 파일의 규칙 ────────────────────────────────────────────
+// ⚠️ **아무것도 import하지 않는다.** `ai-service.js`가 이걸 읽는데, 그 파일은 storage를
+//    import한다 — 여기서 storage를 import하면 순환이 된다 (card-keywords와 같은 사정).
+// ⚠️ 요청 조립(`buildRequest`)과 응답 해석(`extractText`)은 **순수 함수**다. 그래야
+//    하네스가 네트워크·API 키 없이 계약을 검사한다 (규칙 153의 주입 패턴과 같은 이유).
+//
+// ── ⚠️ 브라우저에서 부르는 것에 대해 (정직하게) ───────────────
+// 이 게임은 빌드 스텝이 없는 순수 브라우저 앱이다. 그래서 API 키가 **localStorage에 평문으로**
+// 저장되고 **요청이 브라우저에서 직접** 나간다. 뜻하는 바:
+//   · 키는 이 브라우저를 쓰는 사람에게 노출된다 (NovelAI 키가 이미 그렇다)
+//   · 제공자가 CORS를 허용하지 않으면 **브라우저에서는 못 부른다** — 서버가 필요하다
+// 각 제공자의 `browserNote`에 아는 만큼 적어 두고, 확인 못 한 것은 **확인 못 했다고** 적는다.
+
+/** JSON 강제가 필요할 때 붙이는 지시 — 네이티브 JSON 모드가 없는 제공자용 */
+export const JSON_NUDGE = '\n\n(Output exactly one raw JSON object. No prose, no code fences.)';
+
+/** system 역할 메시지를 하나로 합친다 (제공자마다 두는 자리가 달라서 먼저 분리한다) */
+function splitSystem(messages = []) {
+  const sys = messages.filter(m => m && m.role === 'system').map(m => m.content).join('\n\n');
+  const rest = messages.filter(m => m && m.role !== 'system');
+  return { system: sys, rest };
+}
+
+export const LLM_PROVIDERS = {
+  // ── 🖥️ 로컬 ────────────────────────────────────────────────
+  ollama: {
+    label: 'Ollama (로컬)',
+    needsKey: false,
+    defaultUrl: 'http://127.0.0.1:11434',
+    defaultModel: 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M',
+    // 🧠 Ollama만 네이티브 thinking 필드(`think`)를 갖는다 (DECISIONS #96)
+    supportsThinkFlag: true,
+    browserNote: '로컬이라 CORS 문제가 없습니다. 기본값이며 API 키가 필요 없습니다.',
+    // ⚠️ Ollama는 기존 경로(callOllamaChat)가 그대로 처리한다 — 모델 자동 대체·think·options가
+    //    전부 Ollama 전용이라 공통 조립기로 뭉뚱그리면 그 처리들이 죽는다.
+    native: true
+  },
+
+  // ── ☁️ OpenAI 호환 ─────────────────────────────────────────
+  openai: {
+    label: 'OpenAI',
+    needsKey: true,
+    defaultUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    keyHint: 'sk-로 시작하는 키',
+    browserNote: '브라우저에서 직접 호출됩니다(CORS 허용). 키가 이 브라우저에 평문 저장됩니다.',
+    buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
+      return {
+        url: `${trimSlash(baseUrl)}/chat/completions`,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: {
+          model,
+          messages,                       // system 메시지를 그대로 둔다 (OpenAI는 messages 안에 넣는다)
+          temperature,
+          max_tokens: maxTokens,
+          ...(jsonMode ? { response_format: { type: 'json_object' } } : {})
+        }
+      };
+    },
+    extractText: (data) => (data && data.choices && data.choices[0]
+      && data.choices[0].message && data.choices[0].message.content) || ''
+  },
+
+  // 🌉 Vercel AI Gateway — OpenAI 호환 규격이라 조립기를 공유한다.
+  //    모델 이름에 제공자를 붙인다: "openai/gpt-4o", "anthropic/claude-…"
+  gateway: {
+    label: 'Vercel AI Gateway',
+    needsKey: true,
+    defaultUrl: 'https://ai-gateway.vercel.sh/v1',
+    defaultModel: 'openai/gpt-4o-mini',
+    keyHint: 'AI Gateway API 키',
+    browserNote: '⚠️ OpenAI 호환 규격으로 보냅니다. 브라우저 직접 호출(CORS) 가능 여부는 **확인하지 못했습니다** — 막히면 콘솔에 CORS 오류가 뜹니다.',
+    openaiCompatible: true
+  },
+
+  // ── 🅰️ Anthropic ───────────────────────────────────────────
+  anthropic: {
+    label: 'Anthropic',
+    needsKey: true,
+    defaultUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-5',
+    keyHint: 'sk-ant-로 시작하는 키',
+    browserNote: '브라우저 직접 호출에는 `anthropic-dangerous-direct-browser-access` 헤더가 필요합니다 — 자동으로 붙입니다. 키가 평문 저장됩니다.',
+    buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
+      // ⚠️ Anthropic은 system을 **메시지가 아니라 최상위 필드**로 받는다.
+      //    messages에 role:'system'을 넣으면 400이 난다.
+      const { system, rest } = splitSystem(messages);
+      const body = {
+        model,
+        // ⚠️ max_tokens는 **필수**다 (OpenAI와 달리 생략할 수 없다)
+        max_tokens: maxTokens,
+        temperature,
+        messages: rest.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }))
+      };
+      // 네이티브 JSON 모드가 없다 — 지시문으로 유도하고 우리 복구 파서가 받는다
+      if (system || jsonMode) body.system = (system || '') + (jsonMode ? JSON_NUDGE : '');
+      return {
+        url: `${trimSlash(baseUrl)}/messages`,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          // 🔓 이 헤더가 없으면 브라우저에서 CORS로 막힌다
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body
+      };
+    },
+    extractText: (data) => {
+      const parts = (data && Array.isArray(data.content)) ? data.content : [];
+      return parts.filter(p => p && p.type === 'text').map(p => p.text).join('') || '';
+    }
+  },
+
+  // ── 🔷 Google ──────────────────────────────────────────────
+  aistudio: {
+    label: 'Google AI Studio (Gemini)',
+    needsKey: true,
+    defaultUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    defaultModel: 'gemini-2.0-flash',
+    keyHint: 'AI Studio API 키',
+    browserNote: '브라우저에서 직접 호출됩니다. 키가 **URL 질의 문자열**이 아니라 헤더로 나갑니다.',
+    buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
+      const { system, rest } = splitSystem(messages);
+      const body = {
+        contents: rest.map(m => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }]
+        })),
+        generationConfig: {
+          temperature,
+          maxOutputTokens: maxTokens,
+          // Gemini는 네이티브 JSON 모드가 있다
+          ...(jsonMode ? { responseMimeType: 'application/json' } : {})
+        }
+      };
+      if (system) body.systemInstruction = { parts: [{ text: system }] };
+      return {
+        url: `${trimSlash(baseUrl)}/models/${model}:generateContent`,
+        // ⚠️ 키를 쿼리스트링(?key=)에 넣지 않는다 — URL은 로그·히스토리에 남는다.
+        //    헤더 방식(x-goog-api-key)을 쓴다.
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body
+      };
+    },
+    extractText: (data) => {
+      const c = data && data.candidates && data.candidates[0];
+      const parts = (c && c.content && Array.isArray(c.content.parts)) ? c.content.parts : [];
+      return parts.map(p => (p && p.text) || '').join('') || '';
+    }
+  },
+
+  vertex: {
+    label: 'Vertex AI (Google Cloud)',
+    needsKey: true,
+    // 지역·프로젝트가 URL에 들어가므로 유저가 통째로 적는다
+    defaultUrl: 'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT/locations/us-central1/publishers/google',
+    defaultModel: 'gemini-2.0-flash',
+    keyHint: '⚠️ API 키가 아니라 **OAuth 액세스 토큰** (gcloud auth print-access-token)',
+    // ⚠️ 여기가 이 표에서 가장 불편한 항목이다. 정직하게 적는다:
+    browserNote: '⚠️ Vertex는 API 키를 받지 않고 **OAuth 액세스 토큰**이 필요합니다. 토큰은 보통 **1시간 뒤 만료**되므로 그때마다 다시 붙여 넣어야 합니다. 브라우저 직접 호출(CORS) 가능 여부는 **확인하지 못했습니다.** 상시로 쓰려면 서버(프록시)가 맞습니다.',
+    buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
+      // 본문 규격은 AI Studio(Gemini)와 같다 — 인증과 URL만 다르다
+      const built = LLM_PROVIDERS.aistudio.buildRequest({
+        baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens
+      });
+      return {
+        url: `${trimSlash(baseUrl)}/models/${model}:generateContent`,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: built.body
+      };
+    },
+    extractText: (data) => LLM_PROVIDERS.aistudio.extractText(data)
+  }
+};
+
+function trimSlash(u) {
+  return String(u || '').replace(/\/+$/, '');
+}
+
+export const LLM_PROVIDER_KEYS = Object.keys(LLM_PROVIDERS);
+export const DEFAULT_LLM_PROVIDER = 'ollama';
+
+export function isLlmProvider(key) {
+  return Object.prototype.hasOwnProperty.call(LLM_PROVIDERS, key);
+}
+
+/** 모르는 값이면 기본(로컬 Ollama)으로 떨어진다 — 클라우드로 조용히 새지 않는다 */
+export function readLlmProvider(settings) {
+  const k = settings && settings.llmProvider;
+  return isLlmProvider(k) ? k : DEFAULT_LLM_PROVIDER;
+}
+
+export function providerSpec(key) {
+  return LLM_PROVIDERS[isLlmProvider(key) ? key : DEFAULT_LLM_PROVIDER];
+}
+
+/** 이 제공자가 로컬 Ollama 경로를 쓰는가 (모델 자동 대체·think 등 전용 처리) */
+export function isNativeOllama(key) {
+  return !!providerSpec(key).native;
+}
+
+/**
+ * 요청을 조립한다. **순수 함수** — 네트워크·설정을 보지 않는다.
+ * @returns {{url, headers, body}} 또는 못 만들면 null
+ */
+export function buildLlmRequest(providerKey, opts = {}) {
+  const spec = providerSpec(providerKey);
+  if (spec.native) return null;   // Ollama는 기존 경로가 처리한다
+  // 🌉 OpenAI 호환 제공자는 조립기를 **공유한다** — 복제하면 반드시 갈라진다 (규칙 26)
+  const build = spec.buildRequest || (spec.openaiCompatible ? LLM_PROVIDERS.openai.buildRequest : null);
+  if (typeof build !== 'function') return null;
+  const {
+    baseUrl = spec.defaultUrl, apiKey = '', model = spec.defaultModel,
+    messages = [], temperature = 0.8, jsonMode = false, maxTokens = 2048
+  } = opts;
+  if (!apiKey) return null;       // 키 없이 보내지 않는다 — 401을 받으러 갈 이유가 없다
+  return build({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens });
+}
+
+/** 응답에서 본문 텍스트를 꺼낸다. **순수 함수** */
+export function extractLlmText(providerKey, data) {
+  const spec = providerSpec(providerKey);
+  const take = spec.extractText || (spec.openaiCompatible ? LLM_PROVIDERS.openai.extractText : null);
+  if (typeof take !== 'function') return '';
+  try { return String(take(data) || '').trim(); } catch (e) { return ''; }
+}
+
+/** 화면·프롬프트에 쓸 선택지 (표에서 파생 — 규칙 199) */
+export function llmProviderOptions() {
+  return LLM_PROVIDER_KEYS.map(k => ({
+    key: k,
+    label: LLM_PROVIDERS[k].label,
+    needsKey: !!LLM_PROVIDERS[k].needsKey,
+    defaultUrl: LLM_PROVIDERS[k].defaultUrl,
+    defaultModel: LLM_PROVIDERS[k].defaultModel,
+    keyHint: LLM_PROVIDERS[k].keyHint || '',
+    browserNote: LLM_PROVIDERS[k].browserNote || ''
+  }));
+}

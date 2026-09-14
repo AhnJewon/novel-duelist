@@ -1275,9 +1275,23 @@
           <span class="text-[10px] text-emerald-300 font-bold bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/40">⚡ 추론 최적화 적용됨</span>
         </div>
 
+        <!-- 🌐 메인 LLM 제공자 (DECISIONS #163) — 선택지는 LLM_PROVIDERS 표에서 채운다 (규칙 199) -->
+        <div class="space-y-1 text-xs mb-3">
+          <label class="text-slate-300 font-bold">🌐 메인 LLM 제공자</label>
+          <select id="setting-llm-provider" onchange="onLlmProviderChange(this.value)"
+                  class="w-full bg-[#191d33] border border-brand-border rounded-xl px-3 py-2 text-white outline-none"></select>
+          <p id="setting-llm-note" class="text-[10px] text-amber-300/90 leading-snug"></p>
+        </div>
+        <div id="setting-llm-key-row" class="space-y-1 text-xs mb-3 hidden">
+          <label class="text-slate-300 font-bold">API 키 <span id="setting-llm-key-hint" class="text-slate-500 font-normal"></span></label>
+          <input type="password" id="setting-llm-key" placeholder="여기에 붙여 넣으세요"
+                 class="w-full bg-[#191d33] border border-brand-border rounded-xl px-3 py-2 text-white outline-none">
+          <p class="text-[10px] text-red-300/90">⚠️ 이 브라우저의 저장소에 <b>평문</b>으로 저장되고 요청이 브라우저에서 직접 나갑니다. 공용 PC에서는 넣지 마세요.</p>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div class="space-y-1">
-            <label class="text-slate-300 font-bold">로컬 LLM 엔드포인트 URL</label>
+            <label class="text-slate-300 font-bold" id="setting-llm-url-label">로컬 LLM 엔드포인트 URL</label>
             <input type="text" id="setting-llm-url" value="http://localhost:11434" placeholder="http://localhost:11434" class="w-full bg-[#191d33] border border-brand-border rounded-xl px-3 py-2 text-white outline-none">
           </div>
           <div>

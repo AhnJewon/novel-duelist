@@ -1,4 +1,6 @@
 // ai-service.js - 통합 AI 연동 서비스 (Ollama LLM & DanTagGen & NovelAI Diffusion V4.5)
+// 🌐 메인 LLM 제공자 표 — import 0인 모듈이라 순환이 없다 (DECISIONS #163)
+import { readLlmProvider, isNativeOllama, providerSpec, buildLlmRequest, extractLlmText } from './llm-providers.js';
 
 import { state } from './storage.js';
 import { expandDanbooruTags } from './dan-tag-gen.js';
@@ -10,6 +12,13 @@ import { normalizePromptSpec, resolveImagePrompt, DEFAULT_NEGATIVE } from './ima
  * ⚡ 로컬 Ollama 서버 가동 여부 확인 (12초 타임아웃)
  */
 export async function checkOllamaOnline(timeoutMs = 12000) {
+  // 🌐 클라우드 제공자는 "떠 있는가"를 물을 곳이 없다 (DECISIONS #163).
+  //    ⚠️ 여기서 실제 호출로 확인하면 **카드팩을 열 때마다 돈이 나간다** — 카드팩이
+  //       이 함수를 부르기 때문이다. 그래서 **키가 있는가**로만 판단한다.
+  //    키가 없으면 false → 호출부가 조용히 목업/폴백으로 간다 (지금 오프라인일 때와 같다).
+  const provider = readLlmProvider(state.settings);
+  if (!isNativeOllama(provider)) return !!llmApiKeyFor(provider);
+
   const candidates = [
     state.settings.llmUrl || 'http://127.0.0.1:11434',
     'http://127.0.0.1:11434',
@@ -82,11 +91,118 @@ function getModelProfile(modelName = '') {
 export function supportsThinking(modelName = '') {
   return !!getModelProfile(modelName).thinking;
 }
+/** 이 제공자의 키. 제공자마다 따로 저장한다 — 갈아탈 때마다 다시 붙여 넣지 않게. */
+export function llmApiKeyFor(provider) {
+  const keys = (state.settings && state.settings.llmKeys) || {};
+  return String(keys[provider] || '').trim();
+}
+
 /**
- * 🤖 로컬 Ollama /api/chat 호출 및 클린 JSON 추출
- * 넉넉한 300초(5분) 심층 추론 타임아웃
+ * ☁️ 클라우드 제공자 호출 (DECISIONS #163).
+ *
+ * Ollama 경로와 **같은 계약**을 지킨다: `format`이 있으면 파싱된 객체를, 없으면 원문 문자열을
+ * 돌려준다. 호출부 12곳이 그 계약에 기대고 있다.
+ *
+ * ⚠️ 심층 추론 2단계(기획 메모 → JSON)는 **제공자와 무관**하다 — 그냥 두 번 부르는 것이라
+ *    여기서도 그대로 쓴다. Ollama 전용인 것은 `think` 필드뿐이고, 그건 안 보낸다.
+ */
+async function callCloudChat(provider, { messages, model, temperature, timeoutMs, reasoningMode, format, think }) {
+  const spec = providerSpec(provider);
+  const apiKey = llmApiKeyFor(provider);
+  if (!apiKey) {
+    throw new Error(`${spec.label} API 키가 설정되지 않았습니다. 설정에서 키를 넣어 주세요.`);
+  }
+  const mode = reasoningMode || state.settings.reasoningMode || 'fast';
+  const isDeep = mode === 'deep';
+  const targetModel = model || state.settings.llmModel || spec.defaultModel;
+  const baseUrl = state.settings.llmUrl || spec.defaultUrl;
+
+  // 🧠 심층 추론은 두 단계다 (규칙 103과 같은 설계). 다만 이유가 다르다 —
+  //    Ollama는 think+json이 본문을 비우는 **버그** 때문이었고, 여기서는 기획을 먼저 시키면
+  //    결과가 좋아지기 때문이다. 1단계가 실패해도 판을 접지 않는다.
+  if (format && isDeep && think !== false) {
+    let planText = '';
+    try {
+      const planMessages = appendToLastUserMessage(
+        headOfLastUserMessage(messages, DEEP_PLAN_HEAD_CHARS), DEEP_PLAN_DIRECTIVE);
+      const plan = await callCloudChat(provider, {
+        messages: planMessages, model: targetModel, temperature, timeoutMs,
+        reasoningMode: 'deep', format: null, think: false
+      });
+      planText = (typeof plan === 'string') ? plan.trim() : '';
+    } catch (e) {
+      console.warn(`[${spec.label}] 심층 1단계(기획) 실패 — 기획 없이 진행:`, e.message);
+    }
+    if (planText.length > 3000) planText = planText.slice(0, 2800);
+    if (planText) window.__lastPlan = planText;
+    const withPlan = planText.length > 30 ? appendToLastUserMessage(messages,
+      `\n\n[1단계 기획 메모 — 이 내용을 충실히 반영하되, 지금은 위 규격의 JSON 객체 하나만 출력할 것]\n${planText}`) : messages;
+    return callCloudChat(provider, {
+      messages: withPlan, model: targetModel, temperature, timeoutMs,
+      reasoningMode: 'deep', format, think: false
+    });
+  }
+
+  const systemContent = isDeep
+    ? 'You are a creative Anime TCG card designer. Think deeply about character lore, archetype, and balanced skill effects, then output the result.'
+    : 'You are a fast, precise Anime TCG card designer. Output the valid raw JSON object directly without overthinking.';
+  const finalMessages = [
+    { role: 'system', content: systemContent },
+    ...messages.filter(m => m.role !== 'system')
+  ];
+
+  const built = buildLlmRequest(provider, {
+    baseUrl, apiKey, model: targetModel, messages: finalMessages,
+    temperature: (temperature !== null && temperature !== undefined) ? temperature : (isDeep ? 0.85 : 0.8),
+    jsonMode: !!format,
+    // 🧠 자유 서술(기획 메모)은 짧고, JSON은 길 수 있다 (보스 연계 3패턴 등)
+    maxTokens: format ? 4096 : 1200
+  });
+  if (!built) throw new Error(`${spec.label} 요청을 만들지 못했습니다 (키·모델을 확인하세요).`);
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(built.url, {
+      method: 'POST', headers: built.headers, signal: controller.signal,
+      body: JSON.stringify(built.body)
+    });
+    clearTimeout(timeoutId);
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(`${spec.label} HTTP ${response.status} (모델: ${targetModel}): ${errText.slice(0, 300)}`);
+    }
+    const data = await response.json();
+    const raw = extractLlmText(provider, data);
+    if (!format) return raw;
+    // 🛡️ 네이티브 JSON 모드가 없는 제공자(Anthropic)도 있으므로 **항상** 복구 파서를 지난다
+    return repairAndParseJson(raw);
+  } catch (err) {
+    clearTimeout(timeoutId);
+    // 🌐 CORS는 브라우저에서 `TypeError: Failed to fetch`로만 보인다 — 원인을 짚어 준다
+    if (err && err.name === 'TypeError') {
+      throw new Error(`${spec.label} 연결 실패 — 브라우저에서 막혔을 수 있습니다(CORS). `
+        + `${spec.browserNote || ''} (원문: ${err.message})`);
+    }
+    throw err;
+  }
+}
+
+/**
+ * 🤖 메인 LLM 호출 — 제공자에 따라 로컬 Ollama 또는 클라우드 API로 간다 (DECISIONS #163).
+ * 넉넉한 300초(5분) 심층 추론 타임아웃.
+ *
+ * ⚠️ 이름은 유산이다(호출부 12곳). 뜻은 "메인 LLM 호출"이고 Ollama 전용이 아니다.
  */
 export async function callOllamaChat({ messages, model = null, temperature = 0.7, timeoutMs = 300000, reasoningMode = null, format = 'json', think = undefined, _formatRetry = false, _parseJson = false }) {
+  // 🌐 클라우드 제공자로 갈라진다 (DECISIONS #163). 이름은 유산이고 뜻은 "메인 LLM 호출"이다 —
+  //    호출부가 12곳이라 이름을 바꾸면 그만큼 고쳐야 하고, 한 곳만 빠뜨려도 조용히 갈라진다.
+  //    ⚠️ 분기를 **맨 앞**에 둔다. 아래는 전부 Ollama 전용 처리(모델 자동 대체·think·options)다.
+  const provider = readLlmProvider(state.settings);
+  if (!isNativeOllama(provider)) {
+    return callCloudChat(provider, { messages, model, temperature, timeoutMs, reasoningMode, format, think });
+  }
+
   const baseUrl = state.settings.llmUrl || 'http://127.0.0.1:11434';
   let targetModel = model || state.settings.llmModel || 'qwen3.5:4b';
   const mode = reasoningMode || state.settings.reasoningMode || 'fast';

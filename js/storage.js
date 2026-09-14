@@ -107,6 +107,10 @@ export const state = {
     steps: 28,
     scale: 5.0,
     safeMode0Anlas: true,
+    // 🌐 메인 LLM 제공자 (DECISIONS #163). 기본은 **로컬 Ollama** — 설정을 안 만진 사람에게
+    //    돈이 나가지 않게. 키는 제공자마다 따로 둔다(갈아탈 때 다시 붙여 넣지 않게).
+    llmProvider: 'ollama',
+    llmKeys: {},
     llmUrl: 'http://localhost:11434',
     llmModel: 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M',
     reasoningMode: 'fast', // 'fast' (초고속 3~6초) | 'deep' (심층 추론 25~40초)

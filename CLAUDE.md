@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1053항목):
+전투 로직은 **하네스가 있습니다** (1081항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1244,3 +1244,22 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     주입합니다(`pvp-battle`·`boss-ai`와 같은 방식). 🚧 시전된 카드가 **또 자기 카드군
     연계를 터뜨리므로**, 그게 다시 같은 액션이면 덱이 통째로 나갑니다. 가드는 헬퍼 쪽에 두고,
     못 냈으면 **덱으로 되돌리세요**. → [DECISIONS #161](docs/DECISIONS.md)
+
+227. **메인 LLM은 제공자를 갈아 끼울 수 있습니다** (`js/llm-providers.js`, import 0).
+    `callOllamaChat`은 **이름만 유산**이고 뜻은 "메인 LLM 호출"입니다 — 호출부 12곳이
+    그 계약(`format` 있으면 파싱된 객체, 없으면 원문)에 기대므로 이름을 바꾸지 마세요.
+    분기는 그 함수 **맨 앞**입니다(아래는 전부 Ollama 전용: 모델 자동 대체·`think`·`options`).
+    제공자를 추가하면 `buildRequest`/`extractText` 둘만 쓰고, OpenAI 규격이면 **조립기를
+    공유**하세요(복제하면 갈라집니다). → [DECISIONS #163](docs/DECISIONS.md)
+
+228. **클라우드 제공자에서 "연결 확인"을 실제 호출로 하지 마세요.** `checkOllamaOnline`은
+    카드팩이 **열 때마다** 부릅니다 — 실제 호출로 확인하면 팩을 열 때마다 돈이 나갑니다.
+    **키가 있는가**로만 판단하세요. 그리고 기본 제공자는 **로컬 Ollama**로 두세요 —
+    설정을 안 만진 사람에게 과금되면 안 됩니다.
+    → [DECISIONS #163](docs/DECISIONS.md)
+
+229. **브라우저에서 직접 부르는 API는 제약을 화면에 적으세요.** 키가 localStorage에 **평문**
+    저장되고, CORS를 막는 제공자는 아예 못 부릅니다(브라우저에는 `TypeError: Failed to fetch`
+    로만 보입니다). 아는 것과 **모르는 것을 구분해** 적으세요 — Vertex·Gateway는 "확인하지
+    못했습니다"라고 적고 검사로 못 박았습니다. 🔐 키를 **쿼리스트링에 넣지 마세요**(URL은
+    로그·히스토리에 남습니다) — 헤더를 쓰세요. → [DECISIONS #163](docs/DECISIONS.md)

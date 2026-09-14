@@ -3777,6 +3777,114 @@ async function suiteVanillaDisplay() {
 }
 
 // ============================================================
+// 🌐 메인 LLM 제공자 — Ollama + 클라우드 API (DECISIONS #163)
+// ------------------------------------------------------------
+// 유저 요청: *"메인 LLM을 AI 제공업체의 API로 쓸 수 있게 해줄 수 있어?
+//            Vertex나 OpenAI, 앤트로픽, AI Studio, 게이트웨이 버셀 같은 곳."*
+// 요청 조립·응답 해석이 **순수 함수**라 네트워크·API 키 없이 계약을 잰다.
+// ============================================================
+async function suiteLlmProviders() {
+  const S = 'LLM 제공자';
+  const LP = await import('/js/llm-providers.js?v=' + Date.now());
+  const keys = LP.LLM_PROVIDER_KEYS;
+  const MSG = [{ role: 'system', content: '너는 카드 설계자다' }, { role: 'user', content: '카드를 만들어라' }];
+  const req = (k, over = {}) => LP.buildLlmRequest(k, Object.assign(
+    { apiKey: 'TEST-KEY', model: 'm-1', messages: MSG, temperature: 0.5, jsonMode: true, maxTokens: 777 }, over));
+
+  // ① 표 계약
+  check(S, '유저가 말한 제공자가 모두 있다',
+    ['ollama', 'openai', 'anthropic', 'aistudio', 'vertex', 'gateway'].every(k => keys.includes(k)),
+    JSON.stringify(keys));
+  check(S, '기본값은 **로컬 Ollama**다 (모르는 값이 클라우드로 새면 안 된다)',
+    LP.readLlmProvider({}) === 'ollama' && LP.readLlmProvider({ llmProvider: '없는것' }) === 'ollama' &&
+    LP.readLlmProvider(null) === 'ollama');
+  check(S, 'Ollama만 네이티브 경로다 (모델 자동 대체·think가 전용이다)',
+    LP.isNativeOllama('ollama') === true &&
+    keys.filter(k => k !== 'ollama').every(k => LP.isNativeOllama(k) === false),
+    JSON.stringify(keys.filter(k => LP.isNativeOllama(k))));
+  check(S, 'Ollama는 공통 조립기를 쓰지 않는다 (기존 경로가 처리한다)', req('ollama') === null);
+  check(S, '모든 클라우드 제공자가 키를 요구한다',
+    keys.filter(k => k !== 'ollama').every(k => LP.LLM_PROVIDERS[k].needsKey === true));
+  check(S, '키가 없으면 조립하지 않는다 (401을 받으러 가지 않는다)',
+    keys.filter(k => k !== 'ollama').every(k => req(k, { apiKey: '' }) === null));
+
+  // ② 제공자별 규격 — 각자 다른 자리에 다른 이름으로 넣는다
+  const o = req('openai');
+  check(S, 'OpenAI: /chat/completions + Bearer + response_format',
+    /\/chat\/completions$/.test(o.url) && o.headers.Authorization === 'Bearer TEST-KEY' &&
+    o.body.response_format.type === 'json_object' && o.body.max_tokens === 777,
+    JSON.stringify({ url: o.url, rf: o.body.response_format }));
+  check(S, 'OpenAI: system을 messages 안에 그대로 둔다',
+    o.body.messages.some(m => m.role === 'system'), JSON.stringify(o.body.messages.map(m => m.role)));
+
+  const a = req('anthropic');
+  check(S, 'Anthropic: /messages + x-api-key + 버전 헤더',
+    /\/messages$/.test(a.url) && a.headers['x-api-key'] === 'TEST-KEY' &&
+    !!a.headers['anthropic-version'], JSON.stringify(a.headers));
+  // 🔓 이 헤더가 없으면 브라우저에서 CORS로 막힌다
+  check(S, 'Anthropic: 브라우저 직접 호출 헤더를 붙인다',
+    a.headers['anthropic-dangerous-direct-browser-access'] === 'true');
+  // ⚠️ system을 messages에 넣으면 400이 난다
+  check(S, 'Anthropic: system은 **최상위 필드**이고 messages에 남지 않는다',
+    typeof a.body.system === 'string' && a.body.system.includes('카드 설계자') &&
+    a.body.messages.every(m => m.role !== 'system'),
+    JSON.stringify({ system: a.body.system, roles: a.body.messages.map(m => m.role) }));
+  check(S, 'Anthropic: max_tokens가 반드시 실린다 (생략하면 400)', a.body.max_tokens === 777);
+  check(S, 'Anthropic: 네이티브 JSON 모드가 없어 지시문으로 유도한다',
+    a.body.system.includes('JSON'), a.body.system.slice(-60));
+
+  const g = req('aistudio');
+  check(S, 'AI Studio: :generateContent + contents/parts 구조',
+    /:generateContent$/.test(g.url) && Array.isArray(g.body.contents) &&
+    g.body.contents[0].parts[0].text === '카드를 만들어라',
+    JSON.stringify({ url: g.url, c: g.body.contents }));
+  check(S, 'AI Studio: system은 systemInstruction으로 간다',
+    !!g.body.systemInstruction && g.body.systemInstruction.parts[0].text.includes('카드 설계자'));
+  check(S, 'AI Studio: 네이티브 JSON 모드를 쓴다',
+    g.body.generationConfig.responseMimeType === 'application/json');
+  // 🔐 키를 URL에 넣지 않는다 — URL은 로그·히스토리에 남는다
+  check(S, 'AI Studio: 키가 URL이 아니라 헤더로 나간다',
+    !/TEST-KEY/.test(g.url) && g.headers['x-goog-api-key'] === 'TEST-KEY', g.url);
+
+  const v = req('vertex');
+  check(S, 'Vertex: 본문은 Gemini와 같고 인증만 Bearer다',
+    v.headers.Authorization === 'Bearer TEST-KEY' && Array.isArray(v.body.contents) &&
+    !/TEST-KEY/.test(v.url), JSON.stringify(v.headers));
+
+  const w = req('gateway');
+  check(S, 'Gateway: OpenAI 호환 조립기를 **공유한다** (복제하면 갈라진다)',
+    /\/chat\/completions$/.test(w.url) && w.headers.Authorization === 'Bearer TEST-KEY' &&
+    w.body.response_format.type === 'json_object', JSON.stringify({ url: w.url }));
+
+  // ③ 응답 해석 — 제공자마다 본문이 다른 곳에 있다
+  check(S, 'OpenAI 응답에서 본문을 꺼낸다',
+    LP.extractLlmText('openai', { choices: [{ message: { content: ' {"a":1} ' } }] }) === '{"a":1}');
+  check(S, 'Anthropic 응답에서 text 조각만 이어 붙인다',
+    LP.extractLlmText('anthropic', { content: [{ type: 'thinking', text: '무시' }, { type: 'text', text: '{"a":' }, { type: 'text', text: '1}' }] }) === '{"a":1}');
+  check(S, 'Gemini 응답에서 parts를 이어 붙인다',
+    LP.extractLlmText('aistudio', { candidates: [{ content: { parts: [{ text: '{"a":' }, { text: '1}' }] } }] }) === '{"a":1}');
+  check(S, 'Vertex도 Gemini와 같은 해석기를 쓴다',
+    LP.extractLlmText('vertex', { candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) === 'ok');
+  check(S, 'Gateway도 OpenAI 해석기를 공유한다',
+    LP.extractLlmText('gateway', { choices: [{ message: { content: 'ok' } }] }) === 'ok');
+  // 🐛 모양이 다른 응답에서 예외가 나면 연성이 통째로 죽는다 — 빈 문자열로 떨어져야 한다
+  check(S, '모양이 이상한 응답에도 예외를 던지지 않는다',
+    keys.every(k => LP.extractLlmText(k, {}) === '' && LP.extractLlmText(k, null) === ''),
+    JSON.stringify(keys.map(k => LP.extractLlmText(k, {}))));
+
+  // ④ 화면이 알려야 할 것 — 브라우저 제약·키 힌트 (규칙 71)
+  const opts = LP.llmProviderOptions();
+  check(S, '선택지가 표에서 파생된다', opts.length === keys.length);
+  check(S, '모든 제공자가 브라우저 제약을 밝힌다 (CORS·키 노출)',
+    opts.every(o2 => o2.browserNote && o2.browserNote.length > 5),
+    JSON.stringify(opts.filter(o2 => !o2.browserNote).map(o2 => o2.key)));
+  // ⚠️ 확인하지 못한 것은 **확인 못 했다고** 적는다
+  check(S, '확인 못 한 제공자(Vertex·Gateway)는 그렇게 밝힌다',
+    ['vertex', 'gateway'].every(k => /확인하지 못했/.test(LP.LLM_PROVIDERS[k].browserNote)),
+    JSON.stringify(['vertex', 'gateway'].map(k => LP.LLM_PROVIDERS[k].browserNote)));
+}
+
+// ============================================================
 // 💰 활성 비용 — 손패·필드를 치르고 효과를 쓴다 (DECISIONS #158)
 // ------------------------------------------------------------
 // 유저: *"효과에 코스트 같은 게 있으면 좋겠네 필드 카드나 손패나"*
@@ -5293,7 +5401,7 @@ async function runAllSuites() {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]
