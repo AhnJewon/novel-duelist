@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1081항목):
+전투 로직은 **하네스가 있습니다** (1101항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1263,3 +1263,17 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     로만 보입니다). 아는 것과 **모르는 것을 구분해** 적으세요 — Vertex·Gateway는 "확인하지
     못했습니다"라고 적고 검사로 못 박았습니다. 🔐 키를 **쿼리스트링에 넣지 마세요**(URL은
     로그·히스토리에 남습니다) — 헤더를 쓰세요. → [DECISIONS #163](docs/DECISIONS.md)
+
+230. **Vertex의 "키"는 서비스 계정 JSON이고, 그건 토큰이 아니라 서명 재료입니다**
+    (`js/gcp-auth.js`). JWT를 RS256으로 서명해 `token_uri`에서 액세스 토큰(1시간)으로
+    바꿔야 합니다 — 브라우저 Web Crypto로 됩니다(토큰 엔드포인트 CORS 통과, 실측).
+    **토큰은 메모리에만** 캐시하세요(localStorage에 넣으면 토큰까지 디스크에 남습니다).
+    URL의 `PROJECT` 자리는 JSON의 `project_id`로 채우세요 — 안 채우면 404인데 원인이
+    URL이라는 걸 알아채기 어렵습니다. 🔴 개인키는 API 키보다 위험하다는 것을 **화면에**
+    적으세요. → [DECISIONS #164](docs/DECISIONS.md)
+
+231. **`TypeError: Failed to fetch` 한 번으로 "CORS 막힘"이라 단정하지 마세요.** 그 오류는
+    CORS·DNS·일시적 네트워크 장애를 구분하지 않습니다. 🐛 Vercel AI Gateway를 한 번의 실패로
+    "막힘"이라 문서에 적었는데 다시 재니 통과였습니다. 가르는 방법: `mode:'no-cors'`로 보내
+    **서버에 닿는지** 먼저 확인하세요(닿으면 opaque 응답, 못 닿으면 그때도 던집니다).
+    → [DECISIONS #164](docs/DECISIONS.md)

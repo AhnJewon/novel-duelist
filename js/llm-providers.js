@@ -77,7 +77,11 @@ export const LLM_PROVIDERS = {
     defaultUrl: 'https://ai-gateway.vercel.sh/v1',
     defaultModel: 'openai/gpt-4o-mini',
     keyHint: 'AI Gateway API 키',
-    browserNote: '⚠️ OpenAI 호환 규격으로 보냅니다. 브라우저 직접 호출(CORS) 가능 여부는 **확인하지 못했습니다** — 막히면 콘솔에 CORS 오류가 뜹니다.',
+    // ✅ 실측(2026-09-14): `/v1/chat/completions`에 POST(json+Authorization)가 400 JSON을 돌려줬다
+    //    = 브라우저에서 도달한다. 🐛 처음 한 번은 `Failed to fetch`가 나서 "CORS 막힘"으로
+    //    적었는데, 다시 재 보니 통과였다 — **일시적 네트워크 오류**였다. 한 번의 실패로
+    //    단정하면 안 된다 (이 주석을 남기는 이유다).
+    browserNote: '✅ 브라우저에서 직접 호출됩니다(실측 확인). OpenAI 호환 규격이라 모델 이름에 제공자를 붙입니다 — 예: "openai/gpt-4o-mini". 키가 평문 저장됩니다.',
     openaiCompatible: true
   },
 
@@ -164,9 +168,13 @@ export const LLM_PROVIDERS = {
     // 지역·프로젝트가 URL에 들어가므로 유저가 통째로 적는다
     defaultUrl: 'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT/locations/us-central1/publishers/google',
     defaultModel: 'gemini-2.0-flash',
-    keyHint: '⚠️ API 키가 아니라 **OAuth 액세스 토큰** (gcloud auth print-access-token)',
-    // ⚠️ 여기가 이 표에서 가장 불편한 항목이다. 정직하게 적는다:
-    browserNote: '⚠️ Vertex는 API 키를 받지 않고 **OAuth 액세스 토큰**이 필요합니다. 토큰은 보통 **1시간 뒤 만료**되므로 그때마다 다시 붙여 넣어야 합니다. 브라우저 직접 호출(CORS) 가능 여부는 **확인하지 못했습니다.** 상시로 쓰려면 서버(프록시)가 맞습니다.',
+    keyHint: '서비스 계정 JSON 전체를 붙여 넣거나, 액세스 토큰(gcloud auth print-access-token)을 붙여 넣으세요',
+    // ✅ 실측(2026-09-14): Vertex API와 구글 토큰 엔드포인트 모두 브라우저 CORS를 **통과**했다.
+    //    그래서 서비스 계정 JSON → JWT 서명 → 토큰 교환까지 서버 없이 된다 (gcp-auth.js).
+    // 🔴 다만 개인키가 브라우저에 남는다 — API 키보다 훨씬 위험하다는 점을 반드시 말한다.
+    browserNote: '✅ 브라우저에서 직접 호출됩니다(실측 확인). **서비스 계정 JSON**을 붙여 넣으면 액세스 토큰을 자동으로 받아 갱신합니다. 🔴 그 JSON에는 **개인키**가 들어 있고 이 브라우저에 평문으로 남습니다 — API 키보다 위험합니다. 최소 권한(Vertex AI User) 계정만 쓰고 공용 PC에는 넣지 마세요. 부담되면 1시간짜리 액세스 토큰만 붙여 넣어도 됩니다.',
+    // 🔑 이 제공자만 키가 JSON일 수 있다 — 설정 화면이 여러 줄 입력을 내어 준다
+    acceptsServiceAccountJson: true,
     buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
       // 본문 규격은 AI Studio(Gemini)와 같다 — 인증과 URL만 다르다
       const built = LLM_PROVIDERS.aistudio.buildRequest({

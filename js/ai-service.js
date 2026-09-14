@@ -1,6 +1,7 @@
 // ai-service.js - 통합 AI 연동 서비스 (Ollama LLM & DanTagGen & NovelAI Diffusion V4.5)
 // 🌐 메인 LLM 제공자 표 — import 0인 모듈이라 순환이 없다 (DECISIONS #163)
 import { readLlmProvider, isNativeOllama, providerSpec, buildLlmRequest, extractLlmText } from './llm-providers.js';
+import { looksLikeServiceAccount, parseServiceAccount, getAccessToken, fillProjectInUrl } from './gcp-auth.js';
 
 import { state } from './storage.js';
 import { expandDanbooruTags } from './dan-tag-gen.js';
@@ -115,7 +116,21 @@ async function callCloudChat(provider, { messages, model, temperature, timeoutMs
   const mode = reasoningMode || state.settings.reasoningMode || 'fast';
   const isDeep = mode === 'deep';
   const targetModel = model || state.settings.llmModel || spec.defaultModel;
-  const baseUrl = state.settings.llmUrl || spec.defaultUrl;
+  let baseUrl = state.settings.llmUrl || spec.defaultUrl;
+
+  // 🔑 Vertex는 키가 **서비스 계정 JSON**일 수 있다 (DECISIONS #164 — 유저 지적).
+  //    그 JSON은 토큰이 아니라 서명 재료다: JWT를 RS256으로 서명해 액세스 토큰으로 바꾼다.
+  //    ⚠️ 토큰은 1시간이라 gcp-auth가 **캐시하고 만료 전에 갱신**한다 — 여기서 매번 교환하면
+  //       카드 한 장 만들 때마다 토큰 요청이 두 번 더 나간다.
+  let bearer = apiKey;
+  if (spec.acceptsServiceAccountJson && looksLikeServiceAccount(apiKey)) {
+    const sa = parseServiceAccount(apiKey);
+    if (!sa) throw new Error('서비스 계정 JSON을 읽지 못했습니다.');
+    bearer = await getAccessToken(sa);
+    // 🌐 URL의 `PROJECT` 자리를 JSON의 프로젝트로 채운다 — 안 채우면 404인데
+    //    원인이 URL이라는 걸 알아채기 어렵다.
+    baseUrl = fillProjectInUrl(baseUrl, sa.projectId);
+  }
 
   // 🧠 심층 추론은 두 단계다 (규칙 103과 같은 설계). 다만 이유가 다르다 —
   //    Ollama는 think+json이 본문을 비우는 **버그** 때문이었고, 여기서는 기획을 먼저 시키면
@@ -152,7 +167,7 @@ async function callCloudChat(provider, { messages, model, temperature, timeoutMs
   ];
 
   const built = buildLlmRequest(provider, {
-    baseUrl, apiKey, model: targetModel, messages: finalMessages,
+    baseUrl, apiKey: bearer, model: targetModel, messages: finalMessages,
     temperature: (temperature !== null && temperature !== undefined) ? temperature : (isDeep ? 0.85 : 0.8),
     jsonMode: !!format,
     // 🧠 자유 서술(기획 메모)은 짧고, JSON은 길 수 있다 (보스 연계 3패턴 등)

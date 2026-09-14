@@ -1284,8 +1284,10 @@
         </div>
         <div id="setting-llm-key-row" class="space-y-1 text-xs mb-3 hidden">
           <label class="text-slate-300 font-bold">API 키 <span id="setting-llm-key-hint" class="text-slate-500 font-normal"></span></label>
-          <input type="password" id="setting-llm-key" placeholder="여기에 붙여 넣으세요"
-                 class="w-full bg-[#191d33] border border-brand-border rounded-xl px-3 py-2 text-white outline-none">
+          <!-- 🔑 Vertex는 **서비스 계정 JSON**(여러 줄)을 받을 수 있어 textarea다 (DECISIONS #164).
+               password 칸이면 JSON을 붙여 넣을 수 없다. -->
+          <textarea id="setting-llm-key" rows="2" placeholder="여기에 붙여 넣으세요" spellcheck="false"
+                    class="w-full bg-[#191d33] border border-brand-border rounded-xl px-3 py-2 text-white outline-none font-mono text-[10px] resize-y"></textarea>
           <p class="text-[10px] text-red-300/90">⚠️ 이 브라우저의 저장소에 <b>평문</b>으로 저장되고 요청이 브라우저에서 직접 나갑니다. 공용 PC에서는 넣지 마세요.</p>
         </div>
 

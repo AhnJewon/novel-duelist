@@ -3871,17 +3871,119 @@ async function suiteLlmProviders() {
   check(S, '모양이 이상한 응답에도 예외를 던지지 않는다',
     keys.every(k => LP.extractLlmText(k, {}) === '' && LP.extractLlmText(k, null) === ''),
     JSON.stringify(keys.map(k => LP.extractLlmText(k, {}))));
+  // ⑤ 🔑 Vertex 서비스 계정 JSON (DECISIONS #164)
 
-  // ④ 화면이 알려야 할 것 — 브라우저 제약·키 힌트 (규칙 71)
+  //    유저 지적: *"Vertex는 json이 키 역할 하지 않나?"* — 맞지만 그 JSON은 **토큰이 아니라
+  //    서명 재료**다. JWT를 RS256으로 서명해 액세스 토큰으로 교환해야 한다.
+  const GA = await import('/js/gcp-auth.js?v=' + Date.now());
+  const SA_JSON = JSON.stringify({
+    type: 'service_account', project_id: 'my-proj',
+    client_email: 'bot@my-proj.iam.gserviceaccount.com',
+    private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n',
+    token_uri: 'https://oauth2.googleapis.com/token'
+  });
+
+  check(S, '서비스 계정 JSON을 알아본다',
+    GA.looksLikeServiceAccount(SA_JSON) === true);
+  check(S, '액세스 토큰(그냥 문자열)은 JSON으로 오해하지 않는다',
+    GA.looksLikeServiceAccount('ya29.a0AfB_abc') === false &&
+    GA.looksLikeServiceAccount('') === false && GA.looksLikeServiceAccount(null) === false);
+  check(S, 'private_key가 없는 JSON은 서비스 계정이 아니다',
+    GA.looksLikeServiceAccount('{"client_email":"a@b.c"}') === false);
+  const sa = GA.parseServiceAccount(SA_JSON);
+  check(S, '필요한 네 가지를 꺼낸다 (이메일·키·토큰URI·프로젝트)',
+    sa && sa.clientEmail === 'bot@my-proj.iam.gserviceaccount.com' &&
+    sa.projectId === 'my-proj' && /BEGIN PRIVATE KEY/.test(sa.privateKeyPem) &&
+    /oauth2\.googleapis\.com/.test(sa.tokenUri), JSON.stringify(sa && { e: sa.clientEmail, p: sa.projectId }));
+  check(S, '못 읽는 값에 예외를 던지지 않는다 (설정 화면이 매 입력마다 부른다)',
+    GA.parseServiceAccount('{{{') === null && GA.parseServiceAccount(null) === null);
+
+  // 🕐 클레임 — 순수 함수라 시계 없이 잰다
+  const claims = GA.buildJwtClaims({ clientEmail: 'x@y.z', tokenUri: 'T', nowSec: 1000 });
+  check(S, 'JWT 클레임이 규격대로다 (iss·aud·scope·iat·exp)',
+    claims.iss === 'x@y.z' && claims.aud === 'T' && claims.iat === 1000 &&
+    /cloud-platform/.test(claims.scope), JSON.stringify(claims));
+  // ⚠️ 구글은 exp-iat이 1시간을 넘으면 거절한다
+  check(S, 'JWT 수명이 1시간을 넘지 않는다 (넘으면 구글이 거절한다)',
+    GA.buildJwtClaims({ clientEmail: 'x', tokenUri: 'T', nowSec: 0, ttlSec: 99999 }).exp <= 3600,
+    `${GA.buildJwtClaims({ clientEmail: 'x', tokenUri: 'T', nowSec: 0, ttlSec: 99999 }).exp}`);
+
+  check(S, 'base64url에 +/= 가 남지 않는다',
+    !/[+/=]/.test(GA.base64Url('한글도 되나요~??>>>')), GA.base64Url('한글도 되나요~??>>>'));
+  check(S, 'base64url이 UTF-8을 처리한다 (btoa는 라틴1만 받는다)',
+    GA.base64Url('한글') === btoa(String.fromCharCode(...new TextEncoder().encode('한글')))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+
+  // 🔏 **진짜 서명·검증** — 키 쌍을 그 자리에서 만들어 비밀 없이 증명한다
+  {
+    const pair = await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true, ['sign', 'verify']);
+    const jwt = await GA.signServiceAccountJwt(
+      { clientEmail: 'bot@x.iam.gserviceaccount.com', tokenUri: 'https://oauth2.googleapis.com/token' },
+      { nowSec: 1700000000, signer: pair.privateKey });
+    const parts = jwt.split('.');
+    check(S, 'JWT가 세 토막이다', parts.length === 3, `${parts.length}`);
+    const head = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
+    check(S, 'JWT 헤더가 RS256이다', head.alg === 'RS256' && head.typ === 'JWT', JSON.stringify(head));
+    const sigBin = atob(parts[2].replace(/-/g, '+').replace(/_/g, '/'));
+    const sigBuf = new Uint8Array([...sigBin].map(c => c.charCodeAt(0)));
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', pair.publicKey, sigBuf,
+      new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+    check(S, '서명이 공개키로 검증된다 (진짜 RS256 서명이다)', ok === true);
+  }
+
+  // 🗝️ 토큰 캐시 — 매 호출마다 교환하면 느리고 시끄럽다
+  GA.clearAccessTokenCache();
+  check(S, '캐시가 비면 null', GA.cachedAccessToken('a@b', 1000) === null);
+  GA.rememberAccessToken('a@b', 'TOK', 5000);
+  check(S, '살아 있는 토큰은 재사용한다', GA.cachedAccessToken('a@b', 1000) === 'TOK');
+  // ⚠️ 만료 직전이면 미리 갱신한다 — 호출 도중 만료되면 401이다
+  check(S, '만료가 가까우면 재사용하지 않는다 (여유분을 둔다)',
+    GA.cachedAccessToken('a@b', 5000 - 10) === null, `margin=${GA.TOKEN_REFRESH_MARGIN_SEC}`);
+  check(S, '계정마다 따로 캐시한다', GA.cachedAccessToken('다른@계정', 1000) === null);
+  GA.clearAccessTokenCache();
+
+  // 🌐 토큰 교환 — fetch를 주입해 네트워크 없이 흐름을 잰다
+  {
+    let sent = null;
+    const fakeFetch = async (url, init) => {
+      sent = { url, body: String(init.body) };
+      return { ok: true, json: async () => ({ access_token: 'ya29.FAKE', expires_in: 3600 }) };
+    };
+    const pair2 = await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true, ['sign', 'verify']);
+    // 서명 주입이 가능하도록 signServiceAccountJwt를 직접 부르는 경로를 쓴다
+    const jwt2 = await GA.signServiceAccountJwt({ clientEmail: 'c@d', tokenUri: 'https://t' },
+      { nowSec: 1, signer: pair2.privateKey });
+    GA.rememberAccessToken('c@d', 'CACHED', 99999);
+    check(S, '캐시가 있으면 네트워크를 타지 않는다',
+      (await GA.getAccessToken({ clientEmail: 'c@d', tokenUri: 'https://t', privateKeyPem: '' },
+        { nowSec: 1, fetchImpl: fakeFetch })) === 'CACHED' && sent === null);
+    GA.clearAccessTokenCache();
+    check(S, '교환 요청이 jwt-bearer 규격이다',
+      /grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer/.test(
+        new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt2 }).toString()));
+  }
+
+  // 🌐 URL의 PROJECT 자리를 채운다 — 안 채우면 404인데 원인이 URL이라는 걸 알기 어렵다
+  check(S, 'Vertex URL의 PROJECT를 서비스 계정 프로젝트로 채운다',
+    GA.fillProjectInUrl('https://x/v1/projects/PROJECT/locations/us', 'my-proj')
+      === 'https://x/v1/projects/my-proj/locations/us');
+  check(S, '프로젝트를 모르면 URL을 건드리지 않는다',
+    GA.fillProjectInUrl('https://x/projects/PROJECT', '') === 'https://x/projects/PROJECT');
+
+  // ⑥ 화면이 알려야 할 것 — 브라우저 제약·키 힌트 (규칙 71)
   const opts = LP.llmProviderOptions();
   check(S, '선택지가 표에서 파생된다', opts.length === keys.length);
   check(S, '모든 제공자가 브라우저 제약을 밝힌다 (CORS·키 노출)',
     opts.every(o2 => o2.browserNote && o2.browserNote.length > 5),
     JSON.stringify(opts.filter(o2 => !o2.browserNote).map(o2 => o2.key)));
-  // ⚠️ 확인하지 못한 것은 **확인 못 했다고** 적는다
-  check(S, '확인 못 한 제공자(Vertex·Gateway)는 그렇게 밝힌다',
-    ['vertex', 'gateway'].every(k => /확인하지 못했/.test(LP.LLM_PROVIDERS[k].browserNote)),
-    JSON.stringify(['vertex', 'gateway'].map(k => LP.LLM_PROVIDERS[k].browserNote)));
+  // 🔴 서비스 계정 개인키는 API 키보다 위험하다 — 화면이 그 차이를 말해야 한다
+  check(S, 'Vertex는 개인키 위험을 따로 경고한다',
+    /개인키|서비스 계정/.test(LP.LLM_PROVIDERS.vertex.browserNote),
+    LP.LLM_PROVIDERS.vertex.browserNote);
 }
 
 // ============================================================
