@@ -331,6 +331,26 @@ export function providerSpec(key) {
   return LLM_PROVIDERS[isLlmProvider(key) ? key : DEFAULT_LLM_PROVIDER];
 }
 
+/** 로컬 Ollama 기본 주소 — 임베딩·태그 SLM이 쓰는 곳 */
+export const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
+
+/**
+ * 🖥️ **로컬 Ollama 주소** — 임베딩(bge-m3)·태그 SLM(TIPO)처럼 **항상 로컬인** 기능이 쓴다.
+ *
+ * 🐛 이 함수가 생긴 이유 (DECISIONS #168): `llmUrl`을 "메인 LLM 주소"로 바꾸면서,
+ *    그걸 **로컬 Ollama 주소로 읽고 있던** `embedding-service`·`tag-slm`이 같이 끌려갔다.
+ *    제공자를 Vertex로 바꾸면 임베딩이
+ *    `…/publishers/google/api/tags`를 불러 CORS·404가 났다 (유저 신고).
+ *
+ * ⚠️ 메인 LLM 제공자와 **무관하게** 로컬을 가리켜야 한다. 제공자가 Ollama면 `llmUrl`이
+ *    곧 그 주소이므로 그걸 쓰고(기존 설정 호환), 아니면 별도 `ollamaUrl`을 쓴다.
+ */
+export function localOllamaUrl(settings) {
+  const s = settings || {};
+  if (readLlmProvider(s) === 'ollama' && s.llmUrl) return s.llmUrl;
+  return s.ollamaUrl || DEFAULT_OLLAMA_URL;
+}
+
 /** 이 제공자가 로컬 Ollama 경로를 쓰는가 (모델 자동 대체·think 등 전용 처리) */
 export function isNativeOllama(key) {
   return !!providerSpec(key).native;

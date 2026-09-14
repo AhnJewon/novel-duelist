@@ -7588,3 +7588,49 @@ Vertex **목록 조회만** 프로젝트 없는 퍼블리셔 경로로 보낸다
 ③ "1개를 불러왔습니다." (publishers/google/models/ 접두도 떼였다)
 ```
 ⚠️ 진짜 자격증명으로는 여전히 확인하지 못했다 — 유저 쪽에서 한 번 눌러 봐야 한다.
+
+---
+
+## 168. 🐛 회귀 — 임베딩·태그 SLM이 메인 LLM 주소에 끌려갔다
+
+**유저 신고 (콘솔):**
+```
+Access to fetch at 'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT/
+  locations/us-central1/publishers/google/api/tags' … blocked by CORS policy
+embedding-service.js:57  GET … /api/tags net::ERR_FAILED 404
+```
+그리고: *"아니 임베딩하고 SLM은 그냥 로컬 써도 되는데"* — 맞다. 그게 원래 설계다.
+
+### 내가 만든 회귀다
+#163에서 `state.settings.llmUrl`의 뜻을 **"로컬 Ollama 주소" → "메인 LLM 주소"**로 바꿨다.
+그런데 그 필드를 **로컬 Ollama 주소로 읽고 있던 두 파일**을 같이 안 고쳤다:
+
+| 파일 | 하는 일 | 결과 |
+|---|---|---|
+| `embedding-service.js` | bge-m3 의미 유사도 | Vertex 주소로 `/api/tags` → CORS·404 |
+| `tag-slm.js` | TIPO 태그 확장 | 같은 증상 |
+
+둘 다 **항상 로컬**이다. 메인 LLM 제공자와 아무 상관이 없다.
+*"한 필드의 뜻을 바꾸면 그 필드를 읽는 곳을 전부 봐야 한다"* — 규칙 116·206과 같은 사정인데,
+이번엔 내가 **읽는 쪽을 안 세었다.**
+
+### 고친 것 — 축을 나눈다
+`localOllamaUrl(settings)` 한 곳:
+- 제공자가 Ollama면 `llmUrl`이 곧 그 주소다 (기존 설정 그대로 동작)
+- 아니면 **별도 `ollamaUrl`** (기본 `http://127.0.0.1:11434`)
+
+설정 화면에는 메인 LLM이 클라우드일 때만 "🖥️ 로컬 Ollama 주소" 칸이 뜬다 —
+Ollama일 때는 위 URL이 곧 그 주소라 칸이 둘이면 헷갈린다(규칙 85).
+
+### 🐛 작업 중 또 밟은 것 두 개
+1. **규칙 117(perl 여러 줄 치환)을 또 밟았다.** `baseUrl()` 교체를 `perl -0pi`로 했더니
+   두 파일의 **첫 줄에 교체문이 붙어** 헤더 주석이 깨졌다. `git checkout --` 후 Edit 도구로 다시.
+2. **내 검사가 주석에 걸렸다.** "메인 LLM 주소를 직접 읽지 않는다"를 소스 전문에서 찾았는데,
+   내가 단 **주석이 그 필드 이름을 설명으로 적고 있어서** 헛실패했다 — 주석 줄을 걷어내고
+   본다 (규칙 175와 같은 사정: 앵커를 코드에 걸 것).
+
+### 검증
+하네스 1133 → **1140**항목. 1140/1140 연속 2회.
+실기: 메인 LLM을 Vertex로 둔 채 `checkEmbeddingAvailable`·`checkTagSlmAvailable`을 부르니
+둘 다 `http://127.0.0.1:11434/api/tags`로 갔다. 소스 검사로 두 파일이 그 필드를 직접
+읽지 않는 것도 못 박았다 — 한 곳만 고치면 다른 하나가 또 끌려간다.

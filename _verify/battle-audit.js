@@ -4064,6 +4064,39 @@ async function suiteLlmProviders() {
       /resolveLlmAuth\(provider, apiKey, baseUrl\)/.test(aisrc), '없음');
   }
 
+  // 🖥️ **로컬 전용 기능은 메인 LLM 제공자를 따라가면 안 된다** (DECISIONS #168)
+  //    🐛 유저 신고: 제공자를 Vertex로 바꾸니 임베딩이
+  //       `…/publishers/google/api/tags`를 불러 CORS·404가 났다. `llmUrl`을 "메인 LLM
+  //       주소"로 바꿨는데 embedding-service·tag-slm이 그걸 **로컬 Ollama 주소**로 읽고 있었다.
+  {
+    check(S, '로컬 Ollama 주소 해석기가 있다', typeof LP.localOllamaUrl === 'function');
+    if (typeof LP.localOllamaUrl === 'function') {
+      // 제공자가 Ollama면 llmUrl이 곧 그 주소다 (기존 설정 호환)
+      check(S, 'Ollama 제공자: llmUrl을 그대로 쓴다',
+        LP.localOllamaUrl({ llmProvider: 'ollama', llmUrl: 'http://내pc:11434' }) === 'http://내pc:11434');
+      // 클라우드로 바꿔도 **로컬을 가리켜야** 한다
+      check(S, '클라우드 제공자: 메인 URL을 따라가지 않는다',
+        LP.localOllamaUrl({ llmProvider: 'vertex', llmUrl: 'https://us-central1-aiplatform.googleapis.com/v1/x',
+                            ollamaUrl: 'http://127.0.0.1:11434' }) === 'http://127.0.0.1:11434',
+        LP.localOllamaUrl({ llmProvider: 'vertex', llmUrl: 'https://us-central1-aiplatform.googleapis.com/v1/x',
+                            ollamaUrl: 'http://127.0.0.1:11434' }));
+      check(S, '클라우드인데 로컬 주소를 안 적었으면 기본값으로',
+        LP.localOllamaUrl({ llmProvider: 'openai', llmUrl: 'https://api.openai.com/v1' }) === LP.DEFAULT_OLLAMA_URL);
+      check(S, '설정이 없어도 기본값 (undefined가 URL로 새지 않는다)',
+        LP.localOllamaUrl(null) === LP.DEFAULT_OLLAMA_URL && LP.localOllamaUrl({}) === LP.DEFAULT_OLLAMA_URL);
+    }
+    // 🚧 두 파일이 실제로 그걸 쓰는가 — 한 곳만 고치면 다른 하나가 또 끌려간다
+    for (const f of ['/js/embedding-service.js', '/js/tag-slm.js']) {
+      const raw = await fetch(f, { cache: 'reload' }).then(r => r.text());
+      // ⚠️ **주석을 걷어내고** 본다 — 이 주석들은 그 필드 이름을 설명으로 적고 있어서
+      //    그냥 찾으면 헛실패한다 (규칙 175와 같은 사정: 앵커를 코드에 걸 것).
+      const s = raw.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+      check(S, `${f.split('/').pop()}가 메인 LLM 주소를 직접 읽지 않는다`,
+        /localOllamaUrl\(/.test(s) && !/state\.settings\.llmUrl/.test(s),
+        (s.match(/state\.settings\.llmUrl[^\n]*/) || ['ok'])[0]);
+    }
+  }
+
   // 응답 해석 — 제공자마다 모양이 다르다 (실측한 모양 그대로)
   check(S, 'OpenAI 규격 목록을 읽는다',
     JSON.stringify(LP.extractModelList('openai', { data: [{ id: 'gpt-4o' }, { id: 'o4-mini' }] }))

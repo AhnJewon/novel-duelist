@@ -43,6 +43,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 import { state } from './storage.js';
+import { localOllamaUrl } from './llm-providers.js';   // 🖥️ 로컬 Ollama 주소 (DECISIONS #168)
 import { flavorRating } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 safe)
 import { expandDanbooruTags, parseNaturalLanguageToDanbooru } from './dan-tag-gen.js';
 
@@ -115,8 +116,10 @@ function modelName() {
   return preset().model;
 }
 
+// 🖥️ **로컬 Ollama** 주소를 쓴다 (DECISIONS #168) — 임베딩과 같은 사정이다.
+//    태그 SLM(TIPO)도 항상 로컬이므로 메인 LLM 제공자를 따라가면 안 된다.
 function baseUrl() {
-  return (state.settings && state.settings.llmUrl) || 'http://127.0.0.1:11434';
+  return localOllamaUrl(state.settings);
 }
 
 /** 설치된 모델 이름과 설정값이 같은 모델인지 (대소문자·태그 차이를 흡수) */

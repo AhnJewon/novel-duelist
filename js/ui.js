@@ -4,7 +4,7 @@ import { state, saveSettingsToStorage } from './storage.js';
 import { resetTagSlmCache } from './tag-slm.js';
 // 🌐 메인 LLM 제공자 (DECISIONS #163)
 import { llmProviderOptions, readLlmProvider, isLlmProvider, providerSpec,
-         curatedModels, buildModelListRequest, extractModelList } from './llm-providers.js';
+         curatedModels, buildModelListRequest, extractModelList, DEFAULT_OLLAMA_URL } from './llm-providers.js';
 import { getInstalledOllamaModels, llmApiKeyFor, resolveLlmAuth } from './ai-service.js';
 import { escapeHtml } from './dom-utils.js';
 
@@ -190,6 +190,9 @@ export function saveSettingsFromModal() {
   }
   const provSpec = providerSpec(readLlmProvider(state.settings));
   state.settings.llmUrl = document.getElementById('setting-llm-url').value.trim() || provSpec.defaultUrl;
+  // 🖥️ 로컬 Ollama 주소는 **따로** 저장한다 (DECISIONS #168) — 임베딩·태그 SLM이 쓴다
+  const ollamaUrlEl2 = document.getElementById('setting-ollama-url');
+  if (ollamaUrlEl2) state.settings.ollamaUrl = ollamaUrlEl2.value.trim() || DEFAULT_OLLAMA_URL;
   const embedInput = document.getElementById('setting-embed-model');
   if (embedInput) state.settings.embedModel = embedInput.value.trim() || 'bge-m3';
   const slmPresetEl = document.getElementById('setting-tag-slm-preset');
@@ -249,6 +252,13 @@ export function paintLlmProvider() {
   }
   const urlLabel = document.getElementById('setting-llm-url-label');
   if (urlLabel) urlLabel.innerText = cur === 'ollama' ? '로컬 LLM 엔드포인트 URL' : '엔드포인트 URL (기본값 그대로 두어도 됩니다)';
+
+  // 🖥️ 메인 LLM이 클라우드일 때만 "로컬 Ollama 주소" 칸을 보인다 (DECISIONS #168).
+  //    Ollama일 때는 위 URL이 곧 그 주소라 칸이 둘이면 헷갈린다 (규칙 85).
+  const ollamaRow = document.getElementById('setting-ollama-url-row');
+  if (ollamaRow) ollamaRow.classList.toggle('hidden', cur === 'ollama');
+  const ollamaUrlEl = document.getElementById('setting-ollama-url');
+  if (ollamaUrlEl) ollamaUrlEl.value = state.settings.ollamaUrl || DEFAULT_OLLAMA_URL;
 }
 
 /** 제공자를 바꾸면 URL·모델 기본값을 그 제공자의 것으로 갈아 끼운다 */

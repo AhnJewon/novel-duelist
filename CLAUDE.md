@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1133항목):
+전투 로직은 **하네스가 있습니다** (1140항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1298,3 +1298,14 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     "인증을 어떻게 얻는가"를 두 곳에 쓰면 반드시 한쪽만 고쳐집니다(#94의 두 벌 구현,
     규칙 120과 같은 모양). 새 경로가 키를 쓰면 **그 함수를 지나게** 하세요 — 소스 검사가 지킵니다.
     → [DECISIONS #167](docs/DECISIONS.md)
+
+235. **임베딩(bge-m3)·태그 SLM(TIPO)은 항상 로컬입니다** — `localOllamaUrl(settings)`을 쓰세요.
+    🐛 `llmUrl`의 뜻을 "메인 LLM 주소"로 바꾸면서 그 둘이 같이 끌려가, 제공자를 Vertex로
+    바꾸니 `…/publishers/google/api/tags`를 불러 CORS·404가 났습니다. **필드의 뜻을 바꾸면
+    그 필드를 읽는 곳을 전부 세세요**(규칙 116·206과 같은 사정 — 이번엔 읽는 쪽을 안 셌습니다).
+    → [DECISIONS #168](docs/DECISIONS.md)
+
+236. **소스를 검사할 때는 주석을 걷어내세요.** 🐛 "이 필드를 직접 읽지 않는다"를 소스 전문에서
+    찾았는데, **그 필드 이름을 설명하는 주석**에 걸려 헛실패했습니다. 주석 줄을 빼고 보세요 —
+    규칙 175(로그 문구 검사에 앵커를 걸 것)와 같은 사정입니다.
+    → [DECISIONS #168](docs/DECISIONS.md)

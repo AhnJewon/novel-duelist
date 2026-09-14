@@ -1295,6 +1295,13 @@
           <div class="space-y-1">
             <label class="text-slate-300 font-bold" id="setting-llm-url-label">로컬 LLM 엔드포인트 URL</label>
             <input type="text" id="setting-llm-url" value="http://localhost:11434" placeholder="http://localhost:11434" class="w-full bg-[#191d33] border border-brand-border rounded-xl px-3 py-2 text-white outline-none">
+            <!-- 🖥️ 임베딩·태그 SLM은 **항상 로컬**이다 (DECISIONS #168). 메인 LLM을 클라우드로
+                 바꿔도 여기는 따라가면 안 된다 — 그래서 칸이 따로 있다. -->
+            <div id="setting-ollama-url-row" class="space-y-1 mt-2 hidden">
+              <label class="text-slate-300 font-bold">🖥️ 로컬 Ollama 주소 <span class="text-slate-500 font-normal">— 임베딩·태그 SLM 전용</span></label>
+              <input type="text" id="setting-ollama-url" placeholder="http://127.0.0.1:11434" class="w-full bg-[#191d33] border border-brand-border rounded-xl px-3 py-2 text-white outline-none">
+              <p class="text-[10px] text-slate-400">메인 LLM을 클라우드로 써도 의미 유사도(bge-m3)와 태그 확장(TIPO)은 로컬 Ollama를 씁니다.</p>
+            </div>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-300 mb-1">

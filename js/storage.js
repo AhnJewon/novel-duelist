@@ -112,6 +112,10 @@ export const state = {
     llmProvider: 'ollama',
     llmKeys: {},
     llmUrl: 'http://localhost:11434',
+    // 🖥️ **로컬 Ollama 주소** — 임베딩(bge-m3)·태그 SLM(TIPO) 전용 (DECISIONS #168).
+    //    🐛 그 둘이 `llmUrl`을 읽고 있었는데, 그 필드가 "메인 LLM 주소"가 되면서
+    //       제공자를 클라우드로 바꾸면 같이 끌려가 CORS·404가 났다. 축을 나눈다.
+    ollamaUrl: 'http://127.0.0.1:11434',
     llmModel: 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M',
     reasoningMode: 'fast', // 'fast' (초고속 3~6초) | 'deep' (심층 추론 25~40초)
     embedModel: 'bge-m3',  // 카드군 의미 유사도용 임베딩 모델 (없으면 문자열 판정으로 폴백)

@@ -12,6 +12,7 @@
 //    모든 함수는 실패 시 null/빈 배열을 돌려주고, 호출부는 문자열 방식으로 폴백한다.
 
 import { state, dbLoad, dbSave } from './storage.js';
+import { localOllamaUrl } from './llm-providers.js';   // 🖥️ 로컬 Ollama 주소 (DECISIONS #168)
 
 export const STORAGE_KEY_EMBEDDINGS = 'novel_duelist_archetype_embeddings';
 
@@ -43,8 +44,12 @@ function embedModel() {
   return (state.settings && state.settings.embedModel) || DEFAULT_EMBED_MODEL;
 }
 
+// 🖥️ **로컬 Ollama** 주소를 쓴다 (DECISIONS #168).
+//    🐛 예전엔 `state.settings.llmUrl`을 직접 읽었다. 그 필드가 "메인 LLM 주소"가 되면서,
+//       제공자를 Vertex로 바꾸면 이 기능이 Vertex 주소로 `/api/tags`를 불러 CORS·404가 났다.
+//    임베딩은 **항상 로컬**이다 — 메인 LLM 제공자와 무관해야 한다.
 function baseUrl() {
-  return (state.settings && state.settings.llmUrl) || 'http://127.0.0.1:11434';
+  return localOllamaUrl(state.settings);
 }
 
 /**
