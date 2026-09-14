@@ -4064,6 +4064,60 @@ async function suiteLlmProviders() {
       /resolveLlmAuth\(provider, apiKey, baseUrl\)/.test(aisrc), '없음');
   }
 
+  // 🔁 Vertex 404 재시도 — GA는 /v1, 신형·프리뷰는 /v1beta1 (DECISIONS #169)
+  //    🐛 유저 신고: 토큰·프로젝트가 다 맞았는데 `gemini-3.8-flash`가 404였다.
+  {
+    const v1 = 'https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google/models/x:generateContent';
+    check(S, 'Vertex 404면 v1beta1로 바꿔 본다',
+      LP.vertexFallbackUrl(v1) === v1.replace('/v1/', '/v1beta1/'), LP.vertexFallbackUrl(v1));
+    check(S, '이미 v1beta1이면 더 바꾸지 않는다 (무한 재시도 방지)',
+      LP.vertexFallbackUrl(v1.replace('/v1/', '/v1beta1/')) === null);
+    check(S, 'Vertex가 아닌 URL은 건드리지 않는다',
+      LP.vertexFallbackUrl('https://api.openai.com/v1/chat/completions') === null &&
+      LP.vertexFallbackUrl('') === null && LP.vertexFallbackUrl(null) === null);
+    const aisrc2 = await fetch('/js/ai-service.js', { cache: 'reload' }).then(r => r.text());
+    check(S, '404일 때만 재시도한다 (다른 오류로 두 번 부르지 않는다)',
+      /response\.status === 404 \? vertexFallbackUrl/.test(aisrc2), '없음');
+    check(S, '두 번 다 404면 원인 셋을 짚어 준다 (지역·API 활성화·전역 카탈로그)',
+      /지역을 바꾸거나/.test(aisrc2) && /Vertex AI API가 켜져/.test(aisrc2)
+      && /전역 카탈로그/.test(aisrc2), '없음');
+  }
+
+  // 🌍 Vertex 기본 위치는 **global**이다 (DECISIONS #170)
+  //    유저 요청: *"외 위치가 글로벌이 아니야? 글로벌로해"* — 맞는 지적이다. 지역 엔드포인트는
+  //    그 지역에 배치된 모델만 받고, 신형 Gemini는 한동안 global에만 있다.
+  //    실측(2026-09-14): 글로벌 호스트의 목록·생성 모두 브라우저에서 401 JSON = **도달**.
+  {
+    const vspec = LP.providerSpec('vertex');
+    check(S, 'Vertex 기본 위치가 global이다',
+      /\/locations\/global\//.test(vspec.defaultUrl), vspec.defaultUrl);
+    check(S, 'Vertex 기본 호스트에 지역 접두가 없다 (global은 접두 없는 호스트다)',
+      vspec.defaultUrl.startsWith('https://aiplatform.googleapis.com/'), vspec.defaultUrl);
+    const gGen = LP.buildLlmRequest('vertex', {
+      baseUrl: vspec.defaultUrl, apiKey: 'K', model: 'gemini-2.0-flash',
+      messages: [{ role: 'user', content: 'x' }]
+    }).url;
+    check(S, '기본값으로 만든 생성 URL이 글로벌 경로다',
+      gGen === 'https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/google/models/gemini-2.0-flash:generateContent',
+      gGen);
+    check(S, '기본값으로 만든 목록 URL도 글로벌 호스트다',
+      LP.buildModelListRequest('vertex', { baseUrl: vspec.defaultUrl, apiKey: 'K' }).url
+        === 'https://aiplatform.googleapis.com/v1beta1/publishers/google/models');
+    // 🔁 이미 저장된 옛 기본값(us-central1)은 갈아 준다 — 안 그러면 기본값을 바꿔도
+    //    쓰던 사람에게는 아무 일도 일어나지 않는다. **유저가 직접 고른 지역은 놔둔다.**
+    const OLD = 'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT/locations/us-central1/publishers/google';
+    check(S, '저장된 옛 기본값(us-central1)은 글로벌로 올린다',
+      LP.upgradeLegacyLlmUrl(OLD) === vspec.defaultUrl, LP.upgradeLegacyLlmUrl(OLD));
+    const MINE = 'https://europe-west4-aiplatform.googleapis.com/v1/projects/my-proj/locations/europe-west4/publishers/google';
+    check(S, '유저가 고른 지역은 건드리지 않는다', LP.upgradeLegacyLlmUrl(MINE) === MINE);
+    check(S, '로컬·타 제공자 주소도 건드리지 않는다',
+      LP.upgradeLegacyLlmUrl('http://localhost:11434') === 'http://localhost:11434'
+      && LP.upgradeLegacyLlmUrl('') === '' && LP.upgradeLegacyLlmUrl(null) === '');
+    const stsrc = await fetch('/js/storage.js', { cache: 'reload' }).then(r => r.text());
+    check(S, '설정을 읽을 때 그 승격을 지난다 (기본값만 바꾸면 쓰던 사람은 그대로다)',
+      /upgradeLegacyLlmUrl\(/.test(stsrc), '없음');
+  }
+
   // 🖥️ **로컬 전용 기능은 메인 LLM 제공자를 따라가면 안 된다** (DECISIONS #168)
   //    🐛 유저 신고: 제공자를 Vertex로 바꾸니 임베딩이
   //       `…/publishers/google/api/tags`를 불러 CORS·404가 났다. `llmUrl`을 "메인 LLM

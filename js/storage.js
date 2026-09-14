@@ -4,6 +4,8 @@ import { DEFAULT_STARTER_CARDS } from './data.js';
 import { ensureCopiesField, loadDust, MAX_CARD_COPIES } from './card-copies.js';
 // ✏️ 유저가 고친 항목은 마이그레이션이 건드리지 않는다 (DECISIONS #138)
 import { isUserEdited, captureUserEdits, applyUserEdits } from './card-user-edits.js';
+// 🌐 저장된 옛 LLM 엔드포인트 승격 (DECISIONS #170) — llm-providers는 import 0이라 순환이 없다
+import { upgradeLegacyLlmUrl } from './llm-providers.js';
 
 /**
  * 기본 카드 규칙 판. **판단 기준이 아니다** — 언제 갈렸는지 남기는 기록용이다 (DECISIONS #110).
@@ -333,6 +335,9 @@ export async function loadInitialData() {
       if (!state.settings.llmModel || state.settings.llmModel === 'qwen3.5:4b') {
         state.settings.llmModel = 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M';
       }
+      // 🌍 손대지 않은 옛 기본 엔드포인트는 지금 기본값으로 올린다 (DECISIONS #170).
+      //    기본값만 바꾸면 이미 저장된 값이 이겨서 쓰던 사람에게는 아무 일도 안 일어난다.
+      state.settings.llmUrl = upgradeLegacyLlmUrl(state.settings.llmUrl);
     }
   } catch (e) {
     state.cardsCollection = [...DEFAULT_STARTER_CARDS];

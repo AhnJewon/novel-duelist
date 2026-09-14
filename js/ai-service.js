@@ -1,6 +1,6 @@
 // ai-service.js - 통합 AI 연동 서비스 (Ollama LLM & DanTagGen & NovelAI Diffusion V4.5)
 // 🌐 메인 LLM 제공자 표 — import 0인 모듈이라 순환이 없다 (DECISIONS #163)
-import { readLlmProvider, isNativeOllama, providerSpec, buildLlmRequest, extractLlmText } from './llm-providers.js';
+import { readLlmProvider, isNativeOllama, providerSpec, buildLlmRequest, extractLlmText, vertexFallbackUrl } from './llm-providers.js';
 import { looksLikeServiceAccount, parseServiceAccount, getAccessToken, fillProjectInUrl } from './gcp-auth.js';
 
 import { state } from './storage.js';
@@ -205,6 +205,33 @@ async function callCloudChat(provider, { messages, model, temperature, timeoutMs
     clearTimeout(timeoutId);
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
+
+      // 🔁 Vertex 404 — **버전 경로**부터 의심한다 (DECISIONS #169).
+      //    GA 모델은 `/v1`, 신형·프리뷰는 `/v1beta1`이다. 한 번만 바꿔 본다.
+      const alt = response.status === 404 ? vertexFallbackUrl(built.url) : null;
+      if (alt) {
+        console.info(`[${spec.label}] 404 — v1beta1로 한 번 더 시도합니다: ${alt}`);
+        const retry = await fetch(alt, {
+          method: 'POST', headers: built.headers, body: JSON.stringify(built.body)
+        });
+        if (retry.ok) {
+          const rdata = await retry.json();
+          const rraw = extractLlmText(provider, rdata);
+          return format ? repairAndParseJson(rraw) : rraw;
+        }
+        const rtext = await retry.text().catch(() => '');
+        // ⚠️ 여기까지 왔으면 경로가 아니라 **모델**이 문제다. 원인을 짚어 준다 —
+        //    목록 조회는 **전역 카탈로그**를 주므로 이 지역·프로젝트에서 못 쓰는 모델이 섞여 있다.
+        throw new Error(
+          `${spec.label}: 모델 '${targetModel}'을 찾지 못했습니다 (v1·v1beta1 모두 404).\n`
+          + `짚어 볼 곳 셋:\n`
+          + `  ① 그 모델이 이 지역에 없을 수 있습니다 — URL의 지역을 바꾸거나 'global'로 해 보세요\n`
+          + `  ② 프로젝트에 Vertex AI API가 켜져 있는지 (콘솔 > API 및 서비스)\n`
+          + `  ③ 목록은 **전역 카탈로그**라 여기서 못 쓰는 모델도 들어 있습니다 — 기본 목록의\n`
+          + `     gemini-2.0-flash 같은 GA 모델로 먼저 시험해 보세요\n`
+          + `응답: ${rtext.slice(0, 200)}`);
+      }
+
       throw new Error(`${spec.label} HTTP ${response.status} (모델: ${targetModel}): ${errText.slice(0, 300)}`);
     }
     const data = await response.json();

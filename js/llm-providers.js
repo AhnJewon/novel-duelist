@@ -29,6 +29,13 @@ function splitSystem(messages = []) {
   return { system: sys, rest };
 }
 
+/**
+ * 🌍 Vertex의 **글로벌** 호스트. 지역 엔드포인트와 달리 지역 접두가 없다
+ * (`us-central1-aiplatform…` ↔ `aiplatform…`). 위치도 `locations/global`이어야 짝이 맞는다.
+ * 실측(2026-09-14): 목록·생성 GET/POST 모두 브라우저 CORS 통과(가짜 토큰에 401 JSON).
+ */
+const VERTEX_GLOBAL_HOST = 'https://aiplatform.googleapis.com';
+
 export const LLM_PROVIDERS = {
   // ── 🖥️ 로컬 ────────────────────────────────────────────────
   ollama: {
@@ -175,8 +182,11 @@ export const LLM_PROVIDERS = {
   vertex: {
     label: 'Vertex AI (Google Cloud)',
     needsKey: true,
-    // 지역·프로젝트가 URL에 들어가므로 유저가 통째로 적는다
-    defaultUrl: 'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT/locations/us-central1/publishers/google',
+    // 지역·프로젝트가 URL에 들어가므로 유저가 통째로 적는다.
+    // 🌍 기본 위치는 **global**이다 (DECISIONS #170) — 지역 엔드포인트는 그 지역에 배치된
+    //    모델만 받고, 신형 Gemini는 한동안 global에만 올라온다. global은 호스트에 지역
+    //    접두가 **없다**(`aiplatform.googleapis.com`). 지역을 쓰고 싶으면 유저가 고치면 된다.
+    defaultUrl: `${VERTEX_GLOBAL_HOST}/v1/projects/PROJECT/locations/global/publishers/google`,
     defaultModel: 'gemini-2.0-flash',
     lister: 'vertex',
     models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'],
@@ -184,7 +194,7 @@ export const LLM_PROVIDERS = {
     // ✅ 실측(2026-09-14): Vertex API와 구글 토큰 엔드포인트 모두 브라우저 CORS를 **통과**했다.
     //    그래서 서비스 계정 JSON → JWT 서명 → 토큰 교환까지 서버 없이 된다 (gcp-auth.js).
     // 🔴 다만 개인키가 브라우저에 남는다 — API 키보다 훨씬 위험하다는 점을 반드시 말한다.
-    browserNote: '✅ 브라우저에서 직접 호출됩니다(실측 확인). **서비스 계정 JSON**을 붙여 넣으면 액세스 토큰을 자동으로 받아 갱신합니다. 🔴 그 JSON에는 **개인키**가 들어 있고 이 브라우저에 평문으로 남습니다 — API 키보다 위험합니다. 최소 권한(Vertex AI User) 계정만 쓰고 공용 PC에는 넣지 마세요. 부담되면 1시간짜리 액세스 토큰만 붙여 넣어도 됩니다.',
+    browserNote: '✅ 브라우저에서 직접 호출됩니다(실측 확인). **서비스 계정 JSON**을 붙여 넣으면 액세스 토큰을 자동으로 받아 갱신합니다. 🔴 그 JSON에는 **개인키**가 들어 있고 이 브라우저에 평문으로 남습니다 — API 키보다 위험합니다. 최소 권한(Vertex AI User) 계정만 쓰고 공용 PC에는 넣지 마세요. 부담되면 1시간짜리 액세스 토큰만 붙여 넣어도 됩니다. 🌍 기본 위치는 **global**입니다 — 신형 모델이 먼저 올라오는 곳입니다. 특정 지역에만 있는 모델을 쓰려면 URL의 호스트와 locations를 그 지역으로 함께 고치세요.',
     // 🔑 이 제공자만 키가 JSON일 수 있다 — 설정 화면이 여러 줄 입력을 내어 준다
     acceptsServiceAccountJson: true,
     buildRequest({ baseUrl, apiKey, model, messages, temperature, jsonMode, maxTokens }) {
@@ -230,7 +240,7 @@ function trimSlash(u) {
  */
 function vertexOrigin(baseUrl) {
   try { return new URL(String(baseUrl)).origin; }
-  catch (e) { return 'https://us-central1-aiplatform.googleapis.com'; }
+  catch (e) { return VERTEX_GLOBAL_HOST; }   // 🌍 기본 위치와 같은 호스트로 떨어진다
 }
 
 /** OpenAI 규격 `{data:[{id}]}` — OpenAI·Gateway·Anthropic이 공유한다 */
@@ -313,6 +323,46 @@ export function extractModelList(providerKey, data) {
 export function curatedModels(providerKey) {
   return (providerSpec(providerKey).models || []).slice();
 }
+
+/**
+ * 🔁 Vertex 404 재시도 URL (DECISIONS #169).
+ *
+ * 🐛 유저 신고: 토큰·프로젝트까지 다 맞았는데 `gemini-3.8-flash`가 **404**였다.
+ *    원인은 **버전 경로**다 — Vertex는 GA 모델을 `/v1`으로, 신형·프리뷰 모델을
+ *    `/v1beta1`으로 받는다. 우리 기본 URL은 `/v1`이라 신형 모델이 404가 난다.
+ *
+ * 한 번만 바꿔 본다. 그래도 404면 진짜로 **그 지역·프로젝트에 없는 모델**이다
+ * (목록 조회는 전역 카탈로그를 주므로 못 쓰는 모델도 섞여 있다 — #166).
+ *
+ * @returns 바꿀 URL, 바꿀 것이 없으면 null
+ */
+export function vertexFallbackUrl(url) {
+  const s = String(url || '');
+  if (!/aiplatform\.googleapis\.com/.test(s)) return null;
+  if (!/\/v1\//.test(s)) return null;          // 이미 v1beta1이면 더 볼 것이 없다
+  return s.replace('/v1/', '/v1beta1/');
+}
+
+/**
+ * 저장된 옛 기본 URL을 지금 기본값으로 올린다 (DECISIONS #170).
+ *
+ * 🐛 기본값만 바꾸면 **이미 쓰던 사람에게는 아무 일도 일어나지 않는다** — 설정에 저장된
+ *    옛 기본값이 그대로 이깁니다. 그래서 부팅 때 한 번 갈아 준다.
+ * ⚠️ 갈아 주는 것은 **손대지 않은 옛 기본값 하나**뿐이다. 유저가 직접 고른 지역
+ *    (europe-west4 등)까지 global로 끌고 가면 "내가 고른 것이 조용히 바뀌는" 일이 된다.
+ *
+ * @returns 승격된 URL (해당 없으면 받은 값 그대로, 빈 값이면 '')
+ */
+export function upgradeLegacyLlmUrl(url) {
+  const s = String(url || '');
+  return LEGACY_LLM_URLS[s] || s;
+}
+
+/** 옛 기본값 → 지금 기본값. 기본값을 또 바꾸면 여기에 한 줄 더한다. */
+const LEGACY_LLM_URLS = {
+  'https://us-central1-aiplatform.googleapis.com/v1/projects/PROJECT/locations/us-central1/publishers/google':
+    LLM_PROVIDERS.vertex.defaultUrl
+};
 
 export const LLM_PROVIDER_KEYS = Object.keys(LLM_PROVIDERS);
 export const DEFAULT_LLM_PROVIDER = 'ollama';

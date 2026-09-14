@@ -355,7 +355,12 @@ export async function refreshLlmModels() {
     const models = extractModelList(prov, await resp.json());
     if (models.length === 0) { say('응답에서 모델을 찾지 못했습니다 — 기본 목록을 그대로 씁니다.'); return; }
     fillModelSelect(models);
-    say(`${models.length}개를 불러왔습니다.`);
+    // ⚠️ Vertex 목록은 **전역 카탈로그**다 (DECISIONS #166: 프로젝트 경로 GET이 CORS로 막혀
+    //    퍼블리셔 경로를 쓴다). 그래서 이 지역·프로젝트에서 못 쓰는 모델이 섞여 있다 —
+    //    유저가 거기서 고른 모델이 404가 났다 (#169). 목록을 줄일 방법이 없으니 **말해 준다**.
+    say(prov === 'vertex'
+      ? `${models.length}개를 불러왔습니다. ⚠️ 이 목록은 구글의 **전역 카탈로그**라 이 지역·프로젝트에서 못 쓰는 모델도 있습니다 — 404가 나면 gemini-2.0-flash 같은 GA 모델로 시험해 보세요.`
+      : `${models.length}개를 불러왔습니다.`);
   } catch (e) {
     // 🌐 CORS·네트워크는 브라우저에서 TypeError로만 보인다 (규칙 231)
     say(`목록 조회 실패: ${e.message}. 기본 목록을 그대로 씁니다.`);

@@ -7634,3 +7634,67 @@ Ollama일 때는 위 URL이 곧 그 주소라 칸이 둘이면 헷갈린다(규�
 실기: 메인 LLM을 Vertex로 둔 채 `checkEmbeddingAvailable`·`checkTagSlmAvailable`을 부르니
 둘 다 `http://127.0.0.1:11434/api/tags`로 갔다. 소스 검사로 두 파일이 그 필드를 직접
 읽지 않는 것도 못 박았다 — 한 곳만 고치면 다른 하나가 또 끌려간다.
+
+---
+
+## 169. 🐛 Vertex 404 — 모델이 아니라 **버전 경로**였다
+
+**유저 신고:** *"버텍스 json 입력 했는데 안된다"*
+
+```
+POST …/v1/projects/gen-lang-client-…/locations/us-central1/publishers/google/
+     models/gemini-3.8-flash:generateContent  →  404 (Not Found)
+```
+
+401이 아니라 **404**다 — 토큰·프로젝트는 맞았다는 뜻이다(#167이 고친 자리는 잘 돌았다).
+Vertex는 GA 모델을 `/v1`으로, 신형·프리뷰 모델을 `/v1beta1`으로 받는다. 우리 기본 URL이
+`/v1`이라 목록에서 고른 신형 모델이 통째로 404였다.
+
+### 고친 것
+- `vertexFallbackUrl(url)` — aiplatform URL의 `/v1/`을 `/v1beta1/`로 한 번만 바꾼다
+  (이미 v1beta1이면 `null` → 무한 재시도가 없다).
+- `callCloudChat`은 **404일 때만** 그 URL로 한 번 더 부른다. 다른 오류로 두 번 부르지 않는다.
+- 두 번 다 404면 원인 셋을 짚는다: 지역에 없는 모델 · Vertex AI API 미활성화 ·
+  **목록은 전역 카탈로그**라 여기서 못 쓰는 모델이 섞여 있다(#166).
+- 목록 화면에도 그 경고를 붙였다 — 고를 수 있는데 못 쓰는 모델이 있다는 것은 미리 말해야 한다.
+
+### 왜 재시도인가 (기본을 v1beta1으로 바꾸지 않고)
+GA 모델은 `/v1`이 정식 경로다. 기본을 베타로 옮기면 **잘 되던 쪽**이 베타 경로로 가고,
+언젠가 베타가 닫히면 전부 깨진다. 재시도는 실패한 경우에만 비용(왕복 1회)을 낸다.
+
+---
+
+## 170. 🌍 Vertex 기본 위치를 `global`로
+
+**유저 요청:** *"그리고 위치가 글로벌이 아니야? 글로벌로해"*
+
+맞는 지적이다. #169는 **버전 축**만 고쳤는데, 404의 다른 절반은 **위치 축**이다 —
+지역 엔드포인트(`us-central1`)는 그 지역에 배치된 모델만 받고, 신형 Gemini는 한동안
+`global`에만 올라온다. 목록(전역 카탈로그)에서 고른 모델이 지역에 없으면 그대로 404다.
+
+### 실측 (2026-09-14, 가짜 토큰 — 비용 0)
+
+| 엔드포인트 | 결과 |
+|---|---|
+| `https://aiplatform.googleapis.com/v1beta1/publishers/google/models` (GET) | 401 = **도달** |
+| `https://aiplatform.googleapis.com/v1/projects/…/locations/global/…:generateContent` | 401 = **도달** |
+| `https://aiplatform.googleapis.com/v1beta1/…/locations/global/…:generateContent` | 401 = **도달** |
+
+글로벌은 호스트에 **지역 접두가 없다**(`us-central1-aiplatform…` ↔ `aiplatform…`).
+호스트와 `locations/`를 **함께** 바꿔야 짝이 맞는다 — 하나만 바꾸면 404다.
+
+### 고친 것
+- `VERTEX_GLOBAL_HOST` 한 상수에서 기본 URL·`vertexOrigin` 폴백이 나온다.
+- **저장된 옛 기본값을 올린다**(`upgradeLegacyLlmUrl`). 🐛 기본값만 바꾸면 이미 쓰던
+  사람에게는 아무 일도 일어나지 않는다 — 설정에 저장된 옛 기본값이 이긴다. 부팅 때 한 번
+  갈아 준다. ⚠️ 갈아 주는 것은 **손대지 않은 옛 기본값 하나**뿐이다. 유저가 직접 고른
+  지역(europe-west4 등)까지 끌고 가면 "내가 고른 것이 조용히 바뀌는" 일이 된다.
+
+### 검증
+하네스 1140 → **1153**항목. 1153/1153 연속 2회.
+실기(가짜 토큰): `callOllamaChat`이 실제로 보낸 URL이
+`https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/google/models/gemini-3.8-flash:generateContent`
+였고 401(=도달)이 왔다. 설정 창에서 제공자를 Vertex로 바꾸면 URL 칸도 그 값이 된다.
+
+⚠️ **유저의 진짜 자격증명으로는 아직 한 번도 부르지 못했다** — 키가 필요하고 비용이 든다.
+`gemini-3.8-flash`가 실제로 나오는지는 유저가 눌러 봐야 확인된다.
