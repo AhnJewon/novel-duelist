@@ -8,7 +8,7 @@ import { nameMatchesType, fixCardName, forceTypeHead, MAX_CARD_NAME_LEN } from '
 import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론 (DECISIONS #140)
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
-         coerceCardElement, describeCombo, isElementAllowed,
+         coerceCardElement, describeCombo, isElementAllowed, getAllowedElements, ELEMENT_OPPOSITES,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag } from './archetype-identity.js';
@@ -1338,5 +1338,26 @@ export async function restoreArchetypeReset() {
 export function pickArchetypeForElement(element, { rand = Math.random } = {}) {
   const list = (state.archetypesList || []).filter(a => a && a.id && a.name && isElementAllowed(a, element));
   if (list.length === 0) return null;
-  return list[Math.floor(rand() * list.length)] || null;
+  // 🎯 **속성 수로 나눠 가중한다** (DECISIONS #171).
+  //    🐛 균등 추첨이었을 때, 6속성을 허용하는 다속성 카드군은 **어떤 속성 추첨에도**
+  //       후보로 들어와서 mono 카드군의 6배를 가져갔다 — 실측으로 카드군 8개 중
+  //       multi 둘이 전체의 **2/3**(각 33%)이었고 mono 여섯은 각 5.6%였다.
+  //       유저 신고: *"카드군도 나오는 카드군만 나오는 것 같고"*.
+  //    가중치를 `1/허용속성수`로 두면 각 카드군의 **전체 등장 확률**이 같아진다.
+  //    ⚠️ 다속성 카드군을 후보에서 빼는 게 아니다 — 여전히 모든 속성에서 나오되,
+  //       "아무 속성에서나 튀어나오는" 이득만 사라진다.
+  const weights = list.map(a => 1 / elementBreadth(a));
+  const total = weights.reduce((s, w) => s + w, 0);
+  let roll = rand() * total;
+  for (let i = 0; i < list.length; i++) {
+    roll -= weights[i];
+    if (roll < 0) return list[i];
+  }
+  return list[list.length - 1];
+}
+
+/** 이 카드군이 몇 속성을 받는가. 제약이 없으면 전 속성으로 친다(= 가장 넓다). */
+function elementBreadth(theme) {
+  const allowed = getAllowedElements(theme);
+  return Math.max(1, allowed.length || Object.keys(ELEMENT_OPPOSITES).length);
 }

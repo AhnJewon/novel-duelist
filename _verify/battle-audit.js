@@ -5695,7 +5695,7 @@ async function runAllSuites() {
     ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
-    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['음성 통제', suiteNegativeControl]
+    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['음성 통제', suiteNegativeControl]
   ];
   for (const [name, fn] of suites) {
     try { await fn(); }
@@ -6130,6 +6130,108 @@ function suiteBeneficialRouting() {
 // ============================================================
 // 11-b. 이미지 프롬프트 명세 (DECISIONS #120)
 // ============================================================
+// 11-c. 카드팩 슬롯 추첨 — 범용 비율·카드군 가중·팩 모드 (DECISIONS #171)
+// 🐛 유저 신고: *"범용이 잘 안나온다, 카드군도 나오는 카드군만 나오는 것 같고"*
+//    실측으로 둘 다 확인됐다: 새로 만드는 카드의 범용 비율이 **0%**였고,
+//    6속성을 허용하는 카드군 둘이 전체의 **2/3**을 가져갔다.
+async function suitePackRoll() {
+  const S = '카드팩 추첨';
+  _packSrc = await fetch('/js/card-pack.js', { cache: 'reload' }).then(r => r.text());
+  const 원래목록 = state.archetypesList;   // 🔁 하네스가 카드군 목록을 남기면 안 된다 (규칙 134)
+  try {
+    const ELEMS = ['fire', 'water', 'lightning', 'holy', 'dark', 'nature'];
+    const mono = (id, el) => ({ id, name: id, elementPolicy: 'mono', elements: [el] });
+    const multi = (id) => ({ id, name: id, elementPolicy: 'multi', elements: [...ELEMS] });
+    /** 속성을 균등 추첨한 뒤 카드군을 뽑는다 — 유저가 실제로 겪는 분포다 */
+    const 분포 = (n = 24000) => {
+      const 표 = {};
+      for (let i = 0; i < n; i++) {
+        const a = ARS.pickArchetypeForElement(ELEMS[Math.floor(Math.random() * 6)]);
+        const k = a ? a.id : '(범용)';
+        표[k] = (표[k] || 0) + 1 / n;
+      }
+      return 표;
+    };
+
+    // ① 재는 것은 **전체 등장률**이다 (그게 유저가 느끼는 값이다).
+    //    🐛 균등 추첨이던 때, 6속성 카드군 둘이 각 33%·mono 여섯이 각 5.6%였다 (실측).
+    //    속성 수로 나눠 가중하면 여덟이 모두 12.5%가 된다.
+    state.archetypesList = [...ELEMS.map(e => mono(e, e)), multi('무지개1'), multi('무지개2')];
+    const d1 = 분포();
+    const 값1 = Object.values(d1);
+    check(S, '카드군 여덟(mono 6 + 다속성 2)의 등장률이 고르다 (각 12.5%)',
+      Object.keys(d1).length === 8 && 값1.every(v => Math.abs(v - 0.125) < 0.015),
+      Object.entries(d1).map(([k, v]) => `${k} ${(v * 100).toFixed(1)}%`).join(' / '));
+    check(S, '다속성 카드군이 mono보다 더 나오지 않는다 (예전엔 6배였다)',
+      d1['무지개1'] < d1['fire'] * 1.3 && d1['무지개2'] < d1['fire'] * 1.3,
+      `무지개 ${(d1['무지개1'] * 100).toFixed(1)}% vs mono ${(d1['fire'] * 100).toFixed(1)}%`);
+
+    // ② 속성 제약이 없는 카드군(elements 비어 있음)도 "전 속성"이라 같은 취급이다
+    state.archetypesList = [...ELEMS.map(e => mono(e, e)), { id: '무제한', name: '무제한' }];
+    const d2 = 분포();
+    check(S, '속성 제약이 없는 카드군도 전 속성으로 쳐서 가중한다',
+      Math.abs(d2['무제한'] - 1 / 7) < 0.02, `무제한 ${(d2['무제한'] * 100).toFixed(1)}%`);
+
+    state.archetypesList = [mono('불', 'fire'), multi('무지개')];
+
+    // ② 슬롯 추첨 — 범용이 **후보에 있는가**가 핵심이다 (예전엔 아예 없었다)
+    state.archetypesList = [mono('불', 'fire'), multi('무지개')];
+    const 무작위팩 = { mode: 'random', theme: null };
+    check(S, '범용 비율 상수가 있다 (새로 만드는 카드 기준)',
+      CP.PACK_GENERIC_CHANCE === 0.35, CP.PACK_GENERIC_CHANCE);
+    const g = CP.rollSlotArchetype(무작위팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.1 });
+    check(S, '추첨이 낮게 나오면 **범용**이다 (카드군을 박지 않는다)',
+      g.generic === true && g.archetype === null, JSON.stringify(g));
+    const a = CP.rollSlotArchetype(무작위팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.9 });
+    check(S, '높게 나오면 카드군을 고른다', a.generic === false && !!a.archetype, JSON.stringify(a));
+
+    // ③ 창작 슬롯은 둘 다 아니다 — 그 슬롯의 일은 **새 카드군을 만드는 것**이다
+    const n = CP.rollSlotArchetype(무작위팩, 'fire', { isNewArchetypeSlot: true, rand: () => 0.1 });
+    check(S, '창작 슬롯은 범용도 기존 카드군도 아니다',
+      n.archetype === null && n.generic === false, JSON.stringify(n));
+
+    // ④ 팩 모드를 존중한다 — 🐛 예전엔 `packMode`를 아예 안 봐서, 카드군을 골라도
+    //    무작위 카드군이 박혔고 "범용 전용 팩"도 카드군을 박았다 (프롬프트와 정반대).
+    const 고른팩 = { mode: 'archetype', theme: mono('지정', 'water') };
+    const p = CP.rollSlotArchetype(고른팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.9 });
+    check(S, '카드군 집중 팩은 **고른 카드군**이 나온다 (무작위가 아니다)',
+      p.archetype && p.archetype.id === '지정', JSON.stringify(p));
+    check(S, '집중 팩에도 범용은 섞인다 (팩 설명이 "그 카드군 + 범용"이다)',
+      CP.rollSlotArchetype(고른팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.1 }).generic === true);
+    const 범용팩 = { mode: 'generic', theme: null };
+    check(S, '범용 전용 팩은 추첨과 무관하게 전부 범용이다',
+      CP.rollSlotArchetype(범용팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.99 }).generic === true);
+
+    // ⑤ 고른 카드군이 이 속성을 안 받으면 **속성을 맞춘다** — 이름·일러스트가 처음부터
+    //    그 카드군다워야 한다 (DECISIONS #112). 나중 교정은 이름을 못 고친다.
+    check(S, '고른 카드군이 안 받는 속성이면 속성을 그 카드군 것으로 바꾼다',
+      CP.rollSlotArchetype(고른팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.9 }).element === 'water');
+    check(S, '받는 속성이면 그대로 둔다',
+      CP.rollSlotArchetype(무작위팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.9 }).element === 'fire');
+
+    // ⑥ 카드군이 하나도 없으면 범용으로 떨어진다 (죽은 슬롯을 만들지 않는다)
+    state.archetypesList = [];
+    check(S, '카드군이 없으면 범용이다',
+      CP.rollSlotArchetype(무작위팩, 'fire', { isNewArchetypeSlot: false, rand: () => 0.9 }).generic === true);
+  } finally {
+    state.archetypesList = 원래목록;
+  }
+
+  // ⑦ 조립부가 그 결정을 **지키는가** — 범용 슬롯인데 이름으로 카드군을 찾아 붙이면 도로아미타불이다.
+  //    주석은 걷어내고 본다 (규칙 236).
+  const src = packSourceNoComments();
+  check(S, '범용 슬롯은 카드군을 비운다', /forceGeneric\s*\)\s*\{?\s*themeObj\s*=\s*null/.test(src)
+    || /if\s*\(forceGeneric\)[^\n]*themeObj\s*=\s*null/.test(src), '없음');
+  check(S, '범용 슬롯에서는 이름으로 카드군을 찾지 않는다',
+    /!forceGeneric\s*&&\s*!themeObj|if\s*\(!themeObj\s*&&\s*!forceGeneric\)/.test(src), '없음');
+  check(S, '슬롯 추첨이 팩 모드를 받는다 (예전엔 속성만 보고 박았다)',
+    /rollSlotArchetype\(\s*packMode/.test(src), '없음');
+}
+let _packSrc = '';
+function packSourceNoComments() {
+  return _packSrc.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+}
+
 async function suiteImagePromptSpec() {
   const S = '프롬프트 명세';
   // 확장기·조립기를 **주입**한다 — 실제 SLM을 부르지 않고 계약만 본다

@@ -10,7 +10,7 @@ import { createPromptSpec, recordUsedPrompt } from './image-prompt.js';   // �
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
 import { registerNewArchetype, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
 import { escapeHtml } from './dom-utils.js';
-import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
+import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
@@ -323,8 +323,8 @@ export async function openBoosterPack(fastMode = false) {
 
     // 5번째 카드는 최소 RARE 이상 확정 룰 적용
     const rarity = rollRandomRarity(i === 4 ? 'rare' : null);
-    const element = theme.elements[Math.floor(Math.random() * theme.elements.length)];
-    
+    let element = theme.elements[Math.floor(Math.random() * theme.elements.length)];
+
     // 카드 타입 배분 (소환수 55%, 주문 22%, 건축물 13%, 함정 10%)
     const typeRoll = Math.random();
     let cardType = 'unit';
@@ -354,7 +354,11 @@ export async function openBoosterPack(fastMode = false) {
 
     // ⚜️ 카드군을 **먼저** 정한다 — 이름이 처음부터 그 카드군답게 나오게 (DECISIONS #112).
     //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
-    const pinnedArchetype = i === newArchetypeSlot ? null : pickArchetypeForElement(element);
+    //    🌐 **범용도 후보다** (DECISIONS #171) — 예전엔 슬롯마다 무조건 카드군을 박아서
+    //       새로 만드는 카드의 범용 비율이 0%였다. 팩 모드(집중·범용 전용)도 여기서 따른다.
+    const slotPick = rollSlotArchetype(getSelectedPackMode(), element, { isNewArchetypeSlot: i === newArchetypeSlot });
+    const pinnedArchetype = slotPick.archetype;
+    element = slotPick.element;   // 고른 카드군이 안 받는 속성이면 여기서 이미 맞춰져 있다
     // 🐛 종족 추첨의 `allowed`는 **카드군**을 봐야 한다. 예전엔 팩 테마(`theme`)를 넘겼는데
     //    PACK_THEMES에는 `races`가 없어 항상 빈 배열이었다 — 즉 종족을 선언한 카드군
     //    (예: 종족 덱 카드군)이 무작위 종족을 받았다. 규칙 123이 약속한
@@ -372,6 +376,7 @@ export async function openBoosterPack(fastMode = false) {
           customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k)
         }),
         pinnedArchetype,
+        forceGeneric: slotPick.generic,   // 🌐 이 슬롯은 소속 없는 범용 카드다 (DECISIONS #171)
         // 👥 개체 수도 코드가 굴린다 — solo가 박혀 있어 모든 일러스트가 1인 초상이었다 (DECISIONS #113)
         subjectCount: rollSubjectCount(cardType)
       });
@@ -405,6 +410,45 @@ export async function openBoosterPack(fastMode = false) {
  * 난립(DECISIONS #1)과 정체 사이의 다이얼이다 — 카드군이 충분히 쌓였으면 내리면 된다.
  */
 const PACK_NEW_ARCHETYPE_CHANCE = 0.35;
+
+/**
+ * 🌐 새로 만드는 카드가 **범용**(소속 없음)일 확률 (DECISIONS #171).
+ *
+ * 🐛 유저 신고: *"범용이 잘 안나온다"*. 실측하니 0%였다 — 슬롯마다 `pickArchetypeForElement`가
+ *    카드군을 못 박았고(#112) 그 값이 LLM 응답을 덮어써서, **범용이 추첨 후보에 아예 없었다.**
+ *    연성소 프롬프트는 이미 "35~40%는 범용"이라고 말하고 있었는데 팩 경로에만 그 축이 없었다.
+ * 실제 TCG에서 범용은 덱의 절반 가까이를 차지한다 — 굿스터프가 있어야 카드군 카드가 돋보인다.
+ */
+export const PACK_GENERIC_CHANCE = 0.35;
+
+/**
+ * 이 슬롯의 소속을 정한다 — **팩 모드가 먼저, 그다음 추첨**이다.
+ *
+ * 🐛 예전엔 `pickArchetypeForElement(element)` 한 줄이라 `packMode`를 아예 안 봤다.
+ *    그래서 ① 카드군을 골라도 무작위 카드군이 박혔고 ② "범용 전용 팩"도 카드군을 박았다 —
+ *    둘 다 프롬프트는 정반대를 말하는 중이었다(코드가 이긴다).
+ *
+ * @returns {{archetype, generic, element}} 창작 슬롯은 둘 다 아니다(null·false).
+ *          `element`는 고른 카드군이 안 받는 속성이면 그 카드군 것으로 바뀐다 — 이름·일러스트가
+ *          처음부터 그 카드군다워야 하기 때문이다(#112). 나중 교정은 이름을 못 고친다.
+ */
+export function rollSlotArchetype(packMode, element, { isNewArchetypeSlot = false, rand = Math.random } = {}) {
+  const 그대로 = (archetype, generic) => {
+    const allowed = getAllowedElements(archetype);
+    const el = (archetype && allowed.length && !allowed.includes(element))
+      ? allowed[Math.floor(rand() * allowed.length)] || allowed[0]
+      : element;
+    return { archetype, generic, element: el };
+  };
+  // 창작 슬롯의 일은 **새 카드군을 만드는 것**이다 — 범용으로도 기존 소속으로도 돌리지 않는다
+  if (isNewArchetypeSlot) return 그대로(null, false);
+  if (packMode && packMode.mode === 'generic') return 그대로(null, true);
+  if (rand() < PACK_GENERIC_CHANCE) return 그대로(null, true);
+  if (packMode && packMode.mode === 'archetype' && packMode.theme) return 그대로(packMode.theme, false);
+  const picked = pickArchetypeForElement(element);
+  // 카드군이 하나도 없으면 범용이다 — 소속 없는 카드를 "소속 있음"이라 우기지 않는다
+  return 그대로(picked, !picked);
+}
 
 // 🤖 LLM (기획) + DanTagGen (태그 확장) + NovelAI (이미지 연성) 파이프라인
 /**
@@ -445,7 +489,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
 }
 
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, subjectCount = 1 } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1 } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -540,6 +584,20 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
 - "elementPolicy", "elements", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).`
+        : forceGeneric
+        // 🌐 범용 슬롯 (DECISIONS #171). ⚠️ "카드군을 만들지 마라"로 끝내지 않는다 —
+        //    부정문으로 끝내면 4B 모델이 이름·서사까지 빼먹는다(규칙 193의 바닐라와 같은 사정).
+        //    **무엇을 채울지**를 말한다: 어느 덱에나 들어가는 도구 카드.
+        ? `🌐 GENERIC CARD RULE (시스템이 정했다 — 가장 중요, 반드시 지킬 것):
+- 이 카드는 **어느 덱에나 들어가는 범용 카드**다. 실제 TCG에서 덱의 절반을 채우는 그 카드다.
+- "themeId": null, "themeName": null, "themeKeyword": null 로 둘 것.
+- ⭐ 소속이 없는 대신 **쓰임이 분명해야** 한다. 한 가지 일을 잘하는 도구로 설계하라
+  (드로우 · 제거 · 방어막 · 마나 수급 · 관통 · 부활 · 패 교환 같은 보편적 쓸모).
+- ⭐ 이름과 서사는 **세계관 전체에 걸친 보편적 소재**에서 가져온다 — 특정 조직·혈통·지역이
+  아니라 현상·도구·계약·전승처럼 누구나 쓸 수 있는 것.
+  · ✅ 좋은 예: "결계 분쇄의 일격", "욕망의 항아리", "방랑 용병", "전장의 나팔"
+  · ❌ 나쁜 예: 위 목록 카드군의 낱말·세계관을 빌려 온 이름 (그건 그 카드군 카드다)
+- "elementPolicy"·"elements"는 비워 둘 것.`
         : pinnedArchetype
         ? `⚜️ ARCHETYPE FIXED RULE (시스템이 정했다 — 가장 중요, 반드시 지킬 것):
 - 이 카드는 **[${pinnedArchetype.name}]** 소속이다. 고르는 것이 아니다.
@@ -829,7 +887,9 @@ ${activationCostGuide()}
         };
       }
 
-      if (cardJson.themeName) {
+      // 🌐 범용 슬롯이면 모델이 카드군 이름을 답해도 **등록하지 않는다** (DECISIONS #171).
+      //    등록해 버리면 비우기 전에 카드군 DB가 먼저 늘어난다 — 지시를 어긴 값이 영구히 남는다.
+      if (cardJson.themeName && !forceGeneric) {
         themeObj = await registerNewArchetype({
           id: cardJson.themeId || null,
           name: cardJson.themeName,
@@ -861,7 +921,14 @@ ${activationCostGuide()}
     themeObj = pinnedArchetype;
   }
 
-  if (!themeObj) {
+  // 🌐 범용 슬롯은 **소속을 비운다** (DECISIONS #171). 코드가 마지막 말을 한다 —
+  //    프롬프트로만 말하면 4B 모델이 목록에 있는 카드군을 골라 답한다(규칙 108).
+  if (forceGeneric) {
+    themeObj = null;
+  }
+
+  // ⚠️ 범용 슬롯에서는 이름으로 카드군을 찾지 않는다 — 찾아 붙이면 방금 비운 것이 되살아난다.
+  if (!themeObj && !forceGeneric) {
     themeObj = findMatchingArchetype(cardName, element);
   }
 
