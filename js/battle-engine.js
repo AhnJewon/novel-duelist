@@ -39,7 +39,7 @@ import {
   registerPvpHandlers, slimCardForWire
 } from './pvp-battle.js';
 import { readDirectAttack } from './card-keywords.js';
-import { SLOT_CAP, THORNS_TURNS, countUnits, countStructures, isStructureEntity } from './battle-rules.js';
+import { SLOT_CAP, THORNS_TURNS, countUnits, countStructures, isStructureEntity, TRANSFORM_TOKEN } from './battle-rules.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // 전장 슬롯은 양 진영 동일 (battle-rules.js). 🐛 예전엔 보스만 3이었다 → DECISIONS #94
@@ -246,6 +246,14 @@ function helpersFor(side) {
         _deckCastGuard = false;
       }
     },
+    /**
+     * 🧬 진화 / 🐑 변신 — 엔진 연산을 주입한다 (DECISIONS #176).
+     * `archetype-combos`·`skill-effects`는 엔진을 import할 수 없다(순환) — `castFromDeck`과 같은 방식.
+     * ⚠️ 진영이 **고정**돼 있다: `evolve`는 내 전장, `transform`은 상대 전장.
+     *    반대로 쓰면 상대를 진화시켜 주거나 내 소환수를 양으로 만든다.
+     */
+    evolve: (base, opts) => evolveMinion(side, base, opts),
+    transformFoe: (target) => transformMinion(other, target),
     // ⚡ 카드군 연계 충전 — 이 진영의 것만 읽고 쓴다 (overload 연계).
     //    버프에 사는 이유: 전투 전용 상태이므로 저장에 새지 않고, initBattle이 함께 비운다.
     charge: {
@@ -1205,6 +1213,116 @@ export function playCard(handIdx) {
 }
 
 /**
+ * 카드 하나를 **전장에 설 몸**으로 만든다 — 소환·진화가 함께 쓴다 (DECISIONS #176).
+ *
+ * ⚠️ 몸의 모양을 두 곳에서 만들지 마세요. 예전 `playBossCard`가 스탯을 재작성해서
+ *    같은 카드가 누가 내느냐에 따라 다른 카드였습니다 (#94와 같은 사정).
+ * ⚠️ `canAttack: false` + `summonedTurn`은 **한 쌍**입니다 — 하나만 두면
+ *    `refreshMinions`가 영영 안 풀거나(후자 없음) 후유증이 무효가 됩니다(전자 없음).
+ */
+function makeFieldEntity(side, card) {
+  return {
+    ...card,
+    instanceId: card.instanceId || `${card.id}#${side.key}${side.minions.length}`,
+    maxHp: card.hp || 30,
+    currentHp: card.hp || 30,
+    defense: card.defense || 0,
+    // 🗑️ 도발은 제거됐다 — 전장에 있는 것만으로 이미 벽이다 (DECISIONS #84)
+    taunt: false,
+    canAttack: false,                 // 소환 후유증
+    // ⚠️ 이게 없으면 refreshMinions가 다음 턴에도 풀어주지 않는다 (영구 마비)
+    summonedTurn: state.turnCount,
+    frozen: false,
+    statuses: {}
+  };
+}
+
+/**
+ * 🧬 **진화** — 전장의 소환수를 덱의 다른 카드로 그 자리에서 바꿔친다 (DECISIONS #176).
+ *
+ * 유저 요청: *"변신이라던가 진화 같은 효과도 있으면 좋겠네"*.
+ * 33개 연계 중 **전장 자원을 덱 품질로 바꾸는** 축이 없었다 — `fusion`은 둘을 합치고,
+ * `deckCast`는 대가 없이 공짜 시전하고, `recycle`은 방향이 반대다.
+ *
+ * 진화형을 찾는 순서 (앞이 이기면 뒤는 안 본다):
+ *   ① `opts.name` — 마법이 지정한 카드 (유저 안: "마법이 특정 카드로 진화시키는 것")
+ *   ② `base.evolvesTo` — 카드에 적어 둔 진화형 (유저 안: "미리 지정한 카드 진화")
+ *   ③ 같은 카드군의 **더 비싼** 소환수 — 카드군 기믹이 쓰는 경로
+ *
+ * ⚠️ 밑재료는 **죽는 게 아니라 교체**된다 — 사망 훅·묘지가 없다(규칙 222). 그냥 사라진다.
+ * ⚠️ 진화체는 **새로 소환된 것으로 친다**(유저 결정) — 그 턴엔 못 때린다.
+ *    안 그러면 "갓 소환 → 즉시 진화 → 즉시 공격"으로 소환 후유증이 통째로 무효가 된다.
+ * ⚠️ 필드(건축물)는 진화하지 않는다 — 개체가 아니라 배경이다 (규칙 241).
+ *
+ * @returns {{from, to}|null} 못 하면 null (호출부가 이유를 로그로 남긴다)
+ */
+export function evolveMinion(side, base, { name = null } = {}) {
+  if (!side || !base || isStructureEntity(base) || base.currentHp <= 0) return null;
+  const at = (side.minions || []).indexOf(base);
+  if (at < 0) return null;
+
+  const deck = side.deck || [];
+  const isUnit = (c) => c && (c.cardType || 'unit') === 'unit';
+  const byName = (want) => {
+    const w = String(want || '').trim();
+    if (!w) return -1;
+    return deck.findIndex(c => isUnit(c) && String(c.name || '').trim() === w);
+  };
+
+  let idx = byName(name);
+  if (idx < 0) idx = byName(base.evolvesTo);
+  if (idx < 0 && base.themeId) {
+    // 카드군 경로 — 같은 소속의 **더 비싼** 소환수 중 가장 싼 것(한 단계씩 오른다)
+    let best = -1;
+    deck.forEach((c, i) => {
+      if (!isUnit(c) || c.themeId !== base.themeId) return;
+      if ((c.cost || 0) <= (base.cost || 0)) return;
+      if (best < 0 || (c.cost || 0) < (deck[best].cost || 0)) best = i;
+    });
+    idx = best;
+  }
+  if (idx < 0) return null;
+
+  const target = deck[idx];
+  deck.splice(idx, 1);
+  const evolved = makeFieldEntity(side, target);
+  side.minions.splice(at, 1, evolved);
+  return { from: base, to: evolved };
+}
+
+/**
+ * 🐑 **변신** — 소환수를 약한 몸으로 바꿔친다. **자리는 그대로 남는다** (DECISIONS #176).
+ *
+ * `destroy`와 다른 축이다: 치우면 전장이 비어 본체가 열리지만(#84), 변신은 벽을 남긴다.
+ * 유저가 고른 쪽 — 큰 위협을 없애되 판은 그대로 두는 제거다.
+ *
+ * ⚠️ 효과·진화형·상태이상을 **전부 벗긴다** — 몸만 남는 것이 이 효과의 뜻이다.
+ *    남겨 두면 "1/5인데 광역 피해를 가진" 몸이 되어 약화가 아니게 된다.
+ */
+export function transformMinion(side, target) {
+  if (!side || !target || isStructureEntity(target) || target.currentHp <= 0) return null;
+  const at = (side.minions || []).indexOf(target);
+  if (at < 0) return null;
+
+  const token = makeFieldEntity(side, {
+    id: `polymorph-${state.turnCount}-${at}`,
+    name: TRANSFORM_TOKEN.name,
+    icon: TRANSFORM_TOKEN.icon,
+    cardType: 'unit',
+    element: target.element || 'nature',
+    cost: 0,
+    attack: TRANSFORM_TOKEN.attack,
+    defense: TRANSFORM_TOKEN.defense,
+    hp: TRANSFORM_TOKEN.hp,
+    // 🐑 몸만 남는다 — 효과·진화형·소속을 들고 가지 않는다
+    skills: [{ name: '멍하니 풀을 뜯는다' }],
+    isVanilla: true
+  });
+  side.minions.splice(at, 1, token);
+  return { from: target, to: token };
+}
+
+/**
  * 카드 시전 — **양 진영 공용.** 사람·PvE 봇·PvP 재생이 전부 여기를 지난다.
  *
  * 순서: 관문(마나·전장) → 함정이면 세트만 → 지불(마나·손패·마지막 시전) → 상대 함정 반응
@@ -1284,19 +1402,7 @@ export function playCardFor(side, card, { slot = null, picked = null, trusted = 
 
   // 2. 소환수 / 건축물 — 전장 점유. **카드를 그대로** 엔티티로 만든다 (스탯 하한·재작성 없음).
   audio.playSummon();
-  const entity = {
-    ...card,
-    instanceId: card.instanceId || `${card.id}#${side.key}${side.minions.length}`,
-    maxHp: card.hp || 30,
-    currentHp: card.hp || 30,
-    defense: card.defense || 0,
-    // 🗑️ 도발은 제거됐다 — 전장에 있는 것만으로 이미 벽이다 (DECISIONS #84)
-    taunt: false,
-    canAttack: false,                 // 소환 후유증
-    // ⚠️ 이게 없으면 refreshMinions가 다음 턴에도 풀어주지 않는다 (영구 마비)
-    summonedTurn: state.turnCount,
-    frozen: false
-  };
+  const entity = makeFieldEntity(side, card);
   // 🎯 배치 위치. 맨 앞(0번)이 적의 공격을 먼저 받는다 — 위치가 곧 전술이다.
   //    length로 누르는 것은 방어선이 아니라 **모델**이다: 빈칸 없는 배열에 length 너머는 없다 (DECISIONS #93)
   const at = Number.isInteger(slot) ? Math.max(0, Math.min(side.minions.length, slot)) : side.minions.length;

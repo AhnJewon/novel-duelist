@@ -740,6 +740,9 @@ Return ONLY JSON:
   "attackDown": 0-9,
   "silence": false,
   "destroy": 0-3,
+  "evolve": 0-2,             // 🧬 내 소환수를 덱의 다른 카드로 진화시킨다
+  "evolveInto": "카드 이름",  // 🧬 진화형을 지정할 때만. 그 카드가 덱에 있어야 발동한다
+  "transform": 0-2,          // 🐑 상대 소환수를 약한 몸으로. 치우지 않아 자리는 남는다
   "destroyStructure": 0-2,   // 🧨 상대 **필드(건축물)** 파괴. 소환수에는 안 통한다 — 그래서 싸다
   "disableStructure": 0-2,   // 🚫 상대 필드 무효화. 자리는 그대로 두고 효과만 멎는다
   "searchDeck": 0-3,
@@ -862,10 +865,15 @@ ${activationCostGuide()}
         damage: 30, shield: 24, heal: 24, multiHit: 3, drawCards: 3, manaGain: 3,
         maxHpGain: 12, damageReduction: 60, attackDown: 12,
         destroy: 3, searchDeck: 3, summonToken: 3,
-        destroyStructure: 2, disableStructure: 2
+        destroyStructure: 2, disableStructure: 2,
+        evolve: 2, transform: 2
       })) {
         const v = num(cardJson[key], cap);
         if (v > 0) llmEffects[key] = (key === 'multiHit') ? Math.round(v) : Math.round(v);
+      }
+      // 🧬 진화형 이름은 **문자열**이라 위 숫자 루프가 못 읽는다 (규칙 42 — 프롬프트에 요구했으면 읽어야 한다)
+      if (typeof cardJson.evolveInto === 'string' && cardJson.evolveInto.trim() && llmEffects.evolve > 0) {
+        llmEffects.evolveInto = cardJson.evolveInto.trim();
       }
       // 0~1 비율 계열 (LLM이 30처럼 퍼센트로 주기도 한다 — 1을 넘으면 100으로 나눈다)
       for (const key of ['lifestealPercent', 'critChance', 'executeThreshold']) {

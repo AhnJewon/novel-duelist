@@ -5705,7 +5705,7 @@ async function runAllSuites() {
     ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
-    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
+    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
   ];
   for (const [name, fn] of suites) {
     try { await fn(); }
@@ -6140,6 +6140,113 @@ function suiteBeneficialRouting() {
 // ============================================================
 // 11-b. 이미지 프롬프트 명세 (DECISIONS #120)
 // ============================================================
+// 11-f. 🧬 진화·변신 (DECISIONS #176)
+// 유저 요청: *"변신이라던가 진화 같은 효과도 있으면 좋겠네, 그런 키워드를 가지고 있는 카드군도"*
+//   진화 = 내 소환수를 **덱의 다른 카드로 바꿔친다** (전장 자원 → 덱 품질). 33개 액션 중 없던 축이다.
+//   변신 = 상대 소환수를 약한 토큰으로. 이 게임은 전장이 벽이라 **벽은 남는다** — destroy와 값이 다르다.
+function suiteEvolve() {
+  const S = '진화·변신';
+  const 유닛 = (name, extra = {}) => ({
+    id: name, name, cardType: 'unit', cost: extra.cost || 1, element: 'fire',
+    attack: extra.attack || 3, defense: 0, hp: extra.hp || 10, ...extra
+  });
+  const 놓기 = (side, card) => {
+    const e = { ...card, maxHp: card.hp, currentHp: card.hp, canAttack: true, summonedTurn: -99, statuses: {} };
+    side.minions.push(e);
+    return e;
+  };
+  // ⚠️ `__test.reset()`은 모듈 지역 상태(버프·함정·진영 객체)만 비운다 — 전장·덱은
+  //    `state`에 살아 있어 **블록끼리 샌다**. 픽스처가 직접 비운다 (규칙 63과 같은 사정).
+  const 판비우기 = () => {
+    const s = BE.__test.sides();
+    s.player.minions = []; s.player.deck = [];
+    s.boss.minions = []; s.boss.deck = [];
+    return s;
+  };
+
+  // ① 지정 진화 — 카드에 적힌 `evolvesTo`가 덱에 있으면 그것으로 (유저 안: "미리지정한 카드 진화")
+  {
+    const me = 판비우기().player;
+    const 애벌레 = 놓기(me, 유닛('애벌레', { evolvesTo: '나비', attack: 2, hp: 8 }));
+    const 나비 = 유닛('나비', { cost: 4, attack: 9, hp: 20 });
+    me.deck = [유닛('잡카드'), 나비];
+    const 자리 = me.minions.indexOf(애벌레);
+    const r = BE.evolveMinion(me, 애벌레);
+    check(S, '적어 둔 진화형이 덱에 있으면 그것으로 바뀐다',
+      !!r && me.minions[자리] && me.minions[자리].name === '나비',
+      me.minions.map(m => m.name).join(','));
+    check(S, '밑재료는 전장에서 사라진다 (자리를 물려준다)',
+      !me.minions.includes(애벌레) && BR.countUnits(me.minions) === 1);
+    check(S, '진화형은 덱에서 빠진다 (두 번 나오지 않는다)',
+      !me.deck.some(c => c.name === '나비'), me.deck.map(c => c.name).join(','));
+    check(S, '진화한 턴에는 공격하지 못한다 (새로 소환된 것으로 친다 — 유저 결정)',
+      me.minions[자리].canAttack === false && me.minions[자리].summonedTurn === state.turnCount,
+      `canAttack=${me.minions[자리].canAttack} summonedTurn=${me.minions[자리].summonedTurn}`);
+  }
+
+  // ② 후보가 없으면 **불발** — 전장이 그대로여야 한다 (헛발동은 로그만 더럽힌다, 규칙 212)
+  {
+    const me = 판비우기().player;
+    const 애벌레 = 놓기(me, 유닛('애벌레', { evolvesTo: '나비' }));
+    me.deck = [유닛('잡카드')];
+    check(S, '덱에 진화형이 없으면 불발한다',
+      BE.evolveMinion(me, 애벌레) === null && me.minions[0] === 애벌레);
+  }
+
+  // ③ 마법이 이름을 지정하는 진화 (유저 안: "마법이 특정 카드로 진화시키는 것")
+  {
+    const me = 판비우기().player;
+    const 병사 = 놓기(me, 유닛('병사'));
+    me.deck = [유닛('용사', { cost: 5, attack: 12, hp: 24 })];
+    const r = BE.evolveMinion(me, 병사, { name: '용사' });
+    check(S, '마법이 지정한 이름으로 진화한다 (카드에 안 적혀 있어도)',
+      !!r && me.minions[0].name === '용사', me.minions.map(m => m.name).join(','));
+  }
+
+  // ④ 지정이 없으면 **같은 카드군의 더 비싼 소환수**로 (카드군 기믹이 이 경로를 쓴다)
+  {
+    const me = 판비우기().player;
+    const 견습 = 놓기(me, 유닛('견습 기사', { themeId: 'T', cost: 2 }));
+    me.deck = [유닛('떠돌이', { cost: 6 }), 유닛('상급 기사', { themeId: 'T', cost: 4, attack: 10, hp: 22 })];
+    const r = BE.evolveMinion(me, 견습);
+    check(S, '지정이 없으면 같은 카드군의 더 비싼 소환수로 간다',
+      !!r && me.minions[0].name === '상급 기사', me.minions.map(m => m.name).join(','));
+    check(S, '더 싼 카드나 다른 카드군으로는 가지 않는다', me.deck.some(c => c.name === '떠돌이'));
+  }
+
+  // ⑤ 필드(건축물)는 진화하지 않는다 — 개체가 아니라 배경이다 (규칙 241)
+  {
+    const me = 판비우기().player;
+    const 탑 = 놓기(me, { id: '탑', name: '탑', cardType: 'structure', cost: 2, hp: 20, evolvesTo: '큰탑' });
+    me.deck = [유닛('큰탑', { cost: 5 })];
+    check(S, '건축물은 진화 대상이 아니다', BE.evolveMinion(me, 탑) === null);
+  }
+
+  // ⑥ 🐑 변신 — 상대 소환수를 약한 토큰으로. **벽은 남는다**(destroy와 다른 축)
+  {
+    const foe = 판비우기().boss;
+    const 거인 = 놓기(foe, 유닛('거인', { attack: 20, hp: 40 }));
+    const r = BE.transformMinion(foe, 거인);
+    const 바뀐 = foe.minions[0];
+    check(S, '변신하면 약한 몸이 **그 자리에 남는다** (치우지 않는다)',
+      !!r && foe.minions.length === 1 && 바뀐 !== 거인, foe.minions.map(m => m.name).join(','));
+    check(S, '변신체는 토큰 규격이다', 바뀐.attack === BR.TRANSFORM_TOKEN.attack
+      && 바뀐.maxHp === BR.TRANSFORM_TOKEN.hp, `${바뀐.attack}/${바뀐.maxHp}`);
+    check(S, '변신체는 효과를 잃는다 (몸만 남는다)',
+      !(바뀐.skills && 바뀐.skills[0] && Object.keys(바뀐.skills[0]).length > 1) && !바뀐.evolvesTo);
+    check(S, '변신체도 그 턴에는 못 때린다', 바뀐.canAttack === false);
+    // 벽이 남는다는 것이 이 효과의 값이다 — 본체를 여전히 못 친다
+    const 공격자 = { name: '검사', cardType: 'unit', attack: 5, currentHp: 9, statuses: {} };
+    check(S, '변신 뒤에도 본체는 못 친다 (벽이 남는다 — destroy와 다른 값)',
+      BE.canAttackFace(foe.minions, 공격자) === false);
+  }
+
+  // ⑦ 효과 표 (규칙 8)
+  check(S, '진화가 효과 표에 있다', !!CFG.EFFECT_COSTS.evolve, JSON.stringify(CFG.EFFECT_COSTS.evolve));
+  check(S, '변신이 효과 표에 있다', !!CFG.EFFECT_COSTS.transform, JSON.stringify(CFG.EFFECT_COSTS.transform));
+  BE.__test.reset();
+}
+
 // 11-e. 📦 모듈 계약 — 이름 import가 실제로 export되는가 (DECISIONS #175)
 // 🐛 유저 신고: `Uncaught SyntaxError: The requested module './battle-rules.js' does not
 //    provide an export named 'countUnits'`. 이 부류는 **부팅을 통째로 죽이는데**
@@ -6283,7 +6390,6 @@ async function suiteStructureField() {
   //    다른 필드에 개수가 제한되서 있어야 하는거 아니야?"*
   check(S, '필드 존 상한 상수가 있다', BR.STRUCTURE_CAP === 2, BR.STRUCTURE_CAP);
   {
-    BE.__test.reset();
     const side = BE.__test.sides().player;
     const 유닛 = (n) => ({ name: `유닛${n}`, cardType: 'unit', attack: 3, defense: 0, currentHp: 5, maxHp: 5 });
     const 필드 = (n) => ({ name: `필드${n}`, cardType: 'structure', attack: 0, defense: 2, currentHp: 10, maxHp: 10 });
@@ -6309,14 +6415,12 @@ async function suiteStructureField() {
       `유닛 ${BR.countUnits(side.minions)} / 필드 ${BR.countStructures(side.minions)}`);
     check(S, '필드 2 + 소환수 3이면 토큰 한 기가 더 들어간다',
       canPlayCard(side, 카드('unit')).ok === true, canPlayCard(side, 카드('unit')).reason);
-    BE.__test.reset();
   }
 
   // ⑦ ⚔️ **공격으로는 필드를 부술 수 없다** — 대신 본체를 막지도 않는다 (DECISIONS #174)
   //    유저 결정: *"못 부순다 — 카드로만"*. 이 전제가 있어야 전용 파괴·무효화 카드가 값을 한다.
   //    ⚠️ 막지도 못하게 하는 것이 짝이다. 안 그러면 **부술 수 없는 벽**이 된다.
   {
-    BE.__test.reset();
     const me = BE.__test.sides().player;
     const foe = BE.__test.sides().boss;
     const 공격자 = { name: '검사', cardType: 'unit', attack: 7, defense: 0, currentHp: 9, maxHp: 9, canAttack: true, statuses: {} };
@@ -6342,7 +6446,6 @@ async function suiteStructureField() {
       foe.hp < 본체전, `${본체전} → ${foe.hp}`);
 
     // 필드 + 소환수면 소환수를 친다
-    BE.__test.reset();
     const me2 = BE.__test.sides().player, foe2 = BE.__test.sides().boss;
     const 공격자2 = { ...공격자, canAttack: true, statuses: {} };
     const 필드2 = { ...필드, currentHp: 20, statuses: {} };
@@ -6370,7 +6473,6 @@ async function suiteStructureField() {
     check(S, '지정 주문으로 필드를 찍으면 들어간다 (제거 수단이 카드다)',
       주문시험({ damage: 6, targetSide: 'foe', targetScope: 'single', targetCount: 1 },
         { sourceLabel: '주문', picked: ['foe:0'] }) < 20);
-    BE.__test.reset();
   }
 
   // ⑧ 🧨 **필드 전용 파괴·무효화** (DECISIONS #174)
@@ -6424,12 +6526,10 @@ async function suiteStructureField() {
       BE.auraAttackBonus(병사, f) === 3, BE.auraAttackBonus(병사, f));
 
     // 대상이 없으면 헛발동하지 않는다 (규칙 212와 같은 사정 — 로그만 더럽힌다)
-    BE.__test.reset();
     const f2 = BE.__test.sides().boss;
     f2.minions = [{ name: '병사', cardType: 'unit', attack: 1, defense: 0, currentHp: 9, maxHp: 9, statuses: {} }];
     쏘기({ destroyStructure: 1, targetSide: 'foe' });
     check(S, '상대에게 필드가 없으면 아무 일도 없다', f2.minions.length === 1);
-    BE.__test.reset();
   }
 }
 

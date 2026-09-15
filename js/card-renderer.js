@@ -80,6 +80,11 @@ const SKILL_BADGE_SPECS = [
   { key: 'directAttack', tone: 'purple', when: s => !!s.directAttack, label: () => '⚔️ 직접 공격' },
   // 🆕 파괴 · 덱 서치 · 토큰 소환 (DECISIONS #85)
   { key: 'destroy', tone: 'execute', when: s => s.destroy > 0, label: s => `💀 ${s.destroy}체 파괴` },
+  // 🧬 변태 축 (DECISIONS #176) — 진화형 이름을 뱃지에 적는다.
+  //    "무엇으로 진화하는가"는 **덱을 짤 때 필요한 정보**다 (그 카드를 넣어야 진화한다).
+  { key: 'evolve', tone: 'cyan', when: s => s.evolve > 0,
+    label: s => (s.evolveInto ? `🧬 [${s.evolveInto}] 진화` : `🧬 ${s.evolve}체 진화`) },
+  { key: 'transform', tone: 'purple', when: s => s.transform > 0, label: s => `🐑 ${s.transform}체 변신` },
   // 🧨 필드 전용 제거 — 화면에 보여야 덱을 짤 때 셀 수 있다 (규칙 71)
   { key: 'destroyStructure', tone: 'execute', when: s => s.destroyStructure > 0, label: s => `🧨 필드 ${s.destroyStructure}개 파괴` },
   { key: 'disableStructure', tone: 'purple', when: s => s.disableStructure > 0, label: s => `🚫 필드 ${s.disableStructure}개 무효화` },

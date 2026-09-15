@@ -478,6 +478,9 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "attackDown": 0-9,
     "silence": false,
     "destroy": 0-3,
+    "evolve": 0-2,             // 🧬 내 소환수를 덱의 다른 카드로 진화
+    "evolveInto": "카드 이름",  // 🧬 진화형 지정 (그 카드가 덱에 있어야 한다)
+    "transform": 0-2,          // 🐑 상대 소환수를 약한 몸으로 (자리는 남는다)
     "destroyStructure": 0-2,   // 🧨 상대 **필드(건축물)** 파괴 (소환수에는 안 통한다)
     "disableStructure": 0-2,   // 🚫 상대 필드 무효화 (자리는 그대로, 효과만 멎는다)
     "searchDeck": 0-3,
@@ -856,6 +859,10 @@ export function normalizeIncomingCardData(raw) {
   if (out.statusEffect !== undefined && s.statusEffect === undefined) s.statusEffect = out.statusEffect;
   if (out.passiveEffect !== undefined && s.passiveEffect === undefined) s.passiveEffect = out.passiveEffect;
   if (out.destroy !== undefined && s.destroy === undefined) s.destroy = out.destroy;
+  // 🧬 변태 축 — `evolveInto`는 문자열이다 (규칙 42)
+  if (out.evolve !== undefined && s.evolve === undefined) s.evolve = out.evolve;
+  if (out.evolveInto !== undefined && s.evolveInto === undefined) s.evolveInto = out.evolveInto;
+  if (out.transform !== undefined && s.transform === undefined) s.transform = out.transform;
   // 🧨 필드 전용 제거 — 프롬프트가 요구하면 **읽어야** 한다 (규칙 42)
   if (out.destroyStructure !== undefined && s.destroyStructure === undefined) s.destroyStructure = out.destroyStructure;
   if (out.disableStructure !== undefined && s.disableStructure === undefined) s.disableStructure = out.disableStructure;

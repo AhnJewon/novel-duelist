@@ -1,6 +1,7 @@
 // config.js - 게임 상수 및 설정
 import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
 import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
+import { MAX_CARD_NAME_LEN } from './card-naming.js';   // 🧬 진화 대상 이름 길이 (card-naming은 import 0)
 import { STRUCTURE_CAP } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
 import { canHaveRaces } from './races.js';   // 🏞️ 건축물은 필드라 종족이 없다 (DECISIONS #172 — races.js는 import 0)
 import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
@@ -181,6 +182,13 @@ export const EFFECT_COSTS = {
   //    🚫 무효화는 **자리를 차지한 채** 남긴다 — 유저 안: "무의미하게 자리를 차지".
   //       파괴는 상대가 새로 깔 자리를 비워 주지만, 무효화는 그 칸을 죽은 카드로 막는다.
   disableStructure:  { cost: 2, minRarity: 'common',    label: '필드 무효화' },
+  // 🧬 진화 — 내 소환수를 **덱의 다른 카드로** 바꿔친다 (DECISIONS #176).
+  //    전장 한 기 + 덱의 그 카드를 함께 쓰므로 값이 크지만, 덱에 후보가 없으면 **불발**이다
+  //    (덱을 그렇게 짜야 값을 한다 — 좁은 효과라 좁은 제거와 같은 사정, 규칙 244).
+  evolve:            { cost: 3, minRarity: 'rare',      label: '진화' },
+  // 🐑 변신 — 상대 소환수를 약한 몸으로. **자리는 남는다**(destroy와 다른 축).
+  //    치우지 않으므로 전장이 안 열린다 — 그래서 파괴(5마나 epic)보다 싸다.
+  transform:         { cost: 3, minRarity: 'rare',      label: '변신' },
   // 🔍 덱 서치 — 드로우보다 강하다(무엇이 올지 고를 수 있다)
   searchDeck:        { cost: 3, minRarity: 'rare',      label: '덱 서치' },
   // 🃏 패 파기 — 상대 손패 무작위 1장. 보스 파워 카드가 쓰던 효과인데 보스 전용 해석기에만
@@ -246,6 +254,9 @@ export const EFFECT_MAGNITUDE = {
   // 🧨 필드 전용 제거 — 개수가 곧 단위다 (2개를 지우면 두 배 값)
   destroyStructure:  { read: s => s.destroyStructure || 0,                        perUnit: 1 },
   disableStructure:  { read: s => s.disableStructure || 0,                        perUnit: 1 },
+  // 🧬🐑 진화·변신도 개수형이다
+  evolve:            { read: s => s.evolve || 0,                                  perUnit: 1 },
+  transform:         { read: s => s.transform || 0,                               perUnit: 1 },
   manaGain:          { read: s => s.manaGain || 0,                                perUnit: 1.5 },
   invulnerableTurns: { read: s => s.invulnerableTurns || 0,                        perUnit: 1 },
   // 확률·비율 계열은 0~1로 저장된다. 100을 곱해 퍼센트로 읽는다.
@@ -1192,6 +1203,14 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
   if (skill.discardCard) parts.push('상대 손패 1장 파기');
   // 🆕 파괴·서치·토큰 소환 (DECISIONS #85)
   if (skill.destroy > 0) parts.push(`${tgt} 파괴`);
+  // 🧬 진화 — 대상이 "내 소환수"로 고정이다. 지정 진화형이 있으면 이름까지 적는다
+  //    (유저가 덱에 그 카드를 넣어야 한다는 것을 카드가 스스로 말해야 한다).
+  if (skill.evolve > 0) {
+    parts.push(skill.evolveInto
+      ? `내 소환수 ${skill.evolve}체를 [${skill.evolveInto}](으)로 진화`
+      : `내 소환수 ${skill.evolve}체 진화 (덱의 상위 카드로)`);
+  }
+  if (skill.transform > 0) parts.push(`상대 소환수 ${skill.transform}체를 약한 몸으로 변신`);
   // 🧨 필드 전용 제거 — 대상이 "상대 필드"로 고정이라 tgt를 쓰지 않는다 (DECISIONS #174)
   if (skill.destroyStructure > 0) parts.push(`상대 필드 ${skill.destroyStructure}개 파괴`);
   if (skill.disableStructure > 0) parts.push(`상대 필드 ${skill.disableStructure}개 무효화 (자리는 남는다)`);
@@ -1493,9 +1512,14 @@ function fixTargetSide(skill) {
     //    'self'로 남아 **내 필드를 부수는** 카드가 만들어진다 (규칙 31).
     || (skill.destroyStructure || 0) > 0
     || (skill.disableStructure || 0) > 0
+    // 🐑 변신은 **상대** 소환수를 약하게 만든다 — 해로운 쪽이다.
+    //    (🧬 진화는 반대로 내 소환수를 키운다 — 아래 beneficial에서 본다)
+    || (skill.transform || 0) > 0
     || !!skill.silence
     || harmfulStatus;
-  const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || beneficialStatus;
+  // 🧬 진화는 **내 소환수**를 키운다 — targetSide가 'foe'로 교정되면 상대 소환수를
+  //    진화시켜 주는 카드가 된다(규칙 141과 정확히 같은 사고).
+  const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || (skill.evolve || 0) > 0 || beneficialStatus;
 
   // 🌾 해로운 효과와 **이로운 상태이상**은 공존할 수 없다 — 대상 진영은 스킬에 하나뿐이다(규칙 31).
   //    🐛 섞이면 `targetSide`가 'foe'로 정해져 "적 1체에게 공생"이 되고, 공생은 숙주 편에 토큰을
@@ -1717,6 +1741,18 @@ export function sanitizeAndClampCardData(cardData) {
   //    ⚠️ 파괴 상한은 상대 전장 슬롯(3)을, 소환 상한은 내 슬롯(4)을 넘지 않는다.
   if (skill.destroy !== undefined && skill.destroy > 0) {
     skill.destroy = Math.min(3, Math.max(1, parseInt(skill.destroy) || 0));
+  }
+  // 🧬 진화·변신은 한 번에 여러 기를 바꾸면 판이 통째로 뒤집힌다 — 2로 묶는다
+  if (skill.evolve !== undefined && skill.evolve > 0) {
+    skill.evolve = Math.min(2, Math.max(1, parseInt(skill.evolve) || 0));
+  }
+  if (skill.transform !== undefined && skill.transform > 0) {
+    skill.transform = Math.min(2, Math.max(1, parseInt(skill.transform) || 0));
+  }
+  // 🧬 진화 대상 이름 — 문자열이고 길이를 묶는다. 진화가 없으면 지운다(죽은 값이 남지 않게)
+  if (skill.evolveInto !== undefined) {
+    const nm = String(skill.evolveInto || '').trim().slice(0, MAX_CARD_NAME_LEN);
+    if (nm && (skill.evolve || 0) > 0) skill.evolveInto = nm; else delete skill.evolveInto;
   }
   // 🧨 필드 제거는 **필드 존 칸 수**를 넘을 이유가 없다 (상한 2)
   if (skill.destroyStructure !== undefined && skill.destroyStructure > 0) {

@@ -955,6 +955,58 @@ export const ARCHETYPE_COMBO_ACTIONS = {
   //    나오면 그냥 불발한다. 덱을 갈아 쓰는 것도 대가다 — `deckLow`가 다가온다.
   // 🚧 재귀 가드는 **헬퍼 쪽**에 있다(`castFromDeck`). 시전된 카드가 또 자기 연계를
   //    터뜨리므로, 그게 다시 `deckCast`면 덱이 통째로 나간다.
+  // ── 🧬 변태 축 (DECISIONS #176) ────────────────────────────────
+  //
+  // 유저 요청: *"변신이라던가 진화 같은 효과도 있으면 좋겠네, 그런 키워드를 가지고 있는 카드군도"*
+  //
+  // 33개 액션 중 **전장의 몸을 다른 카드로 바꿔치는** 것이 없었다.
+  //   · `fusion`은 둘을 **합쳐** 스탯을 더한다 (새 카드가 나오지 않는다)
+  //   · `deckCast`는 대가 없이 **공짜 시전**한다 (전장을 쓰지 않는다)
+  //   · `recycle`은 필드 → 덱으로 **방향이 반대**다
+  // 진화는 **전장 한 기를 내주고 덱의 상위 카드를 세우는** 자원 전환이다 (규칙 218 확인 완료).
+  evolve: {
+    label: '진화', tier: 4,
+    hint: '변태: 내 카드군 소환수 하나를 덱의 **더 비싼 같은 카드군 소환수**로 그 자리에서 바꾼다',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio, evolve } = helpers;
+      if (typeof evolve !== 'function') return null;   // 엔진이 안 주면 조용히 불발
+      // 🧬 **가장 싼 것**부터 오른다 — 진화의 자연스러운 뜻이고, 큰 몸을 굴려 덱을 비우지 않는다
+      const mine = (game.playerMinions || [])
+        .filter(m => m && m.currentHp > 0 && m.cardType !== 'structure' && belongsToTheme(m, theme))
+        .sort((a, b) => (a.cost || 0) - (b.cost || 0));
+      for (const base of mine) {
+        const r = evolve(base);
+        if (!r) continue;   // 그 몸의 진화형이 덱에 없으면 다음 후보로
+        audio.playSummon();
+        addBattleLog(comboLog('emerald', `🧬 [${escapeHtml(who(theme, helpers))} 진화]`,
+          `[${escapeHtml(r.from.name)}]이(가) <b>[${escapeHtml(r.to.name)}]</b>(으)로 진화했습니다 — 이번 턴에는 공격하지 못합니다.`));
+        return { name: `${theme.name} 진화`, triggered: true };
+      }
+      return null;   // 덱에 진화형이 하나도 없으면 불발 (덱을 그렇게 짜야 값을 한다)
+    }
+  },
+
+  // 🐑 변신 — 진화의 **반대 방향**이다. 상대의 몸을 약하게 바꾼다.
+  //    ⚠️ 치우지 않는다 — 전장이 안 열리므로 `destroy`·`sacrificeStrike`와 겹치지 않는다.
+  transform: {
+    label: '변신', tier: 4,
+    hint: '변태: 상대의 **가장 센 소환수**를 약한 몸으로 바꾼다 (치우지 않아 자리는 남는다)',
+    run({ theme, game, helpers }) {
+      const { addBattleLog, audio, transformFoe } = helpers;
+      if (typeof transformFoe !== 'function') return null;
+      const foes = (game.bossMinions || [])
+        .filter(m => m && m.currentHp > 0 && m.cardType !== 'structure')
+        .sort((a, b) => (b.attack || 0) - (a.attack || 0));
+      if (foes.length === 0) return null;
+      const r = transformFoe(foes[0]);
+      if (!r) return null;
+      audio.playMagic();
+      addBattleLog(comboLog('lime', `🐑 [${escapeHtml(who(theme, helpers))} 변신]`,
+        `${escapeHtml(foeLabel(helpers))} [${escapeHtml(r.from.name)}]이(가) <b>[${escapeHtml(r.to.name)}]</b>(으)로 변했습니다 — 자리는 그대로 남습니다.`));
+      return { name: `${theme.name} 변신`, triggered: true };
+    }
+  },
+
   deckCast: {
     label: '덱 시전', tier: 4,
     hint: '비용: 덱 맨 위 카드를 **마나 없이** 즉시 시전한다 (손을 거치지 않는다)',

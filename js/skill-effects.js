@@ -497,6 +497,46 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     game.playerMinions = removeDead(game.playerMinions);
   }
 
+  // 🧬 진화 — 내 소환수를 덱의 다른 카드로 바꿔친다 (DECISIONS #176).
+  //    ⚠️ 진영이 고정이다 — `helpers.evolve`는 **내** 전장에만 건다(상대를 키워 주면 안 된다).
+  //    대상은 지정(`picked`)이 있으면 그것, 없으면 **가장 싼** 내 소환수 (진화의 자연스러운 뜻).
+  if (skill.evolve > 0 && typeof helpers.evolve === 'function') {
+    const 후보 = (game.playerMinions || []).filter(m => m && m.currentHp > 0 && m.cardType !== 'structure');
+    const T = resolveEffectTargets(game, skill, opts.picked, { allowAoe });
+    const 지정 = (T.explicit ? T.minions : []).filter(m => 후보.includes(m));
+    const 고름 = 지정.length > 0 ? 지정 : [...후보].sort((a, b) => (a.cost || 0) - (b.cost || 0));
+    let 횟수 = 0;
+    for (const base of 고름.slice(0, Math.max(1, skill.evolve))) {
+      const r = helpers.evolve(base, { name: skill.evolveInto || null });
+      if (!r) continue;
+      횟수++;
+      addBattleLog(`<span class="text-emerald-300 font-black">🧬 [${cardName}] ➔ [${escapeHtml(r.from.name)}]이(가) `
+        + `<b>[${escapeHtml(r.to.name)}]</b>(으)로 진화! (이번 턴에는 공격하지 못합니다)</span>`);
+    }
+    // 🔇 조용히 불발하면 "효과가 고장났다"로 보인다 — 덱에 진화형이 없다는 것을 말해 준다
+    if (횟수 === 0) {
+      addBattleLog(`<span class="text-slate-400">진화할 대상이 없습니다 — 덱에 진화형이 있어야 합니다.</span>`);
+    }
+  }
+
+  // 🐑 변신 — 상대 소환수를 약한 몸으로. **자리는 남는다**(전장이 안 열린다)
+  if (skill.transform > 0 && typeof helpers.transformFoe === 'function') {
+    const T = resolveEffectTargets(game, skill, opts.picked, { allowAoe });
+    const 적들 = (game.bossMinions || []).filter(m => m && m.currentHp > 0 && m.cardType !== 'structure');
+    const 지정 = (T.explicit ? T.minions : []).filter(m => 적들.includes(m));
+    // 지정이 없으면 **가장 센 것**을 노린다 — 변신은 위협을 지우는 수단이다
+    const 고름 = 지정.length > 0 ? 지정 : [...적들].sort((a, b) => (b.attack || 0) - (a.attack || 0));
+    let 횟수 = 0;
+    for (const t of 고름.slice(0, Math.max(1, skill.transform))) {
+      const r = helpers.transformFoe(t);
+      if (!r) continue;
+      횟수++;
+      addBattleLog(`<span class="text-lime-300 font-black">🐑 [${cardName}] ➔ [${escapeHtml(r.from.name)}]이(가) `
+        + `<b>[${escapeHtml(r.to.name)}]</b>(으)로 변신! (자리는 그대로 남습니다)</span>`);
+    }
+    if (횟수 === 0) addBattleLog(`<span class="text-slate-400">변신시킬 대상이 없습니다.</span>`);
+  }
+
   // 🧨 필드 전용 제거 (DECISIONS #174) — 파괴와 무효화.
   //    건축물은 공격으로 못 부수므로 **이게 유일한 대응 수단**이다. 그래서 좁고 싸다.
   //    ⚠️ 지정(`picked`)이 없어도 알아서 상대 필드를 찾는다 — "필드를 찍어라"를 강요하면

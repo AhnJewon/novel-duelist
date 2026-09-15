@@ -907,6 +907,9 @@ export const PLAYSTYLE_BY_ACTION = {
   harvest: 'burn',           // 깔아 둔 디버프를 본체 피해로 회수한다
   cleanse: 'turtle',         // 걷어내고 버틴다
   fusion: 'ace',             // 둘을 합쳐 하나의 에이스로
+  // 🧬 변태 축 (DECISIONS #176)
+  evolve: 'ace',             // 작은 몸을 키워 하나의 에이스로 — 덱이 곧 진화 트리다
+  transform: 'toolbox',      // 상대의 위협만 갈아 끼우는 대응형 (치우지는 않는다)
   // 🎯 컨셉 키워드 축 (DECISIONS #153)
   empower: 'ace',            // 한 기에 컨셉을 입혀 뚫는다 — 에이스를 키우는 방향
   // ⚡ 충전 경제 (DECISIONS #154)

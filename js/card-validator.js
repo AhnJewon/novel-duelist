@@ -24,6 +24,8 @@ const IMPLEMENTED_FIELDS = new Set([
   //       LLM이 시키는 대로 쓴 필드를 "구현되지 않았다"며 반려하고
   //       재요청까지 돌았다 (실제 로그로 확인). → CLAUDE.md 금지사항 42
   'targetSide', 'targetScope', 'targetCount', 'hpTarget', 'damageTarget', 'condition',
+  // 🧬 진화형 이름 — 효과가 아니라 **그 효과의 대상 지정**이라 EFFECT_COSTS에 없다 (DECISIONS #176)
+  'evolveInto',
   // 🏛️ 건축물 패시브 — EFFECT_COSTS의 'aura'는 passiveEffect **안에** 들어가므로
   //    스킬 최상위 키로는 나타나지 않는다.
   'passiveEffect',
