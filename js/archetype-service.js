@@ -1139,10 +1139,14 @@ export async function rebalanceExistingCards({ dryRun = false, silent = false } 
     //    🐛 이게 없어서 **발동조건 없는 死함정**이 재조정에 안 걸렸다
     //       (보관함 함정 6/6이 트리거 없이 남아 있었다).
     const trapChanged = (oldSkill.trapTrigger || '') !== (newSkill.trapTrigger || '');
+    // 🏞️ 종족이 떼어지는 것도 감지해야 한다 (DECISIONS #172).
+    //    🐛 감지 목록에 없으면 "종족만 달라지는" 카드는 조용히 건너뛰어져, 건축물에 붙어
+    //       저장된 종족이 영영 남는다 — 위 `targetChanged`·`trapChanged`가 빠져 있던 것과 같다.
+    const racesChanged = JSON.stringify(card.races || []) !== JSON.stringify(fixed.races || []);
     const descChanged = String(oldSkill.description || '') !== String(newSkill.description || '');
     if (!before.overBudget && before.illegal.length === 0
         && !costChanged && !effectsChanged && !statsChanged
-        && !targetChanged && !descChanged && !trapChanged) continue;
+        && !targetChanged && !descChanged && !trapChanged && !racesChanged) continue;
 
     log.push({
       카드: card.name,

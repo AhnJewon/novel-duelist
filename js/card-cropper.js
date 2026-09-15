@@ -9,7 +9,7 @@ import { expandTagsDetailed } from './tag-slm.js';
 import { readPromptSpec, recordUsedPrompt, isPromptSpecEmpty } from './image-prompt.js';       // 🖼️ 프롬프트 명세 (DECISIONS #120)
 import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (연성소와 한 벌)
 // 🧬 종족·역할 수정 (DECISIONS #131) — 옵션은 테이블에서 채우고, 사이클 경고는 역할 게이트로 판정한다
-import { RACE_CONFIG, readRaces } from './races.js';
+import { RACE_CONFIG, readRaces, canHaveRaces } from './races.js';
 import { canSeedCycle, canHostCycle, gateFor } from './cycle-roles.js';
 import { CARD_SEXES } from './card-sex.js';   // ⚥ 성별 축 (DECISIONS #140)
 import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData } from './config.js';
@@ -477,7 +477,13 @@ function fillRaceRoleSelects(card) {
       entries.map(([k, spec]) => `<option value="${k}">${spec.icon} ${escapeHtml(spec.name)}</option>`).join('');
     el.value = [...el.options].some(o => o.value === cur) ? cur : '';
   };
-  fill('crop-card-race-input', '🚫 종족 없음', Object.entries(RACE_CONFIG), readRaces(card)[0] || '');
+  // 🏞️ 건축물은 필드·배경이라 종족이 없다 (DECISIONS #172). 고를 수 있게 두면
+  //    저장할 때 sanitize가 조용히 떼어 내 **죽은 UI**가 된다 (규칙 92).
+  const canRace = canHaveRaces(card.cardType || 'unit');
+  fill('crop-card-race-input', canRace ? '🚫 종족 없음' : '🏞️ 필드는 종족 없음',
+    canRace ? Object.entries(RACE_CONFIG) : [], canRace ? (readRaces(card)[0] || '') : '');
+  const raceEl = document.getElementById('crop-card-race-input');
+  if (raceEl) raceEl.disabled = !canRace;
   // ⚥ 성별 — 기생과 **다른 축**이다 (DECISIONS #140). 비우면 컨셉에서 추론한다.
   fill('crop-card-sex-input', '🎲 컨셉에서 추론', Object.entries(CARD_SEXES), card.sex || '');
   const immune = document.getElementById('crop-card-host-immune');

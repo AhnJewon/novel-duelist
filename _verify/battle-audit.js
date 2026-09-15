@@ -4687,9 +4687,12 @@ function suiteRaces() {
   const spell = tally('spell');
   check(S, '주문은 대개 종족이 없다 (70% 이상)', spell.none / 1200 >= 0.7, `none=${spell.none}/1200`);
   const struct = tally('structure');
-  check(S, '건축물에 종족이 붙으면 대개 기물이다',
-    (struct.construct || 0) > (struct.beast || 0) && (struct.construct || 0) > (struct.human || 0),
-    JSON.stringify(struct));
+  // 🔄 재기준선 (DECISIONS #172): 옛 검사는 *"건축물에 종족이 붙으면 대개 기물(construct)이다"*로
+  //    **종족이 붙는 것 자체**를 전제하고 있었다. 유저 지적으로 그 전제가 바뀌었다 —
+  //    건축물은 개체가 아니라 판에 깔리는 **필드·배경**이라 종족이 아예 없다.
+  //    (자세한 검사는 '건축물' 스위트에 있다. 여기서는 추첨 표만 확인한다.)
+  check(S, '건축물은 종족이 없다 (필드·배경이라 개체가 아니다)',
+    struct.none === 1200, JSON.stringify(struct));
   // 🐛 기본 종족을 customKeys로 넘기면 타입 표가 일부러 뺀 종족이 되살아난다 — 실제로 밟았다
   const spell2 = tally('spell', { customKeys: ['human', 'beast', 'undead', 'demon', 'construct', 'fae', 'aberration', 'dragon'] });
   check(S, '기본 종족을 customKeys로 넘겨도 타입 가중치가 무너지지 않는다',
@@ -5695,7 +5698,7 @@ async function runAllSuites() {
     ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
-    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['음성 통제', suiteNegativeControl]
+    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['음성 통제', suiteNegativeControl]
   ];
   for (const [name, fn] of suites) {
     try { await fn(); }
@@ -6130,6 +6133,70 @@ function suiteBeneficialRouting() {
 // ============================================================
 // 11-b. 이미지 프롬프트 명세 (DECISIONS #120)
 // ============================================================
+// 11-d. 건축물 = 필드 (DECISIONS #172)
+// 유저 지적: *"건축물에도 종족이 붙는데 안붙어야 되는거 아님?"* — 맞다. 규칙 190이 이미
+//   "몸 조건은 몸을 가진 것(소환수)에만"이라고 했는데 **종족만 그 예외로 남아 있었다**.
+//   유저가 프레임을 다시 잡아 줬다: *"건축물보다 일종의 필드? 뭔가의 배경 같은 느낌"*.
+async function suiteStructureField() {
+  const S = '건축물';
+  const arsSourceNoComments = (() => {
+    let src = '';
+    return { load: async () => { src = await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text()); },
+             get: () => src.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n') };
+  })();
+  await arsSourceNoComments.load();
+
+  // ① 종족 추첨에서 건축물은 **항상 없음**이다 (예전엔 45%가 종족을 받았다)
+  let 종족붙음 = 0;
+  for (let i = 0; i < 2000; i++) {
+    if (DR.rollCardRace('structure', { customKeys: ['slime'] })) 종족붙음++;
+  }
+  check(S, '건축물은 종족을 추첨받지 않는다', 종족붙음 === 0, `${종족붙음}/2000`);
+  check(S, '소환수는 여전히 종족을 받는다 (음성 통제)',
+    (() => { for (let i = 0; i < 200; i++) if (DR.rollCardRace('unit')) return true; return false; })());
+
+  // ② 타입이 종족을 가질 수 있는지는 **한 곳**이 정한다
+  check(S, '건축물은 종족을 가질 수 없는 타입이다', RC.canHaveRaces('structure') === false);
+  check(S, '소환수는 가질 수 있다', RC.canHaveRaces('unit') === true);
+
+  // ③ LLM이 종족을 답해도, 카드군이 대표 종족을 선언했어도 건축물이면 비운다
+  const 종족덱 = { id: 't', name: '기계단', races: ['construct'] };
+  check(S, '건축물은 LLM이 답한 종족을 버린다',
+    RC.coerceCardRaces(종족덱, { races: ['construct'] }, 'structure').races.length === 0);
+  check(S, '건축물은 카드군 대표 종족도 받지 않는다',
+    RC.coerceCardRaces(종족덱, { races: [] }, 'structure').races.length === 0);
+  check(S, '소환수는 카드군 대표 종족을 그대로 받는다 (음성 통제)',
+    RC.coerceCardRaces(종족덱, { races: [] }, 'unit').races[0] === 'construct');
+
+  // ④ 설계 시 관문 — 이미 종족이 붙어 저장된 건축물도 sanitize가 뗀다 (규칙 119)
+  const 정제 = CFG.sanitizeAndClampCardData({
+    name: '기계 첨탑', cardType: 'structure', rarity: 'rare', cost: 3,
+    races: ['construct'], skill: { name: '가동', passiveEffect: { type: 'aura', stat: 'attack', value: 2 } }
+  });
+  check(S, 'sanitize가 건축물의 종족을 뗀다',
+    !(정제.races || []).length && !정제.race, JSON.stringify(정제.races));
+
+  // ④-b 기본 카드 정의에도 종족이 없어야 한다 (규칙 125 — 정의는 sanitize의 출력이어야 한다)
+  for (const c of STARTERS.filter(c => c.cardType === 'structure')) {
+    check(S, `기본 건축물 [${c.name}]의 정의에 종족이 없다`,
+      !(c.races || []).length && !c.race, JSON.stringify(c.races));
+  }
+
+  // ④-c 이미 저장된 카드도 부팅 정산이 고칠 수 있어야 한다.
+  //     🐛 `rebalanceExistingCards`는 **달라진 것이 있을 때만** 반영하는데 그 감지 목록에
+  //        종족이 없었다 — 종족만 떼어지는 카드는 조용히 건너뛰어졌다
+  //        (예전 `targetChanged`·`trapChanged`가 빠져 있던 것과 같은 사정).
+  {
+    check(S, '부팅 정산이 종족 변화를 감지한다', /racesChanged/.test(arsSourceNoComments.get()), '없음');
+  }
+
+  // ⑤ 필드·배경 프레임이 그림 지시에 실린다 (인물 0은 이미 그러했다)
+  check(S, '건축물 그림 지시가 배경·풍경을 말한다',
+    /배경|풍경|지형/.test(CTR.cardTypeVisualRule('structure')), CTR.cardTypeVisualRule('structure').slice(0, 60));
+  check(S, '건축물은 인물 수 0을 굴린다 (음성 통제)',
+    DR.rollSubjectCount('structure') === 0);
+}
+
 // 11-c. 카드팩 슬롯 추첨 — 범용 비율·카드군 가중·팩 모드 (DECISIONS #171)
 // 🐛 유저 신고: *"범용이 잘 안나온다, 카드군도 나오는 카드군만 나오는 것 같고"*
 //    실측으로 둘 다 확인됐다: 새로 만드는 카드의 범용 비율이 **0%**였고,

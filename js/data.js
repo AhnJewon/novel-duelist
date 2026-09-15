@@ -11,7 +11,9 @@ export const DEFAULT_STARTER_CARDS = [
   // 예산 초과나 sanitize 차이가 있으면 저장 시점에 카드가 조용히 달라집니다.
   //
   // 🧬 종족(races)은 이미지·연계·검색에 쓰인다(#106). 기물(`construct`)은 사이클(기생)에 걸리지
-  //    않는다(#107) — 골렘·수정탑이 그 예시다. 인간 6장은 종족 덱(`comboScope:'race'`)의 씨앗이다.
+  //    않는다(#107) — 바위 골렘이 그 예시다. 인간 6장은 종족 덱(`comboScope:'race'`)의 씨앗이다.
+  // 🏞️ **건축물에는 종족이 없다** (DECISIONS #172) — 개체가 아니라 판에 깔리는 필드·배경이다.
+  //    sanitize가 떼므로 정의에 적으면 "정의 ≠ sanitize 출력"이 되어 부팅 정산이 매번 고친다(규칙 125).
 
   // === [소환수 / Unit] ===
   {
@@ -378,7 +380,6 @@ export const DEFAULT_STARTER_CARDS = [
     name: '신비의 마나 수정탑',
     title: 'Arcane Mana Spire',
     element: 'water',
-    races: ['construct'],
     rarity: 'rare',
     cost: 2,
     attack: 0,
@@ -401,7 +402,6 @@ export const DEFAULT_STARTER_CARDS = [
     name: '아이기스의 수호 철옹성',
     title: 'Aegis Citadel',
     element: 'holy',
-    races: ['construct'],
     rarity: 'legendary',
     cost: 2,
     attack: 0,

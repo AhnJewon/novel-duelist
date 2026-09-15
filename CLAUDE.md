@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1167항목):
+전투 로직은 **하네스가 있습니다** (1180항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1334,3 +1334,16 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     **프롬프트와 코드가 다른 말을 하면 코드가 이깁니다**(규칙 108의 반대편). 같은 줄이 팩 모드도
     안 봐서 카드군 집중 팩·범용 전용 팩이 통째로 무시됐습니다. 추첨을 코드로 옮길 때는
     **그 축의 값 전부**가 후보에 있는지 세어 보세요. → [DECISIONS #171](docs/DECISIONS.md)
+
+241. **건축물은 개체가 아니라 판에 깔리는 필드·배경입니다 — 종족이 없습니다.**
+    판정은 `canHaveRaces(cardType)` 한 곳이고 추첨·정제·정산·편집 UI 넷이 그걸 읽습니다.
+    🐛 규칙 190이 성별·사이클엔 그렇게 해 뒀는데 **종족만 예외로 남아** 건축물 45%가 종족을
+    받았고, 몸 없는 카드가 종족 덱(`comboScope:'race'`)의 머릿수가 됐습니다. 그림은 인물 없는
+    **넓은 경치**이고 이름은 구조물뿐 아니라 **지형**도 됩니다.
+    → [DECISIONS #172](docs/DECISIONS.md)
+
+242. **부팅 정산(`rebalanceExistingCards`)의 감지 목록에 새 축을 넣으세요.**
+    "달라진 것이 있을 때만" 반영하므로, 목록에 없는 축만 달라지는 카드는 **조용히 건너뜁니다** —
+    옛 값이 영영 남습니다. `targetChanged`·`trapChanged`·`racesChanged`가 전부 그렇게 뒤늦게
+    추가됐습니다. sanitize에 교정을 넣으면 그 축의 감지도 함께 넣으세요.
+    → [DECISIONS #172](docs/DECISIONS.md)

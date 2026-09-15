@@ -26,10 +26,11 @@ const TYPE_IDENTITY = {
 ❌ "매 턴 ~" / "전장에 있는 동안 ~" 은 쓸 수 없다. 마법은 남지 않는다.
 ❌ "상대가 ~할 때" 도 쓸 수 없다. 그건 함정 전용이다.`,
 
-  structure: `🏛️ 이 카드는 **건축물(structure)**이다.
+  structure: `🏛️ 이 카드는 **건축물(structure)**이다 — 소환수가 아니라 판에 깔리는 **필드**다.
 전장에 남지만 **공격하지 않는다.** 공격력은 0이고 체력(내구도)만 갖는다.
 가치는 전부 **지속 패시브**에서 나온다 — 그게 없으면 존재 이유가 없다.
-❌ 인물처럼 이름 짓지 마라. 탑·요새·제단·성소·석상 같은 **구조물**이다.
+❌ 인물처럼 이름 짓지 마라. 탑·요새·제단·성소 같은 구조물이거나, 폐허·설원·화산·성역 같은 **지형**이다.
+❌ 종족이 없다. 개체가 아니라 그 자리에 펼쳐진 장소다.
 ❌ "상대가 ~할 때" 반응형은 쓸 수 없다. 그건 함정 전용이다.`,
 
   trap: `🪤 이 카드는 **함정(trap)**이다.
@@ -118,9 +119,11 @@ const TYPE_VISUAL = {
    예: "knight lunging into chains erupting from the floor, assassin watching from shadow"
    ❌ "trap, dark aura" 처럼 사물만 쓰면 상황이 되지 않는다.`,
 
-  structure: `🖼️ 그림(visualSeeds): **장소·건조물**이다. 인물을 넣지 마라 — 그 건조물이 주인공이다.
-   규모·재질·주변 풍경을 담아라.
-   예: "obsidian spire wreathed in storm clouds, cracked stone steps, distant ruins"`
+  // 🏞️ 건축물은 **필드·배경**이다 (DECISIONS #172) — 개체가 아니라 그 판에 깔리는 풍경이다.
+  //    그래서 종족도 인물도 없다. 화면을 채우는 것은 **넓은 경치**다.
+  structure: `🖼️ 그림(visualSeeds): **배경·풍경**이다 — 이 카드는 전장에 깔리는 **필드**다.
+   인물을 넣지 마라. 멀리서 본 넓은 경치로, 그 장소의 규모·재질·날씨·지형을 담아라.
+   예: "obsidian spire wreathed in storm clouds, cracked stone steps, distant ruins, wide landscape"`
 };
 
 /** 타입별 그림 지시 — 스키마의 visualSeeds 줄 옆에 붙인다 */

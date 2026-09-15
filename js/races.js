@@ -82,6 +82,20 @@ export function getAllowedRaces(theme) {
 }
 
 /**
+ * 이 카드 타입이 종족을 가질 수 있는가 — **판정은 여기 한 곳**이다 (DECISIONS #172).
+ *
+ * 🏞️ 건축물은 필드·배경이다. 개체가 아니라 그 자리에 있는 풍경이라 종족이 없다.
+ *    규칙 190("몸 조건은 몸을 가진 것에만")이 이미 성별·사이클에 그렇게 했는데
+ *    **종족만 그 예외로 남아** 건축물의 45%가 종족을 받고 있었다 — 종족 시너지
+ *    (`comboScope:'race'`)를 건축물로 채울 수 있었고 일러스트에 종족 태그가 실렸다.
+ * ⚠️ 마법·함정은 지금 그대로 둔다 — 유저가 신고한 축은 건축물이다 (규칙 194).
+ *    (둘은 원래 대개 종족이 없게 굴린다: 주문 85%, 함정 80%)
+ */
+export function canHaveRaces(cardType = 'unit') {
+  return cardType !== 'structure';
+}
+
+/**
  * 종족 정제 — 속성의 `coerceCardElement`와 **일부러 다르다.**
  * 어긋난 종족을 카드군 것으로 **갈아치우지 않는다.** 잘못된 키만 버리고,
  * 카드군이 종족을 선언했는데 카드가 하나도 없으면 그때만 대표 종족을 채운다.
@@ -89,7 +103,17 @@ export function getAllowedRaces(theme) {
  * 왜: 종족은 강제 축이 아니다(파일 머리말). "수인 카드군에 인간 하나"는 정상적인 카드다.
  * @returns { races: string[], changed: boolean, reason: string|null }
  */
-export function coerceCardRaces(theme, requested) {
+export function coerceCardRaces(theme, requested, cardType = 'unit') {
+  // 🏞️ 건축물은 **필드·배경**이다 — 개체가 아니라 그 자리에 있는 풍경이라 종족이 없다
+  //    (DECISIONS #172). 카드군이 대표 종족을 선언했어도 채우지 않는다.
+  if (!canHaveRaces(cardType)) {
+    const 있던것 = readRaces(Array.isArray(requested) ? { races: requested } : requested);
+    return {
+      races: [],
+      changed: 있던것.length > 0,
+      reason: 있던것.length > 0 ? `${cardType}은 종족을 갖지 않는다 — '${있던것.join('/')}' 제거` : null
+    };
+  }
   const asked = readRaces(Array.isArray(requested) ? { races: requested } : requested);
   const allowed = getAllowedRaces(theme);
 

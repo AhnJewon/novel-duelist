@@ -10,7 +10,7 @@
 //    주문·함정은 효과가 전부라 빈손이면 성향에 맞는 **최소 1개**(방어막/드로우/피해)만 굴려 넣는다 — 호출부의 몫.
 
 import { TRAP_TRIGGERS } from './trap-system.js';
-import { RACE_CONFIG } from './races.js';   // 🧬 커스텀 종족 판별용 (races.js는 import 0이라 순환 없음)
+import { RACE_CONFIG, canHaveRaces } from './races.js';   // 🧬 커스텀 종족 판별용 (races.js는 import 0이라 순환 없음)
 
 /** 효과 성향 — 타입별 가중치. 소환수는 바닐라·방어·유틸을 합쳐 70%로 "소환수 = 몸"이 되게 한다. */
 export const EFFECT_ROLE_WEIGHTS = {
@@ -204,7 +204,9 @@ export function rollNewRaceSlot(rng = Math.random) {
 const RACE_ROLL_WEIGHTS = {
   unit:      { __none: 6, human: 26, beast: 13, undead: 10, demon: 10, construct: 9, fae: 9, aberration: 9, dragon: 8 },
   spell:     { __none: 85, human: 5, demon: 4, fae: 3, aberration: 3 },
-  structure: { __none: 55, construct: 35, fae: 5, aberration: 5 },
+  // 🏞️ 건축물은 **필드·배경**이라 종족이 없다 (DECISIONS #172). 표를 비우지 않고
+  //    `__none: 100`으로 남겨 둔다 — 표에 항목이 없으면 unit 규칙으로 떨어진다(규칙 163).
+  structure: { __none: 100 },
   trap:      { __none: 80, aberration: 8, fae: 6, undead: 6 }
 };
 
@@ -222,6 +224,9 @@ const CUSTOM_RACE_WEIGHT = 6;
  * @returns 종족 키, 또는 null(종족 없음)
  */
 export function rollCardRace(cardType = 'unit', { allowed = [], customKeys = [], rng = Math.random } = {}) {
+  // 🏞️ 종족을 못 갖는 타입(건축물)은 **카드군이 대표 종족을 선언했어도** 없음이다.
+  //    호출부 규약에 기대지 않고 함수가 스스로 막는다 (규칙 124 — `allowed`가 먼저 이긴다).
+  if (!canHaveRaces(cardType)) return null;
   if (Array.isArray(allowed) && allowed.length > 0) {
     return allowed[Math.floor(rng() * allowed.length)] || null;
   }

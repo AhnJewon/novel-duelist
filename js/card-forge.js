@@ -1317,7 +1317,7 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
   if (forgeRolledRace && !(plannedCard.newRace && plannedCard.races && plannedCard.races.length > 0)) {
     plannedCard.races = [forgeRolledRace];
   }
-  const raceFix = coerceCardRaces(finalTheme, plannedCard);
+  const raceFix = coerceCardRaces(finalTheme, plannedCard, cardType);
   const finalRaces = raceFix.races;
   if (raceFix.changed) console.log('[Race] ' + raceFix.reason);
 

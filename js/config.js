@@ -1,6 +1,7 @@
 // config.js - 게임 상수 및 설정
 import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
 import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
+import { canHaveRaces } from './races.js';   // 🏞️ 건축물은 필드라 종족이 없다 (DECISIONS #172 — races.js는 import 0)
 import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
 import { canSeedCycle, canHostCycle, readCycleRole, CYCLE_ROLES, CYCLE_ROLE_KEYS } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
@@ -1843,6 +1844,11 @@ export function sanitizeAndClampCardData(cardData) {
 
   const power = evaluateCardPower({ ...cardData, rarity, cost, attack: atk, hp, defense: def, cardType, skill: finalSkill });
 
+  // 🏞️ 종족을 못 갖는 타입(건축물 = 필드·배경)은 여기서 **뗀다** (DECISIONS #172).
+  //    설계 시 관문이라 이미 종족이 붙어 저장된 카드도 부팅 정산에서 정리된다 (규칙 119).
+  const races = canHaveRaces(cardType) ? cardData.races : [];
+  const race = canHaveRaces(cardType) ? cardData.race : undefined;
+
   return {
     ...cardData,
     rarity,
@@ -1850,6 +1856,8 @@ export function sanitizeAndClampCardData(cardData) {
     attack: atk,
     defense: def,
     hp,
+    races,
+    race,
     skill: finalSkill,
     // ⚠️ `skills` 배열도 **반드시 함께** 갱신한다.
     //    🐛 예전에는 `...cardData`가 원본 `skills`를 그대로 흘려보내서

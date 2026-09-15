@@ -945,7 +945,7 @@ ${activationCostGuide()}
   //   ⚠️ 이미지 생성보다 **먼저** 교정해야 일러스트도 올바른 속성으로 그려진다.
   // 🧬 종족도 여기서 정제한다 — 이미지 생성보다 **먼저**여야 종족 태그가 일러스트에 실린다.
   //    (규칙 7과 같은 사정: 생성 경로가 셋이라 한 곳만 걸면 나머지가 샌다)
-  const raceFix = coerceCardRaces(themeObj, { races: llmRaces });
+  const raceFix = coerceCardRaces(themeObj, { races: llmRaces }, cardType);
   const cardRaces = raceFix.races;
   if (raceFix.changed) console.info('[카드팩] 종족: ' + raceFix.reason);
 
