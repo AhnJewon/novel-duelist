@@ -1,6 +1,7 @@
 // config.js - 게임 상수 및 설정
 import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
 import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
+import { STRUCTURE_CAP } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
 import { canHaveRaces } from './races.js';   // 🏞️ 건축물은 필드라 종족이 없다 (DECISIONS #172 — races.js는 import 0)
 import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
 import { canSeedCycle, canHostCycle, readCycleRole, CYCLE_ROLES, CYCLE_ROLE_KEYS } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
@@ -171,6 +172,15 @@ export const EFFECT_COSTS = {
   //
   // 💀 파괴 — 체력과 무관하게 없앤다. 큰 소환수일수록 이득이 커서 비싸다.
   destroy:           { cost: 5, minRarity: 'epic',      label: '파괴' },
+  // 🧨 **필드 전용** 제거 (DECISIONS #174). 건축물은 공격으로 못 부수므로 대응 수단은 카드뿐이다.
+  //    ⚠️ 좁은 제거는 **싸다** — 상대가 필드를 안 깔았으면 死카드이기 때문이다(TCG 정석).
+  //       범용 destroy(5마나 epic)와 값이 같으면 이 효과가 존재할 이유가 없다.
+  //    ⚠️ 커먼도 쓸 수 있어야 한다 — 대응 수단이 등급에 갇히면 "너무 좋은 건축물"을
+  //       레어 이상 덱만 처리할 수 있게 된다.
+  destroyStructure:  { cost: 2, minRarity: 'common',    label: '필드 파괴' },
+  //    🚫 무효화는 **자리를 차지한 채** 남긴다 — 유저 안: "무의미하게 자리를 차지".
+  //       파괴는 상대가 새로 깔 자리를 비워 주지만, 무효화는 그 칸을 죽은 카드로 막는다.
+  disableStructure:  { cost: 2, minRarity: 'common',    label: '필드 무효화' },
   // 🔍 덱 서치 — 드로우보다 강하다(무엇이 올지 고를 수 있다)
   searchDeck:        { cost: 3, minRarity: 'rare',      label: '덱 서치' },
   // 🃏 패 파기 — 상대 손패 무작위 1장. 보스 파워 카드가 쓰던 효과인데 보스 전용 해석기에만
@@ -233,6 +243,9 @@ export const EFFECT_MAGNITUDE = {
   searchDeck:        { read: s => s.searchDeck || 0,                              perUnit: 1 },
   summonToken:       { read: s => s.summonToken || 0,                             perUnit: 1 },
   destroy:           { read: s => s.destroy || 0,                                 perUnit: 1 },
+  // 🧨 필드 전용 제거 — 개수가 곧 단위다 (2개를 지우면 두 배 값)
+  destroyStructure:  { read: s => s.destroyStructure || 0,                        perUnit: 1 },
+  disableStructure:  { read: s => s.disableStructure || 0,                        perUnit: 1 },
   manaGain:          { read: s => s.manaGain || 0,                                perUnit: 1.5 },
   invulnerableTurns: { read: s => s.invulnerableTurns || 0,                        perUnit: 1 },
   // 확률·비율 계열은 0~1로 저장된다. 100을 곱해 퍼센트로 읽는다.
@@ -1179,6 +1192,9 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
   if (skill.discardCard) parts.push('상대 손패 1장 파기');
   // 🆕 파괴·서치·토큰 소환 (DECISIONS #85)
   if (skill.destroy > 0) parts.push(`${tgt} 파괴`);
+  // 🧨 필드 전용 제거 — 대상이 "상대 필드"로 고정이라 tgt를 쓰지 않는다 (DECISIONS #174)
+  if (skill.destroyStructure > 0) parts.push(`상대 필드 ${skill.destroyStructure}개 파괴`);
+  if (skill.disableStructure > 0) parts.push(`상대 필드 ${skill.disableStructure}개 무효화 (자리는 남는다)`);
   if (skill.searchDeck > 0) parts.push(`덱에서 카드 ${skill.searchDeck}장 서치`);
   if (skill.summonToken > 0) parts.push(`토큰 ${skill.summonToken}체 소환 (4/2/10)`);
   if (skill.doubleCastNext) parts.push('다음 카드 2연속 발동');
@@ -1473,6 +1489,10 @@ function fixTargetSide(skill) {
   const harmful = (skill.damage || 0) > 0
     || (skill.attackDown || 0) > 0
     || (skill.destroy || 0) > 0
+    // 🧨 필드 전용 제거도 해로운 효과다 (DECISIONS #174) — 빠뜨리면 `targetSide`가
+    //    'self'로 남아 **내 필드를 부수는** 카드가 만들어진다 (규칙 31).
+    || (skill.destroyStructure || 0) > 0
+    || (skill.disableStructure || 0) > 0
     || !!skill.silence
     || harmfulStatus;
   const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || beneficialStatus;
@@ -1697,6 +1717,13 @@ export function sanitizeAndClampCardData(cardData) {
   //    ⚠️ 파괴 상한은 상대 전장 슬롯(3)을, 소환 상한은 내 슬롯(4)을 넘지 않는다.
   if (skill.destroy !== undefined && skill.destroy > 0) {
     skill.destroy = Math.min(3, Math.max(1, parseInt(skill.destroy) || 0));
+  }
+  // 🧨 필드 제거는 **필드 존 칸 수**를 넘을 이유가 없다 (상한 2)
+  if (skill.destroyStructure !== undefined && skill.destroyStructure > 0) {
+    skill.destroyStructure = Math.min(STRUCTURE_CAP, Math.max(1, parseInt(skill.destroyStructure) || 0));
+  }
+  if (skill.disableStructure !== undefined && skill.disableStructure > 0) {
+    skill.disableStructure = Math.min(STRUCTURE_CAP, Math.max(1, parseInt(skill.disableStructure) || 0));
   }
   if (skill.searchDeck !== undefined && skill.searchDeck > 0) {
     skill.searchDeck = Math.min(3, Math.max(1, parseInt(skill.searchDeck) || 0));

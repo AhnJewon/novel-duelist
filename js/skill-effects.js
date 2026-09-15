@@ -497,6 +497,35 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     game.playerMinions = removeDead(game.playerMinions);
   }
 
+  // 🧨 필드 전용 제거 (DECISIONS #174) — 파괴와 무효화.
+  //    건축물은 공격으로 못 부수므로 **이게 유일한 대응 수단**이다. 그래서 좁고 싸다.
+  //    ⚠️ 지정(`picked`)이 없어도 알아서 상대 필드를 찾는다 — "필드를 찍어라"를 강요하면
+  //       봇·함정 경로에서 조용히 불발한다 (규칙 143과 같은 사정).
+  //    ⚠️ 대상이 없으면 **아무 일도 하지 않는다** — 헛발동은 로그만 더럽힌다 (규칙 212).
+  const 필드제거 = (count, mode) => {
+    const T = resolveEffectTargets(game, skill, opts.picked, { allowAoe });
+    const 지정필드 = (T.explicit ? T.minions : []).filter(m => m && m.cardType === 'structure');
+    const 상대필드 = (game.bossMinions || []).filter(m => m && m.cardType === 'structure');
+    const targets = (지정필드.length > 0 ? 지정필드 : 상대필드).slice(0, Math.max(1, count));
+    if (targets.length === 0) return;
+    for (const e of targets) {
+      if (mode === 'destroy') {
+        e.currentHp = 0;
+        addBattleLog(`<span class="text-red-400 font-black">🧨 [${cardName}] ➔ 필드 [${escapeHtml(e.name)}] 파괴!</span>`);
+      } else {
+        // 🚫 무효화는 **자리를 차지한 채** 남긴다 (유저 안). 패시브·오라가 멎고 껍데기만 남는다.
+        e.disabled = true;
+        addBattleLog(`<span class="text-purple-300 font-bold">🚫 [${cardName}] ➔ 필드 [${escapeHtml(e.name)}]의 효과가 멎었습니다 (자리는 그대로).</span>`);
+      }
+    }
+    if (mode === 'destroy') {
+      game.bossMinions = removeDead(game.bossMinions);
+      game.playerMinions = removeDead(game.playerMinions);
+    }
+  };
+  if (skill.destroyStructure > 0) 필드제거(skill.destroyStructure, 'destroy');
+  if (skill.disableStructure > 0) 필드제거(skill.disableStructure, 'disable');
+
   // 🔍 덱 서치 — 덱에서 **같은 카드군**을 우선으로 찾아 패로 가져온다.
   //    드로우와 다른 점: 무엇이 올지 고를 수 있다는 것. 그래서 값이 더 비싸다.
   if (skill.searchDeck > 0 && Array.isArray(game.playerDeck) && Array.isArray(game.playerHand)) {

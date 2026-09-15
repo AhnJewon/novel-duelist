@@ -69,9 +69,24 @@ export { readDirectAttack } from './card-keywords.js';
  * 예외는 `directAttack`을 가진 카드뿐이다 — 값을 치르고 사는 능력이다.
  */
 export function canAttackFace(defenderMinions, attacker) {
-  const alive = (defenderMinions || []).filter(m => m && m.currentHp > 0);
+  // 🏞️ 필드(건축물)는 **벽이 아니다** (DECISIONS #174). 공격으로 부술 수 없게 한 짝으로,
+  //    본체를 막지도 못한다 — 안 그러면 부술 수 없는 벽이 되어 판이 멈춘다.
+  const alive = attackableMinions(defenderMinions);
   if (alive.length === 0) return true;
   return readDirectAttack(attacker);
+}
+
+/**
+ * ⚔️ **공격으로 칠 수 있는** 대상만 추린다 — 살아 있고 필드가 아닌 것.
+ *
+ * 유저 결정(DECISIONS #174): 건축물은 공격으로 못 부수고 **카드 효과로만** 제거한다.
+ * 그래야 "건축물 전용 파괴·무효화" 카드가 값을 한다 — 공격으로 되는 일을 카드 한 장 써서
+ * 할 이유가 없기 때문이다.
+ * ⚠️ 효과 피해는 그대로 들어간다(`selectFrontTarget`·광역). 무적이 아니라 **공격 대상이
+ *    아닐 뿐**이다.
+ */
+function attackableMinions(minions) {
+  return (minions || []).filter(m => m && m.currentHp > 0 && !isStructureEntity(m));
 }
 
 // 🤖 보스의 판단(카드·대상 선택, 램프 BOSS_RAMP, 콤보 스텝, 격노)은 boss-ai.js에 있다.
@@ -969,8 +984,16 @@ export function createMinionFieldElement(entity, slotIdx, synergyInfo = null) {
       }</div>`
     : '';
 
+  // 🚫 무효화된 필드 — 자리는 차지하되 효과가 멎었다는 것이 **보여야** 한다 (규칙 71).
+  //    안 보이면 "왜 오라가 안 붙지"를 버그로 읽는다.
+  const sealedTag = entity.disabled
+    ? `<div class="absolute inset-0 bg-slate-950/75 flex flex-col items-center justify-center font-black text-purple-300 text-[11px] z-20 gap-0.5">
+         <span>🚫 무효화</span><span class="text-[8px] text-slate-400 font-bold">자리만 차지</span>
+       </div>`
+    : '';
+
   div.innerHTML = `
-    ${frozenTag}${statusTag}
+    ${frozenTag}${statusTag}${sealedTag}
     <div class="flex items-center justify-between z-10 text-[11px] font-black">
       <span class="truncate text-slate-100 flex items-center gap-1">${typeTag} ${entity.name}</span>
       <span>${typeIcon}</span>
@@ -1389,7 +1412,8 @@ export function attackWithMinion(slotIdx) {
     return;
   }
 
-  const pickable = (state.bossMinions || []).filter(m => m && m.currentHp > 0);
+  // 🏞️ 필드는 공격 후보가 아니다 (DECISIONS #174) — 목록에 두면 누를 수 있는데 아무 일도 안 난다
+  const pickable = attackableMinions(state.bossMinions);
 
   // 🏟️ 전장이 비어 있을 때만 본체를 노릴 수 있다 (directAttack은 예외).
   const keys = pickable.map(m => `foe:${state.bossMinions.indexOf(m)}`);
@@ -1455,9 +1479,21 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
     targetKey = forced.key;
   }
 
+  // 🏞️ 필드를 지목했으면 **해결 지점에서** 돌린다 (DECISIONS #174, 규칙 49 — UI 목록만 막으면
+  //    PvP 재생·봇 경로가 뚫린다). 대상 미지정(null)과 같은 취급으로 떨어뜨린다.
+  if (typeof targetKey === 'string' && targetKey.startsWith('foe:')) {
+    const picked = foe.minions[parseInt(targetKey.split(':')[1], 10)];
+    if (isStructureEntity(picked)) {
+      if (side.key === SIDE_PLAYER) {
+        addBattleLog(`<span class="text-amber-300">🏞️ [${escapeHtml(picked.name)}]은(는) 필드라 공격으로 부술 수 없습니다 — 카드 효과로 처리하세요.</span>`);
+      }
+      targetKey = null;
+    }
+  }
+
   // 🏟️ 전장이 비어야 본체 — 양 진영에 강제. 🗑️ 도발 리다이렉트는 없다 (DECISIONS #84).
   if (targetKey === 'face' && !canAttackFace(foe.minions, entity)) {
-    const redirect = selectFrontTarget(foe.minions);
+    const redirect = selectFrontTarget(attackableMinions(foe.minions));
     if (redirect) {
       if (side.key === SIDE_PLAYER) {
         addBattleLog(`<span class="text-amber-300">🏟️ 상대 전장에 소환수가 있어 본체를 칠 수 없습니다 — [${escapeHtml(redirect.name)}]을(를) 먼저 처리하세요.</span>`);
@@ -1467,7 +1503,7 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
   }
   // 대상 미지정 — 규칙대로: 본체를 칠 수 있으면(전장 비었거나 directAttack) 본체, 아니면 최전방
   if (!targetKey) {
-    const front = selectFrontTarget(foe.minions);
+    const front = selectFrontTarget(attackableMinions(foe.minions));
     targetKey = (front && !canAttackFace(foe.minions, entity)) ? `foe:${foe.minions.indexOf(front)}` : 'face';
   }
 
@@ -1497,7 +1533,8 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
     //    아군을 치는 경로는 매혹 계열만 만든다. 일반 공격은 여전히 상대만 노린다.
     const owner = String(targetKey).startsWith('ally:') ? side : foe;
     // 고른 뒤 함정 등으로 판이 바뀌었을 수 있다 — 없으면 규칙대로 최전방, 그것도 없으면 본체
-    const target = (owner.minions || [])[idx] || (owner === foe ? selectFrontTarget(foe.minions) : null);
+    //    🏞️ 폴백도 **공격 가능한 것**에서만 고른다 — 필드로 떨어지면 안 부서지는 것을 치게 된다
+    const target = (owner.minions || [])[idx] || (owner === foe ? selectFrontTarget(attackableMinions(foe.minions)) : null);
     if (!target) {
       dealFaceDamage(foe, finalAtk, { source: entity.name, attacker: side });
     } else {
@@ -1723,7 +1760,8 @@ export function playerEndTurn() {
 function collectAuras(side = sides.player) {
   const out = [];
   (side.minions || []).forEach(e => {
-    if (!e || e.cardType !== 'structure' || e.currentHp <= 0) return;
+    // 🚫 무효화된 필드는 껍데기다 — 자리는 차지하되 오라를 주지 않는다 (DECISIONS #174)
+    if (!e || e.cardType !== 'structure' || e.currentHp <= 0 || e.disabled) return;
     const p = e.skills && e.skills[0] && e.skills[0].passiveEffect;
     if (p && p.aura) out.push({ src: e, ...p.aura });
   });
@@ -1905,7 +1943,7 @@ function sideLabel(side) {
  */
 export function triggerStructureEndTurnPassives(side = sides.player) {
   side.minions.forEach(entity => {
-    if (entity.cardType === 'structure' && entity.skills && entity.skills[0] && entity.skills[0].passiveEffect) {
+    if (entity.cardType === 'structure' && !entity.disabled && entity.skills && entity.skills[0] && entity.skills[0].passiveEffect) {
       const p = entity.skills[0].passiveEffect;
       if (p.endTurnShield) {
         side.shield += p.endTurnShield;
@@ -1927,7 +1965,7 @@ export function triggerStructureEndTurnPassives(side = sides.player) {
 /** 건축물 턴 시작 패시브 — **양 진영 공용** (마나 공급 등) */
 export function triggerStructureStartTurnPassives(side = sides.player) {
   side.minions.forEach(entity => {
-    if (entity.cardType === 'structure' && entity.skills && entity.skills[0] && entity.skills[0].passiveEffect) {
+    if (entity.cardType === 'structure' && !entity.disabled && entity.skills && entity.skills[0] && entity.skills[0].passiveEffect) {
       const p = entity.skills[0].passiveEffect;
       if (p.manaPerTurn) {
         side.mana = Math.min(10, side.mana + p.manaPerTurn);
@@ -2361,7 +2399,10 @@ function resolveForcedTarget(side, foe, entity) {
   // 진영별 대상 키: 상대 소환수는 foe:N, 내 소환수는 ally:N (공격은 상대만 치는 게 기본이라
   // 아군 지정은 'oppositeRole'에서만 나온다)
   const asKey = (owner, idx) => (owner.key === foe.key ? `foe:${idx}` : `ally:${idx}`);
-  const alive = (arr) => (arr || []).map((m, i) => ({ m, i })).filter(x => x.m && x.m.currentHp > 0);
+  // 🏞️ 강제 대상도 **공격할 수 있는 것**에서만 고른다 (DECISIONS #174).
+  //    필드를 지목하면 그 소환수는 아무것도 못 치는 셈이 된다 — 매혹은 봉쇄가 아니다.
+  const alive = (arr) => (arr || []).map((m, i) => ({ m, i }))
+    .filter(x => x.m && x.m.currentHp > 0 && !isStructureEntity(x.m));
 
   if (rule.mode === 'source') {
     for (const owner of [foe, side]) {

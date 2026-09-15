@@ -406,6 +406,7 @@ ${buildNamingRule(targetType, rollNameShape(targetType))}
   maxHpGain(본체 최대 체력 증가 — 영구)
   statusEffect(stun/freeze/corrosion/burn/shock/poison/vulnerable)
   destroy(적 소환수 파괴 — 체력 무관, 1~3체) · searchDeck(덱에서 카드 서치, 1~3장)
+  destroyStructure(상대 **필드** 파괴 1~2) · disableStructure(상대 필드 무효화 1~2 — 자리는 남는다)
   summonToken(4/2/10 토큰 소환, 1~3체)
 
 💫 STATUS EFFECT — 각각 하는 일이 다르다. value(위력)와 duration(턴)의 뜻도 다르다:
@@ -477,6 +478,8 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "attackDown": 0-9,
     "silence": false,
     "destroy": 0-3,
+    "destroyStructure": 0-2,   // 🧨 상대 **필드(건축물)** 파괴 (소환수에는 안 통한다)
+    "disableStructure": 0-2,   // 🚫 상대 필드 무효화 (자리는 그대로, 효과만 멎는다)
     "searchDeck": 0-3,
     "summonToken": 0-3,
     "targetSide": "foe|ally|self|any",
@@ -529,7 +532,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
 - 예산을 넘으면 시스템이 자동으로 범위를 좁히거나 효과를 지운다.
   낮은 등급에 "적 전체"를 붙이면 대부분 잘려 나간다.
 🎯 targetSide는 **누구를 겨냥하는가**다. 스킬 하나에 하나만 있다.
-- 공격·디버프(damage / attackDown / silence / statusEffect / destroy) → "foe"
+- 공격·디버프(damage / attackDown / silence / statusEffect / destroy / destroyStructure / disableStructure) → "foe"
 - 남을 치유하거나 버프 → "ally"
 - 양쪽 다 고를 수 있게 하려면 → "any"
 - "self"는 **겨냥하는 효과가 하나도 없을 때만** 쓴다.
@@ -853,6 +856,9 @@ export function normalizeIncomingCardData(raw) {
   if (out.statusEffect !== undefined && s.statusEffect === undefined) s.statusEffect = out.statusEffect;
   if (out.passiveEffect !== undefined && s.passiveEffect === undefined) s.passiveEffect = out.passiveEffect;
   if (out.destroy !== undefined && s.destroy === undefined) s.destroy = out.destroy;
+  // 🧨 필드 전용 제거 — 프롬프트가 요구하면 **읽어야** 한다 (규칙 42)
+  if (out.destroyStructure !== undefined && s.destroyStructure === undefined) s.destroyStructure = out.destroyStructure;
+  if (out.disableStructure !== undefined && s.disableStructure === undefined) s.disableStructure = out.disableStructure;
   if (out.searchDeck !== undefined && s.searchDeck === undefined) s.searchDeck = out.searchDeck;
   if (out.summonToken !== undefined && s.summonToken === undefined) s.summonToken = out.summonToken;
   if (out.pierceShield !== undefined && s.pierceShield === undefined) s.pierceShield = out.pierceShield;

@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1180항목):
+전투 로직은 **하네스가 있습니다** (1205항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1347,3 +1347,14 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     옛 값이 영영 남습니다. `targetChanged`·`trapChanged`·`racesChanged`가 전부 그렇게 뒤늦게
     추가됐습니다. sanitize에 교정을 넣으면 그 축의 감지도 함께 넣으세요.
     → [DECISIONS #172](docs/DECISIONS.md)
+
+243. **필드(건축물)는 공격 대상이 아니고, 본체를 막지도 않습니다.** 판정은
+    `attackableMinions()` 한 곳 — `canAttackFace`·UI 후보·리다이렉트·기본 대상·매혹·봇이
+    전부 그걸 읽고, **해결 지점에서도** 막습니다(규칙 49). 셋이 한 묶음입니다: 공격 불가 ·
+    본체 안 막음 · **효과 피해는 들어감**. 하나라도 빠지면 부술 수 없는 벽이거나 무적이 됩니다.
+    → [DECISIONS #174](docs/DECISIONS.md)
+
+244. **좁은 제거는 싸게 매기세요.** `destroyStructure`·`disableStructure`는 2마나 커먼이고
+    범용 `destroy`는 5마나 epic입니다 — 상대가 그 카드 타입을 안 냈으면 死카드이기 때문입니다.
+    값이 같으면 좁은 효과가 존재할 이유가 없습니다. 대응 수단을 높은 등급에 가두지도 마세요.
+    → [DECISIONS #174](docs/DECISIONS.md)

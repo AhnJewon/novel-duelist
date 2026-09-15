@@ -80,6 +80,9 @@ const SKILL_BADGE_SPECS = [
   { key: 'directAttack', tone: 'purple', when: s => !!s.directAttack, label: () => '⚔️ 직접 공격' },
   // 🆕 파괴 · 덱 서치 · 토큰 소환 (DECISIONS #85)
   { key: 'destroy', tone: 'execute', when: s => s.destroy > 0, label: s => `💀 ${s.destroy}체 파괴` },
+  // 🧨 필드 전용 제거 — 화면에 보여야 덱을 짤 때 셀 수 있다 (규칙 71)
+  { key: 'destroyStructure', tone: 'execute', when: s => s.destroyStructure > 0, label: s => `🧨 필드 ${s.destroyStructure}개 파괴` },
+  { key: 'disableStructure', tone: 'purple', when: s => s.disableStructure > 0, label: s => `🚫 필드 ${s.disableStructure}개 무효화` },
   { key: 'searchDeck', tone: 'amber', when: s => s.searchDeck > 0, label: s => `🔍 덱 서치 ${s.searchDeck}` },
   { key: 'summonToken', tone: 'cyan', when: s => s.summonToken > 0, label: s => `👾 토큰 ${s.summonToken}체` }
 ];

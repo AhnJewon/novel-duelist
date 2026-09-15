@@ -132,7 +132,9 @@ export function createBossController(ops) {
 
   /** 소환수 공격 대상 — 본체를 칠 수 있으면(전장 비었거나 directAttack) 본체, 아니면 규칙대로 최전방(null) */
   function chooseAttackTarget(minion) {
-    const alive = (foe().minions || []).filter(m => m && m.currentHp > 0);
+    // 🏞️ 필드(건축물)는 공격으로 못 부순다 (DECISIONS #174) — 봇도 그걸 알아야
+    //    "필드만 남은 상대"에게 본체 공격을 간다. 안 그러면 헛스윙을 반복한다.
+    const alive = (foe().minions || []).filter(m => m && m.currentHp > 0 && m.cardType !== 'structure');
     return (alive.length === 0 || readDirectAttack(minion)) ? 'face' : null;
   }
 

@@ -2572,12 +2572,16 @@ function suiteRetaliation() {
   check(S, '본체 공격에는 반격이 없다', state.currentBoss.currentHp === 290 && state.playerMinions[0].currentHp === 20,
     `bhp=${state.currentBoss.currentHp} me=${state.playerMinions[0].currentHp}`);
 
-  // ④ 건축물은 반격하지 않는다 (공격하지 않는 것과 같은 규칙)
+  // ④ 🔄 재기준선 (DECISIONS #174): 옛 검사는 *"건축물을 때리면 반격이 없다"* 였다 —
+  //    이제 **때릴 수 없다**(필드는 공격 대상이 아니다). 반격 여부를 물을 일 자체가 없어졌고,
+  //    필드만 남았으면 그 공격은 본체로 간다.
   resetBoard({ playerMinions: [minion({ name: '내병', attack: 10, currentHp: 20, maxHp: 20 })],
     bossMinions: [minion({ name: '적탑', cardType: 'structure', attack: 0, currentHp: 30 })] });
   BE.resolveMinionAttack(0, 'foe:0');
-  check(S, '건축물(공0)은 반격하지 않는다', state.bossMinions[0].currentHp === 20 && state.playerMinions[0].currentHp === 20,
-    `tower=${state.bossMinions[0].currentHp} me=${state.playerMinions[0].currentHp}`);
+  check(S, '필드는 공격으로 맞지 않고, 그 공격은 본체로 간다',
+    state.bossMinions[0].currentHp === 30 && state.currentBoss.currentHp === 290
+    && state.playerMinions[0].currentHp === 20,
+    `tower=${state.bossMinions[0].currentHp} boss=${state.currentBoss.currentHp} me=${state.playerMinions[0].currentHp}`);
 
   // ⑤ 대칭: 상대 소환수가 내 소환수를 쳐도 내 공격력만큼 되돌아간다
   resetBoard({ playerHp: 50, playerMinions: [minion({ name: '내벽', attack: 5, currentHp: 30 })],
@@ -6148,6 +6152,7 @@ async function suiteStructureField() {
              get: () => src.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n') };
   })();
   await arsSourceNoComments.load();
+  const _valSrc = await fetch('/js/card-validator.js', { cache: 'reload' }).then(r => r.text());
 
   // ① 종족 추첨에서 건축물은 **항상 없음**이다 (예전엔 45%가 종족을 받았다)
   let 종족붙음 = 0;
@@ -6230,6 +6235,126 @@ async function suiteStructureField() {
       `유닛 ${BR.countUnits(side.minions)} / 필드 ${BR.countStructures(side.minions)}`);
     check(S, '필드 2 + 소환수 3이면 토큰 한 기가 더 들어간다',
       canPlayCard(side, 카드('unit')).ok === true, canPlayCard(side, 카드('unit')).reason);
+    BE.__test.reset();
+  }
+
+  // ⑦ ⚔️ **공격으로는 필드를 부술 수 없다** — 대신 본체를 막지도 않는다 (DECISIONS #174)
+  //    유저 결정: *"못 부순다 — 카드로만"*. 이 전제가 있어야 전용 파괴·무효화 카드가 값을 한다.
+  //    ⚠️ 막지도 못하게 하는 것이 짝이다. 안 그러면 **부술 수 없는 벽**이 된다.
+  {
+    BE.__test.reset();
+    const me = BE.__test.sides().player;
+    const foe = BE.__test.sides().boss;
+    const 공격자 = { name: '검사', cardType: 'unit', attack: 7, defense: 0, currentHp: 9, maxHp: 9, canAttack: true, statuses: {} };
+    const 필드 = { name: '요새', cardType: 'structure', attack: 0, defense: 2, currentHp: 20, maxHp: 20, statuses: {} };
+    const 적병 = { name: '적병', cardType: 'unit', attack: 2, defense: 0, currentHp: 12, maxHp: 12, statuses: {} };
+
+    me.minions = [공격자];
+    foe.minions = [필드];
+    check(S, '상대가 필드만 깔았으면 본체를 칠 수 있다 (필드는 벽이 아니다)',
+      BE.canAttackFace(foe.minions, 공격자) === true);
+    foe.minions = [필드, 적병];
+    check(S, '소환수가 하나라도 있으면 본체를 못 친다 (음성 통제)',
+      BE.canAttackFace(foe.minions, 공격자) === false);
+
+    // 대상으로 필드를 **찍어도** 필드는 맞지 않는다 — 규칙은 해결 지점에서 강제한다 (규칙 49)
+    foe.minions = [필드];
+    const 체력전 = 필드.currentHp;
+    const 본체전 = foe.hp;
+    BE.resolveMinionAttack(0, 'foe:0');
+    check(S, '필드를 지목해도 필드는 피해를 받지 않는다',
+      필드.currentHp === 체력전, `${체력전} → ${필드.currentHp}`);
+    check(S, '그 공격은 본체로 간다 (헛치지 않는다)',
+      foe.hp < 본체전, `${본체전} → ${foe.hp}`);
+
+    // 필드 + 소환수면 소환수를 친다
+    BE.__test.reset();
+    const me2 = BE.__test.sides().player, foe2 = BE.__test.sides().boss;
+    const 공격자2 = { ...공격자, canAttack: true, statuses: {} };
+    const 필드2 = { ...필드, currentHp: 20, statuses: {} };
+    const 적병2 = { ...적병, currentHp: 12, statuses: {} };
+    me2.minions = [공격자2];
+    foe2.minions = [필드2, 적병2];
+    BE.resolveMinionAttack(0, 'foe:0');   // 0번이 필드다
+    check(S, '필드를 찍으면 소환수로 넘어간다 (필드는 그대로)',
+      필드2.currentHp === 20 && 적병2.currentHp < 12,
+      `필드 ${필드2.currentHp} / 적병 ${적병2.currentHp}`);
+
+    // 🩸 효과 피해는 **그대로 들어간다** — 제거 수단이 카드뿐이라는 뜻이지 무적이 아니다.
+    //    (공격만 못 하는 것이다. 이게 없으면 필드가 진짜 무적이 되어 판이 멈춘다.)
+    const 주문시험 = (skill, opts) => {
+      BE.__test.reset();
+      const f = BE.__test.sides().boss;
+      const 벽 = { name: '요새', cardType: 'structure', attack: 0, defense: 0, currentHp: 20, maxHp: 20, statuses: {} };
+      f.minions = [벽, { name: '병사', cardType: 'unit', attack: 1, defense: 0, currentHp: 20, maxHp: 20, statuses: {} }];
+      SEF.applyPlayerSkillEffects(skill, { card: { name: '시험' }, game: state, helpers: BE.__test.helpers('player') }, opts);
+      return 벽.currentHp;
+    };
+    check(S, '광역 주문의 피해는 필드에도 들어간다 (무적이 아니다)',
+      주문시험({ damage: 6, targetSide: 'foe', targetScope: 'all', isAoeSpell: true },
+        { sourceLabel: '주문', allowAoe: true }) < 20);
+    check(S, '지정 주문으로 필드를 찍으면 들어간다 (제거 수단이 카드다)',
+      주문시험({ damage: 6, targetSide: 'foe', targetScope: 'single', targetCount: 1 },
+        { sourceLabel: '주문', picked: ['foe:0'] }) < 20);
+    BE.__test.reset();
+  }
+
+  // ⑧ 🧨 **필드 전용 파괴·무효화** (DECISIONS #174)
+  //    유저 안: *"그런 건축물 만을 대상으로 파괴나 무효화하는 식의 효과가 있어야 하지 않을까?
+  //    너무 좋은 효과의 건축물은 부수거나 아니면 무효화 시켜서 무의미하게 자리를 차지하거나"*
+  //    좁은 제거는 **싸다** — 범용 destroy(5마나 epic)와 값이 달라야 존재 이유가 생긴다.
+  {
+    check(S, '필드 파괴가 효과 표에 있다 (규칙 8)',
+      !!CFG.EFFECT_COSTS.destroyStructure, JSON.stringify(CFG.EFFECT_COSTS.destroyStructure));
+    check(S, '필드 무효화가 효과 표에 있다',
+      !!CFG.EFFECT_COSTS.disableStructure, JSON.stringify(CFG.EFFECT_COSTS.disableStructure));
+    check(S, '필드 전용 제거는 범용 파괴보다 싸다 (좁은 제거가 싸다)',
+      CFG.EFFECT_COSTS.destroyStructure.cost < CFG.EFFECT_COSTS.destroy.cost,
+      `${CFG.EFFECT_COSTS.destroyStructure.cost} vs ${CFG.EFFECT_COSTS.destroy.cost}`);
+    check(S, '커먼도 쓸 수 있다 (대응 수단이 등급에 갇히면 안 된다)',
+      CFG.EFFECT_COSTS.destroyStructure.minRarity === 'common'
+      && CFG.EFFECT_COSTS.disableStructure.minRarity === 'common');
+    // 규칙 78 — 프롬프트가 요구하는 필드는 검증기가 알아야 한다(모르면 "미구현"이라 반려한다).
+    //    ⚠️ 이름을 손으로 적어 확인하면 안 된다 — 검증기는 `EFFECT_COSTS`에서 **파생**되므로
+    //       (규칙 26) 파생이 살아 있는지를 본다. 표에 넣으면 자동으로 따라온다.
+    check(S, '검증기가 효과 표에서 파생된다 (규칙 78·26)',
+      /IMPLEMENTED_FIELDS\s*=\s*new Set\(\[\s*\.\.\.Object\.keys\(EFFECT_COSTS\)/.test(_valSrc), '파생 아님');
+
+    const 판깔기 = () => {
+      BE.__test.reset();
+      const f = BE.__test.sides().boss;
+      const 필드A = { name: '제단', cardType: 'structure', currentHp: 20, maxHp: 20, attack: 0, defense: 0, statuses: {},
+        skills: [{ passiveEffect: { aura: { attackBonus: 3 } } }] };
+      const 병사 = { name: '병사', cardType: 'unit', attack: 4, defense: 0, currentHp: 20, maxHp: 20, statuses: {} };
+      f.minions = [필드A, 병사];
+      return { f, 필드A, 병사 };
+    };
+    const 쏘기 = (skill) => SEF.applyPlayerSkillEffects(skill,
+      { card: { name: '철거' }, game: state, helpers: BE.__test.helpers('player') }, { sourceLabel: '주문' });
+
+    let { f, 필드A, 병사 } = 판깔기();
+    쏘기({ destroyStructure: 1, targetSide: 'foe' });
+    check(S, '필드 파괴는 상대 필드를 지운다 (지정하지 않아도 알아서 찾는다)',
+      !f.minions.includes(필드A), f.minions.map(m => m.name).join(','));
+    check(S, '필드 파괴는 소환수를 건드리지 않는다 (좁은 제거다)',
+      f.minions.includes(병사) && 병사.currentHp === 20);
+
+    ({ f, 필드A, 병사 } = 판깔기());
+    쏘기({ disableStructure: 1, targetSide: 'foe' });
+    check(S, '무효화된 필드는 **자리를 차지한 채** 남는다 (유저 안)',
+      f.minions.includes(필드A) && 필드A.disabled === true);
+    check(S, '무효화된 필드는 오라를 주지 않는다',
+      BE.auraAttackBonus(병사, f) === 0, BE.auraAttackBonus(병사, f));
+    ({ f, 필드A, 병사 } = 판깔기());
+    check(S, '멀쩡한 필드는 오라를 준다 (음성 통제)',
+      BE.auraAttackBonus(병사, f) === 3, BE.auraAttackBonus(병사, f));
+
+    // 대상이 없으면 헛발동하지 않는다 (규칙 212와 같은 사정 — 로그만 더럽힌다)
+    BE.__test.reset();
+    const f2 = BE.__test.sides().boss;
+    f2.minions = [{ name: '병사', cardType: 'unit', attack: 1, defense: 0, currentHp: 9, maxHp: 9, statuses: {} }];
+    쏘기({ destroyStructure: 1, targetSide: 'foe' });
+    check(S, '상대에게 필드가 없으면 아무 일도 없다', f2.minions.length === 1);
     BE.__test.reset();
   }
 }

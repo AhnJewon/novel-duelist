@@ -740,6 +740,8 @@ Return ONLY JSON:
   "attackDown": 0-9,
   "silence": false,
   "destroy": 0-3,
+  "destroyStructure": 0-2,   // 🧨 상대 **필드(건축물)** 파괴. 소환수에는 안 통한다 — 그래서 싸다
+  "disableStructure": 0-2,   // 🚫 상대 필드 무효화. 자리는 그대로 두고 효과만 멎는다
   "searchDeck": 0-3,
   "summonToken": 0-3,
   "hpTarget": "body|minion",
@@ -859,7 +861,8 @@ ${activationCostGuide()}
       for (const [key, cap] of Object.entries({
         damage: 30, shield: 24, heal: 24, multiHit: 3, drawCards: 3, manaGain: 3,
         maxHpGain: 12, damageReduction: 60, attackDown: 12,
-        destroy: 3, searchDeck: 3, summonToken: 3
+        destroy: 3, searchDeck: 3, summonToken: 3,
+        destroyStructure: 2, disableStructure: 2
       })) {
         const v = num(cardJson[key], cap);
         if (v > 0) llmEffects[key] = (key === 'multiHit') ? Math.round(v) : Math.round(v);
