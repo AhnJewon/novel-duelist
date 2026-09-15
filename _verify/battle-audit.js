@@ -5705,7 +5705,7 @@ async function runAllSuites() {
     ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
-    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['음성 통제', suiteNegativeControl]
+    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
   ];
   for (const [name, fn] of suites) {
     try { await fn(); }
@@ -6140,6 +6140,80 @@ function suiteBeneficialRouting() {
 // ============================================================
 // 11-b. 이미지 프롬프트 명세 (DECISIONS #120)
 // ============================================================
+// 11-e. 📦 모듈 계약 — 이름 import가 실제로 export되는가 (DECISIONS #175)
+// 🐛 유저 신고: `Uncaught SyntaxError: The requested module './battle-rules.js' does not
+//    provide an export named 'countUnits'`. 이 부류는 **부팅을 통째로 죽이는데**
+//    하네스 1205항목이 전부 초록이었다 — 하네스 자신도 모듈이라 안 뜰 뿐이었다.
+//    규칙 55·114·137이 전부 이 사고를 말하고 있었는데 **검사는 없었다.**
+//
+// ⚠️ 동적 import로 확인하지 않는다. `?v=`를 붙여 62개를 다시 불러오면 모듈이 **두 벌**이 되고
+//    main.js 같은 부팅 코드가 다시 돈다. 소스를 읽어 export 선언을 세는 쪽이 부작용이 없다.
+async function suiteModuleContracts() {
+  const S = '모듈 계약';
+  const files = MODULE_FILES;
+  const src = {};
+  for (const f of files) {
+    src[f] = await fetch('/js/' + f, { cache: 'reload' }).then(r => (r.ok ? r.text() : '')).catch(() => '');
+  }
+
+  /** 그 파일이 내보내는 이름 집합. 재수출(`export * from`)이 있으면 null(확인 불가). */
+  const exportsOf = (code) => {
+    if (/^\s*export\s+\*\s+from/m.test(code)) return null;
+    const out = new Set();
+    for (const m of code.matchAll(/^\s*export\s+(?:async\s+)?(?:function|class)\s+([\w$]+)/gm)) out.add(m[1]);
+    for (const m of code.matchAll(/^\s*export\s+(?:const|let|var)\s+([\w$]+)/gm)) out.add(m[1]);
+    // `export { a, b as c }` / `export { a } from './x'` — 바깥 이름(as 뒤)이 수출명이다
+    for (const m of code.matchAll(/^\s*export\s*\{([^}]*)\}/gm)) {
+      for (const raw of m[1].split(',')) {
+        const parts = raw.trim().split(/\s+as\s+/);
+        const name = (parts[1] || parts[0] || '').trim();
+        if (name) out.add(name);
+      }
+    }
+    return out;
+  };
+
+  // ① 파서 자기 검사 — 음성 통제가 없으면 "아무것도 못 찾는 파서"가 전부 통과시킨다
+  const brExports = exportsOf(src['battle-rules.js'] || '');
+  check(S, '수출 파서가 실제 이름을 찾는다',
+    !!brExports && brExports.has('countUnits') && brExports.has('SLOT_CAP'),
+    brExports ? [...brExports].join(',') : 'null');
+  check(S, '없는 이름은 못 찾는다 (음성 통제)',
+    !!brExports && !brExports.has('존재하지않는이름'));
+
+  // ② 전수 대조
+  const 깨진것 = [];
+  let 검사수 = 0, 건너뜀 = 0;
+  for (const f of files) {
+    if (!src[f]) { 깨진것.push(`${f}: 못 읽음`); continue; }
+    for (const m of src[f].matchAll(/import\s*\{([^}]+)\}\s*from\s*'\.\/([\w.-]+\.js)'/g)) {
+      const target = m[2];
+      if (src[target] === undefined) { 깨진것.push(`${f} → ${target} (그런 파일이 없다)`); continue; }
+      const names = exportsOf(src[target]);
+      if (names === null) { 건너뜀++; continue; }   // 재수출이 있으면 정적으로 못 센다
+      for (const raw of m[1].split(',')) {
+        const n = raw.trim().split(/\s+as\s+/)[0].trim();
+        if (!n) continue;
+        검사수++;
+        if (!names.has(n)) 깨진것.push(`${f} → ${target} 에 '${n}' 없음`);
+      }
+    }
+  }
+  check(S, `이름 import가 전부 실제 export다 (${files.length}파일 / ${검사수}이름)`,
+    깨진것.length === 0, 깨진것.slice(0, 5).join(' · '));
+  check(S, '검사가 실제로 돌았다 (파일 목록이 비지 않았다)', 검사수 > 300, 검사수);
+}
+
+/** 검사 대상 모듈 — 새 파일을 만들면 여기에 더한다 (디렉터리 목록을 브라우저가 못 읽는다) */
+const MODULE_FILES = ('activation-cost,ai-service,archetype-combos,archetype-identity,archetype-proposal,'
+  + 'archetype-service,audio,battle-arena,battle-engine,battle-rules,boss-ai,boss-forge,card-art,card-copies,'
+  + 'card-cropper,card-describe,card-design-roll,card-detail,card-forge,card-keywords,card-naming,card-pack,'
+  + 'card-renderer,card-sex,card-type-rules,card-user-edits,card-validator,combat-side,config,custom-overrides,'
+  + 'cycle-roles,dan-tag-gen,data,deck-builder,dom-utils,effect-targets,embedding-service,gcp-auth,'
+  + 'image-prompt-ui,image-prompt,keyword-service,korean-grammar,llm-providers,local-flavor,main,player-profile,'
+  + 'profile-ui,pvp-battle,pvp-session,pvp-transport,pvp-ui,race-service,races,rng,skill-effects,status-cycles,'
+  + 'status-effects,storage,tag-slm,targeting,trap-system,ui').split(',').map(n => n + '.js');
+
 // 11-d. 건축물 = 필드 (DECISIONS #172)
 // 유저 지적: *"건축물에도 종족이 붙는데 안붙어야 되는거 아님?"* — 맞다. 규칙 190이 이미
 //   "몸 조건은 몸을 가진 것(소환수)에만"이라고 했는데 **종족만 그 예외로 남아 있었다**.

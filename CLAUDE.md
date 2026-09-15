@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1205항목):
+전투 로직은 **하네스가 있습니다** (1209항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1358,3 +1358,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     범용 `destroy`는 5마나 epic입니다 — 상대가 그 카드 타입을 안 냈으면 死카드이기 때문입니다.
     값이 같으면 좁은 효과가 존재할 이유가 없습니다. 대응 수단을 높은 등급에 가두지도 마세요.
     → [DECISIONS #174](docs/DECISIONS.md)
+
+245. **`import { x }`가 없는 이름을 가리키면 부팅이 통째로 멈춥니다 — 하네스는 그걸 못 봅니다.**
+    하네스 자신도 모듈이라 "검사가 빨갛다"가 아니라 **아예 안 뜹니다**(규칙 114·137).
+    `모듈 계약` 스위트가 62개 모듈의 이름 import 805개를 export 선언과 대조합니다.
+    ⚠️ 동적 import로 확인하지 마세요 — `?v=`를 붙이면 모듈이 두 벌이 되고 `main.js` 부팅이
+    다시 돕니다. 소스를 읽어 세세요. 새 모듈 파일을 만들면 `MODULE_FILES`에 더하세요.
+    → [DECISIONS #175](docs/DECISIONS.md)
+
+246. **모듈을 고친 뒤 하네스가 이상하면 먼저 새로고침하세요.** 페이지가 옛 모듈과 새 모듈을
+    **섞어** 들고 있으면 무관한 검사가 빨개져 원인을 오판합니다 — 실제로 그렇게 한 번 헤맸고,
+    유저가 신고한 `does not provide an export named …`도 같은 현상이었습니다(서버는 이미
+    `no-store`를 보내고 있었습니다). → [DECISIONS #175](docs/DECISIONS.md)
