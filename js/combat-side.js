@@ -17,7 +17,7 @@
 
 import { state } from './storage.js';
 import { createStatusState } from './status-effects.js';
-import { SLOT_CAP, HAND_CAP } from './battle-rules.js';
+import { SLOT_CAP, HAND_CAP, STRUCTURE_CAP, countUnits, countStructures } from './battle-rules.js';
 
 // ============================================================
 // 🎮 전투 모드 — 라벨과 `isPvp()` 판정만 담는다
@@ -113,6 +113,7 @@ function makePlayerSide(statuses, buffs, trapZones) {
     set minions(v) { state.playerMinions = v; },
 
     get maxMinions() { return SLOT_CAP; },
+    get maxStructures() { return STRUCTURE_CAP; },
     get maxHand() { return HAND_CAP; },
 
     // 🪤 세트된 함정 — battle-engine의 모듈 지역 trapZones를 진영 시점으로 노출한다
@@ -170,6 +171,7 @@ function makeFoeSide(statuses, buffs, trapZones) {
     set minions(v) { state.bossMinions = v; },
 
     get maxMinions() { return SLOT_CAP; },
+    get maxStructures() { return STRUCTURE_CAP; },
     get maxHand() { return HAND_CAP; },
 
     get traps() { return trapZones ? trapZones[SIDE_BOSS] : []; },
@@ -210,7 +212,12 @@ export function canPlayCard(side, card) {
     return { ok: false, reason: `마나 부족 (필요 ${card.cost}, 보유 ${side.mana})` };
   }
   const type = card.cardType || 'unit';
-  if (type !== 'spell' && type !== 'trap' && side.minions.length >= side.maxMinions) {
+  // 🏞️ 소환수와 필드는 **다른 자원**을 다툰다 (DECISIONS #173).
+  //    🐛 예전엔 한 상한을 함께 써서, 건축물을 깔면 그만큼 전장이 비어 얻어맞았다.
+  if (type === 'structure' && countStructures(side.minions) >= side.maxStructures) {
+    return { ok: false, reason: `필드 존이 가득 참 (최대 ${side.maxStructures})` };
+  }
+  if (type === 'unit' && countUnits(side.minions) >= side.maxMinions) {
     return { ok: false, reason: `전장이 가득 참 (최대 ${side.maxMinions})` };
   }
   return { ok: true };

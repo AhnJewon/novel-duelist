@@ -145,7 +145,7 @@ export function coerceCardElement(theme, requestedElement) {
  * 🐛 예전엔 { player: 7, boss: 5 }로 보스만 작았다. 양 진영 한 값 — battle-rules.js가 단일 소스.
  *    (이 파일은 원래 import가 없어 순환 걱정이 없는 상수 모듈만 끌어온다)
  */
-import { HAND_CAP as HAND_LIMIT, SLOT_CAP } from './battle-rules.js';
+import { HAND_CAP as HAND_LIMIT, SLOT_CAP, countUnits } from './battle-rules.js';
 export const HAND_CAP = { player: HAND_LIMIT, boss: HAND_LIMIT };
 
 /** `deckLow` 조건의 기준. 덱이 이만큼 남으면 "막바지"다. */
@@ -330,7 +330,7 @@ export const COMBO_TRIGGERS = {
   foeBoardFull: {
     label: '상대 전장이 꽉 찼을 때',
     desc: '상대가 자리를 다 채웠을 때만 — 전개를 마친 상대를 노린다',
-    test: (ctx) => foeView(ctx).minions.length >= SLOT_CAP
+    test: (ctx) => countUnits(foeView(ctx).minions) >= SLOT_CAP
   },
   deckLow: {
     label: '내 덱이 얕을 때',

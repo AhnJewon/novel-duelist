@@ -26,7 +26,7 @@ import { isGrantableKeyword, describeCardKeyword } from './card-keywords.js';
 import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope,
          readThemeConceptKeywords,
          normalizeComboStatus } from './archetype-identity.js';
-import { SLOT_CAP, HAND_CAP } from './battle-rules.js';
+import { SLOT_CAP, HAND_CAP, countUnits } from './battle-rules.js';
 // 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
 import { isCycleStatus } from './status-cycles.js';
 import { canReceiveCycleStatus, gateFor } from './cycle-roles.js';
@@ -241,7 +241,7 @@ export const ARCHETYPE_COMBO_ACTIONS = {
     label: '특수 소환', tier: 3,
     run({ theme, card, game, helpers }) {
       const { addBattleLog, audio } = helpers;
-      if (game.playerMinions.length >= SLOT_CAP) return null;
+      if (countUnits(game.playerMinions) >= SLOT_CAP) return null;
       const id = `token-${theme.id}-${game.turnCount}-${game.playerMinions.length}`;
       game.playerMinions.push({
         id,

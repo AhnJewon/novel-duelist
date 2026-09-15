@@ -2122,8 +2122,11 @@ function suitePlayRules() {
     canPlayCard(sides.player, card({ cost: 1, cardType: 'spell' })).ok === true);
   check(S, '전장이 가득 차도 함정은 가능',
     canPlayCard(sides.player, card({ cost: 1, cardType: 'trap' })).ok === true);
-  check(S, '건축물도 전장 슬롯을 먹는다',
-    canPlayCard(sides.player, card({ cost: 1, cardType: 'structure' })).ok === false);
+  // 🔄 재기준선 (DECISIONS #173): 건축물은 이제 **필드 존**(2칸)을 따로 쓴다.
+  //    유저 지적 — 한 상한을 함께 쓰면 건축물을 깔수록 전장이 비어 얻어맞아서,
+  //    "전장 압박을 포기하고 사는 패시브"라는 나쁜 환율이 된다.
+  check(S, '전장이 가득 차도 건축물은 낼 수 있다 (필드 존은 따로다)',
+    canPlayCard(sides.player, card({ cost: 1, cardType: 'structure' })).ok === true);
 }
 
 // ============================================================
@@ -6195,6 +6198,40 @@ async function suiteStructureField() {
     /배경|풍경|지형/.test(CTR.cardTypeVisualRule('structure')), CTR.cardTypeVisualRule('structure').slice(0, 60));
   check(S, '건축물은 인물 수 0을 굴린다 (음성 통제)',
     DR.rollSubjectCount('structure') === 0);
+
+  // ⑥ 🏞️ **필드 존** — 건축물은 소환수 슬롯을 먹지 않고, 자기들끼리 2칸을 다툰다 (DECISIONS #173)
+  //    유저 지적: *"건축물을 단순 벽이 아니라 전략적으로 쓰려면 소환수랑 다르게
+  //    다른 필드에 개수가 제한되서 있어야 하는거 아니야?"*
+  check(S, '필드 존 상한 상수가 있다', BR.STRUCTURE_CAP === 2, BR.STRUCTURE_CAP);
+  {
+    BE.__test.reset();
+    const side = BE.__test.sides().player;
+    const 유닛 = (n) => ({ name: `유닛${n}`, cardType: 'unit', attack: 3, defense: 0, currentHp: 5, maxHp: 5 });
+    const 필드 = (n) => ({ name: `필드${n}`, cardType: 'structure', attack: 0, defense: 2, currentHp: 10, maxHp: 10 });
+    const 카드 = (type) => ({ name: '새 카드', cardType: type, cost: 0 });
+    side.mana = 9;
+
+    side.minions = [유닛(1), 유닛(2), 유닛(3), 유닛(4)];
+    check(S, '소환수가 꽉 차도 건축물은 낼 수 있다 (슬롯을 나눠 쓰지 않는다)',
+      canPlayCard(side, 카드('structure')).ok === true, canPlayCard(side, 카드('structure')).reason);
+    check(S, '소환수가 꽉 차면 소환수는 거절한다 (음성 통제)',
+      canPlayCard(side, 카드('unit')).ok === false);
+
+    side.minions = [필드(1), 필드(2)];
+    check(S, '필드가 2칸 차면 세 번째 건축물은 거절한다',
+      canPlayCard(side, 카드('structure')).ok === false, canPlayCard(side, 카드('structure')).reason);
+    check(S, '필드가 차 있어도 소환수는 4기까지 낼 수 있다',
+      canPlayCard(side, 카드('unit')).ok === true);
+
+    // 토큰 소환·연계는 **소환수 수**만 봐야 한다 — 필드가 자리를 먹으면 조용히 불발한다
+    side.minions = [필드(1), 필드(2), 유닛(1), 유닛(2), 유닛(3)];
+    check(S, '전장 꽉 참 판정은 소환수만 센다 (필드는 안 센다)',
+      BR.countUnits(side.minions) === 3 && BR.countStructures(side.minions) === 2,
+      `유닛 ${BR.countUnits(side.minions)} / 필드 ${BR.countStructures(side.minions)}`);
+    check(S, '필드 2 + 소환수 3이면 토큰 한 기가 더 들어간다',
+      canPlayCard(side, 카드('unit')).ok === true, canPlayCard(side, 카드('unit')).reason);
+    BE.__test.reset();
+  }
 }
 
 // 11-c. 카드팩 슬롯 추첨 — 범용 비율·카드군 가중·팩 모드 (DECISIONS #171)

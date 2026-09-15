@@ -23,7 +23,7 @@
 //      이건 버그가 아니라 **상대의 대응 수단**이다 — 감염된 소환수를 먼저 정리하면 부화를 막는다.
 
 import { applyStatus } from './status-effects.js';
-import { SLOT_CAP } from './battle-rules.js';
+import { SLOT_CAP, countUnits } from './battle-rules.js';
 
 /**
  * 사이클 표. 키는 상태이상 타입이다.
@@ -120,7 +120,7 @@ export function resolveCycleExpiry(type, ctx) {
   const slots = Array.isArray(board) ? board : null;
 
   // ② 자리가 없으면 한 턴 기다린다 — 소환이 이 사이클의 핵심이라 불발로 날리지 않는다
-  if (!slots || slots.length >= SLOT_CAP) {
+  if (!slots || countUnits(slots) >= SLOT_CAP) {
     host._cycleHold = (host._cycleHold || 0) + 1;
     if (host._cycleHold <= (p.holdTurns ?? 1)) {
       applyStatus(host.statuses, type, 1, 0);   // 같은 단계를 1턴 연장

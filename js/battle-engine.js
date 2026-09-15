@@ -39,7 +39,7 @@ import {
   registerPvpHandlers, slimCardForWire
 } from './pvp-battle.js';
 import { readDirectAttack } from './card-keywords.js';
-import { SLOT_CAP, THORNS_TURNS } from './battle-rules.js';
+import { SLOT_CAP, THORNS_TURNS, countUnits, countStructures, isStructureEntity } from './battle-rules.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // 전장 슬롯은 양 진영 동일 (battle-rules.js). 🐛 예전엔 보스만 3이었다 → DECISIONS #94
@@ -658,10 +658,14 @@ export function renderBattleUI() {
   if (bossMinionsContainer && bossMinionsField) {
     bossMinionsContainer.classList.remove('hidden');
     bossMinionsField.innerHTML = '';
-    if (state.bossMinions.length === 0) {
+    // 🏞️ 상대도 소환수 줄과 필드 줄을 나눈다 (DECISIONS #173). 인덱스는 **배열 것**이다 —
+    //    `data-target-key`가 그 인덱스를 쓰므로 다시 매기면 엉뚱한 대상을 친다.
+    const foeUnits = state.bossMinions.map((e, i) => ({ e, i })).filter(x => x.e && !isStructureEntity(x.e));
+    const foeStructs = state.bossMinions.map((e, i) => ({ e, i })).filter(x => isStructureEntity(x.e));
+    if (foeUnits.length === 0) {
       bossMinionsField.innerHTML = `<span class="text-[10px] text-slate-500 italic py-1">${isPvpActive() ? "상대 전장이 비어 있습니다." : "보스 호위병이 없습니다."}</span>`;
     } else {
-      state.bossMinions.forEach((bm, bmIdx) => {
+      foeUnits.forEach(({ e: bm, i: bmIdx }) => {
         const bmEl = document.createElement('div');
         bmEl.className = 'relative flex items-center gap-1.5 px-2 py-1 rounded-lg bg-red-950/80 border border-red-500/70 text-xs shadow-md animate-card-draw transition';
         // 🎯 공격 대상 선택에 쓰인다 (targeting.js가 이 속성을 보고 표시를 입힌다)
@@ -692,6 +696,36 @@ export function renderBattleUI() {
         // (필드에 나와 있는 카드는 이미 공개된 정보다 — 손패와 다르다)
         attachCardDetail(bmEl, bm);
         bossMinionsField.appendChild(bmEl);
+      });
+    }
+
+    // 🏞️ 상대 필드 존 — 있을 때만 줄을 연다 (빈 줄이 늘 떠 있으면 화면만 복잡해진다)
+    const foeStructRow = document.getElementById('boss-structures-row');
+    const foeStructField = document.getElementById('boss-structures-field');
+    if (foeStructRow && foeStructField) {
+      foeStructRow.classList.toggle('hidden', foeStructs.length === 0);
+      foeStructField.innerHTML = '';
+      foeStructs.forEach(({ e: st, i: idx }) => {
+        const el = document.createElement('div');
+        el.className = 'relative flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-950/70 border border-amber-600/60 text-xs shadow-md';
+        // 🎯 효과 대상으로는 지정할 수 있다 — 공격만 못 한다 (파괴·무효화 카드의 과녁)
+        el.setAttribute('data-target-key', `foe:${idx}`);
+        el.onclick = (e) => {
+          e.stopPropagation();
+          if (isTargeting()) { hideCardDetail(); pickTarget(`foe:${idx}`); }
+        };
+        el.innerHTML = `
+          <span class="text-base">🏛️</span>
+          <div class="flex flex-col text-left">
+            <span class="font-bold text-[11px] text-amber-200 truncate max-w-[90px]">${escapeHtml(st.name)}</span>
+            <div class="flex items-center gap-2 text-[10px] font-black">
+              <span class="text-emerald-400">❤️${st.currentHp}/${st.maxHp}</span>
+              ${st.defense ? `<span class="text-blue-400">🛡️${st.defense}</span>` : ''}
+            </div>
+          </div>
+        `;
+        attachCardDetail(el, st);
+        foeStructField.appendChild(el);
       });
     }
   }
@@ -749,18 +783,27 @@ export function renderBattleUI() {
     //    실제로 들어갈 자리에 뜬다. (무장해 둔 뒤 소환수가 죽어 인덱스가 줄면 생긴다)
     const armedAt = Number.isInteger(_pendingSummonSlot)
       ? Math.min(_pendingSummonSlot, state.playerMinions.length) : null;
+    // 🏞️ 소환수 줄에는 **소환수만** 그린다 — 필드(건축물)는 아래 존이 맡는다 (DECISIONS #173).
+    //    ⚠️ 배열 인덱스를 그대로 들고 간다. 공격·대상 키가 그 인덱스를 쓰므로 다시 매기면 안 된다.
+    const unitSlots = state.playerMinions
+      .map((e, i) => ({ e, i }))
+      .filter(x => x.e && !isStructureEntity(x.e));
     for (let slot = 0; slot < BATTLE_SLOTS; slot++) {
-      const entity = state.playerMinions[slot];
+      const entity = unitSlots[slot] ? unitSlots[slot].e : null;
       if (entity) {
-        fieldContainer.appendChild(createMinionFieldElement(entity, slot, synergyInfo));
+        fieldContainer.appendChild(createMinionFieldElement(entity, unitSlots[slot].i, synergyInfo));
       } else {
         // 🎯 빈 칸 중 누를 수 있는 것은 **바로 다음 자리(length)** 하나뿐이다.
         //    🐛 수정: 예전엔 빈 칸 넷이 전부 눌렸고 "여기에 배치"까지 켜졌지만, 전장이
         //       빈칸 없는 배열이라 playCard는 length로 눌러 **맨 앞/맨 뒤**에 넣었다.
         //       (빈 전장에서 4번 칸을 누르면 배지는 4번, 실제는 1번) — 화면이 거짓 약속을
         //       한 것이다. 앞자리에 끼우는 길은 소환수 카드의 왼쪽 띠(그립)다 → DECISIONS #93
-        const reachable = slot === state.playerMinions.length;
-        const armed = reachable && armedAt === slot;
+        // 🏞️ 화면의 빈 칸은 **소환수 줄**의 칸이고, 무장은 **배열 위치**다 (DECISIONS #173).
+        //    필드가 섞인 배열이라 둘을 같은 수로 비교하면 어긋난다 — 화면은 소환수 수로,
+        //    무장은 배열 끝(append 자리)으로 각각 판단한다 (규칙 87).
+        const appendAt = state.playerMinions.length;
+        const reachable = slot === unitSlots.length;
+        const armed = reachable && armedAt === appendAt;
         const emptySlot = document.createElement('div');
         emptySlot.className = `h-36 rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-xs gap-1 transition ${
           armed ? 'border-amber-400 bg-amber-500/10 text-amber-300 ring-2 ring-amber-400/60 cursor-pointer'
@@ -771,7 +814,7 @@ export function renderBattleUI() {
         if (reachable) {
           emptySlot.title = '다음 소환수는 기본으로 여기(맨 뒤)에 놓입니다. 앞자리에 끼워 넣으려면 소환수 카드의 왼쪽 띠를 누르세요.';
           emptySlot.onclick = () => {
-            _pendingSummonSlot = armed ? null : slot;
+            _pendingSummonSlot = armed ? null : appendAt;
             renderBattleUI();
           };
         } else {
@@ -781,6 +824,37 @@ export function renderBattleUI() {
       }
     }
   }
+
+  // 🏞️ 내 필드 존 — 건축물 전용 2칸 (DECISIONS #173).
+  //    소환수 줄과 **같은 배열**을 그리지만 자원이 달라 줄을 나눈다. 인덱스는 배열 것을 쓴다.
+  const structureField = document.getElementById('player-structures-field');
+  if (structureField) {
+    structureField.innerHTML = '';
+    const built = state.playerMinions
+      .map((e, i) => ({ e, i }))
+      .filter(x => isStructureEntity(x.e));
+    for (let slot = 0; slot < sides.player.maxStructures; slot++) {
+      if (built[slot]) {
+        structureField.appendChild(createMinionFieldElement(built[slot].e, built[slot].i, synergyInfo));
+      } else {
+        const empty = document.createElement('div');
+        empty.className = 'h-[84px] w-[128px] rounded-xl border-2 border-dashed border-amber-900/50 bg-black/20 text-amber-900/80 flex flex-col items-center justify-center text-[11px] gap-1';
+        empty.innerHTML = `<i data-lucide="landmark" class="w-5 h-5 opacity-40"></i><span>빈 필드</span>`;
+        empty.title = '건축물은 여기에 놓입니다. 소환수 슬롯과 자리를 다투지 않습니다.';
+        structureField.appendChild(empty);
+      }
+    }
+    const cntEl = document.getElementById('structure-count');
+    if (cntEl) cntEl.innerText = String(built.length);
+    const capEl = document.getElementById('structure-cap');
+    if (capEl) capEl.innerText = String(sides.player.maxStructures);
+  }
+  // 🐛 `#minion-count`는 **아무도 갱신하지 않아** 늘 0이었다 (죽은 표시 — 규칙 92와 같은 사정).
+  //    필드 카운터를 만드는 김에 함께 살린다. 소환수만 센다(필드는 다른 존이다).
+  const unitCntEl = document.getElementById('minion-count');
+  if (unitCntEl) unitCntEl.innerText = String(countUnits(state.playerMinions));
+  const unitCapEl = document.getElementById('minion-cap');
+  if (unitCapEl) unitCapEl.innerText = String(sides.player.maxMinions);
 
   // 플레이어 스탯
   const phpText = document.getElementById('player-hp-text');
@@ -1137,16 +1211,22 @@ export function playCardFor(side, card, { slot = null, picked = null, trusted = 
   if (side.hp <= 0 || foe.hp <= 0) return false;
   const mine = side.key === SIDE_PLAYER;
   const cardType = card.cardType || 'unit';
-  const occupies = cardType === 'unit' || cardType === 'structure';
+  // 🏞️ 자리가 꽉 찼는가 — 소환수와 필드는 **다른 상한**을 본다 (DECISIONS #173)
+  const zoneFull = cardType === 'structure'
+    ? countStructures(side.minions) >= side.maxStructures
+    : cardType === 'unit' && countUnits(side.minions) >= side.maxMinions;
 
   // 🃏 공짜 시전은 마나 검사를 건너뛴다. 전장 상한은 아래에서 그대로 걸린다.
   const check = freeCast
-    ? (occupies && side.minions.length >= side.maxMinions
-        ? { ok: false, reason: `전장이 가득 참 (최대 ${side.maxMinions})` }
+    ? (zoneFull
+        ? { ok: false, reason: cardType === 'structure'
+            ? `필드 존이 가득 참 (최대 ${side.maxStructures})`
+            : `전장이 가득 참 (최대 ${side.maxMinions})` }
         : { ok: true })
     : canPlayCard(side, card);
   if (!check.ok) {
-    if (!trusted || (occupies && side.minions.length >= side.maxMinions)) {
+    // ⚠️ 원격 상대라도 **자리가 없으면** 거절한다 — 미러 오차로 넘기면 슬롯이 넘친다
+    if (!trusted || zoneFull) {
       addBattleLog(`<span class="text-red-400">${mine ? '' : `${escapeHtml(side.name)}: `}${escapeHtml(check.reason)}</span>`);
       return false;
     }

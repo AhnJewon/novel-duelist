@@ -12,7 +12,7 @@ import { applyStatus, getIncomingDamageMultiplier, getOnHitBonusDamage, getDefen
 import { battleRng } from './rng.js';
 // 💰 활성 비용 — import 0인 모듈이라 순환이 없다 (DECISIONS #158)
 import { readActivationCost, canPayActivation, payActivation, describeActivationCost } from './activation-cost.js';
-import { SLOT_CAP, HAND_CAP, EXECUTE_MULT } from './battle-rules.js';
+import { SLOT_CAP, HAND_CAP, EXECUTE_MULT, countUnits } from './battle-rules.js';
 import { isCycleStatus } from './status-cycles.js';                 // 🔄 사이클 판정 (DECISIONS #104)
 import { canReceiveCycleStatus } from './cycle-roles.js';           // 🧬 숙주 자격 (DECISIONS #107)
 
@@ -530,7 +530,8 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     const maxSlots = SLOT_CAP;   // 양 진영 같은 값 (거울에서도 상대 전장 상한이 맞는다)
     let made = 0;
     for (let i = 0; i < skill.summonToken; i++) {
-      if (game.playerMinions.length >= maxSlots) {
+      // 🏞️ 소환수 수만 센다 — 필드(건축물)는 다른 존이라 자리를 먹지 않는다 (DECISIONS #173)
+      if (countUnits(game.playerMinions) >= maxSlots) {
         addBattleLog(`<span class="text-slate-400">전장이 가득 차 토큰을 더 소환할 수 없습니다.</span>`);
         break;
       }
