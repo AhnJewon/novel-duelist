@@ -1006,6 +1006,12 @@ async function suiteCombos() {
       { theme: { keyword: '서리', keywords: ['서리', '뇌정'] }, myNames: ['서리의 검사', '뇌정의 술사'] },
       { theme: { keyword: '서리', keywords: ['서리', '뇌정'] }, myNames: ['서리의 검사', '서리의 궁수'] }
     ],
+    // 🎨 속성 다양성 — 서로 다른 **속성**이 2종 모여야 한다 (DECISIONS #198).
+    //    키워드 다양성과 짝이지만 세는 것이 다르다: 이름이 아니라 속성이고 카드군을 안 가린다.
+    elementVariety: [
+      { myCards: [{ name: '불꽃병', element: 'fire' }, { name: '물결병', element: 'water' }] },
+      { myCards: [{ name: '불꽃병', element: 'fire' }, { name: '불씨병', element: 'fire' }] }
+    ],
     // 🎯 컨셉 키워드를 **실제로 깔았는가** (DECISIONS #153). 선언만으로는 안 터진다.
     keywordSynergy: [
       { theme: { comboKeywords: ['pierceShield'] }, myCards: [{ name: '관통병', skills: [{ pierceShield: true }] }] },
@@ -6960,6 +6966,33 @@ async function suiteEffectRequests() {
       다중.comboTrigger === 'keywordVariety' && 다중.comboScaling === 'perKeywordKind' && !다중.demoted, JSON.stringify(다중));
     check(S, '다른 축은 건드리지 않는다',
       AI.demoteKeywordVarietyAxes({ keyword: '서리', comboTrigger: 'lowHp', comboScaling: 'perAlly' }).comboTrigger === 'lowHp');
+
+    // 🎨 **속성이 여럿이면 내리지 말고 옮긴다** (DECISIONS #198)
+    //    유저: *"서로 다른 색채를 서로 다른 속성의 색채로 바꾸면 되는 거 아님? 그게 의도인 것 같은데"*
+    //    모델이 고른 것은 "다양성"이라는 축이었고 세는 대상만 틀렸다 — 죽이는 것보다 옮기는 것이 낫다.
+    const 다속성 = AI.demoteKeywordVarietyAxes({
+      keyword: '색채', keywords: ['색채'], element: 'fire',
+      elements: ['fire', 'water', 'lightning', 'holy', 'dark', 'nature'],
+      comboTrigger: 'keywordVariety', comboScaling: 'perKeywordKind' });
+    check(S, '다속성이면 속성 다양성으로 옮긴다',
+      다속성.comboTrigger === 'elementVariety' && 다속성.comboScaling === 'perElementKind', JSON.stringify(다속성));
+    check(S, '옮겼다는 것도 말한다', /속성 다양성/.test(다속성.demoted || ''), 다속성.demoted);
+    check(S, '단일 속성이면 그대로 내린다',
+      AI.demoteKeywordVarietyAxes({ keyword: '서리', elements: ['water'],
+        comboTrigger: 'keywordVariety', comboScaling: 'perKeywordKind' }).comboTrigger === 'always');
+
+    // 표에 실제로 있고, 빈 ctx에서도 죽지 않아야 한다 (규칙 200)
+    check(S, '속성 다양성 축이 표에 있다',
+      !!AI.COMBO_TRIGGERS.elementVariety && !!AI.COMBO_SCALINGS.perElementKind);
+    check(S, '빈 전장에서는 속성 다양성이 거짓이다', AI.COMBO_TRIGGERS.elementVariety.test({}) === false);
+    check(S, '빈 ctx에서도 NaN이 새지 않는다', Number.isFinite(AI.COMBO_SCALINGS.perElementKind.value(10, {})));
+    // 같은 모양의 축은 **계수가 같아야** 한쪽이 상위호환이 되지 않는다 (규칙 212)
+    check(S, '키워드·속성 다양성의 계수가 같다',
+      AI.COMBO_SCALINGS.perElementKind.value(10, {}) === AI.COMBO_SCALINGS.perKeywordKind.value(10, {}));
+    // 규칙 199 — 프롬프트 enum은 표에서 파생되므로 새 축이 자동으로 실려야 한다
+    check(S, '새 축이 프롬프트 enum에 자동으로 실린다',
+      AI.comboTriggerEnum().includes('elementVariety') && AI.comboScalingEnum().includes('perElementKind'),
+      AI.comboScalingEnum());
     // 부팅 정산이 **이미 저장된** 카드군도 고쳐야 한다 (규칙 242 — 감지 목록에 새 축을 넣을 것)
     const asrc = (await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text()))
       .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
@@ -6994,6 +7027,17 @@ async function suiteEffectRequests() {
       check(S, '키워드가 여럿이면 하나만 골라도 된다고 말한다',
         /하나만|아무거나/.test(DR.keywordInNameDirective(['메테오', '천체'], true)));
       check(S, '키워드가 없으면 아무 말도 하지 않는다', DR.keywordInNameDirective([], true) === '');
+      // 🎨 유저 제안: *"붉은 색채는 화염, 검은 색채는 어둠 이런 식으로"* — 키워드를 쪼개는
+      //    대신 **이름에서** 속성을 수식어로 붙이게 한다 (상한 3종 < 속성 6종이라 키워드로는 안 담긴다).
+      const CN = await import('/js/card-naming.js');
+      const 수식 = DR.keywordInNameDirective(['색채'], true, CN.ELEMENT_NAME_WORDS.dark);
+      check(S, '속성 낱말을 수식어로 쓰라고 안내한다', /수식어/.test(수식) && /암흑|심연|어둠/.test(수식), 수식);
+      check(S, '속성 낱말 목록은 표에서 온다 (손으로 적지 않는다)',
+        CN.ELEMENT_NAME_WORDS.dark.some(w => 수식.includes(w)));
+      check(S, '속성 낱말이 없으면 그 줄을 붙이지 않는다',
+        !/수식어/.test(DR.keywordInNameDirective(['색채'], true, [])));
+      check(S, '키워드를 안 담는 카드에는 수식 안내도 없다',
+        !/수식어/.test(DR.keywordInNameDirective(['색채'], false, CN.ELEMENT_NAME_WORDS.fire)));
     }
     // ⚠️ **강제로 끼워 넣지는 않는다** (금지사항 7b·규칙 195) — 지시만 하고 사후 재작성은 안 한다.
     check(S, '이름에 키워드를 사후에 끼워 넣지 않는다',

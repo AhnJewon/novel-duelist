@@ -293,7 +293,7 @@ export function forceTypeHead(base = '', cardType = 'unit', rand = Math.random) 
  * 속성별 이름 낱말. 앞쪽이 대표 표기이고 나머지는 LLM이 즐겨 쓰는 변형이다.
  * ⚠️ 짧은 낱말(불·물)은 넣지 않는다 — "불멸"·"물결" 같은 무관한 이름을 망친다.
  */
-const ELEMENT_NAME_WORDS = {
+export const ELEMENT_NAME_WORDS = {
   fire:      ['화염', '작열', '홍련', '염화', '业火', '불꽃', '화룡', '적염'],
   water:     ['빙결', '심해', '서리', '한파', '결빙', '수룡', '창해'],
   lightning: ['뇌명', '전격', '번개', '뇌전', '천둥', '뇌룡', '섬광'],

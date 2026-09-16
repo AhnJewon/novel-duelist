@@ -413,7 +413,28 @@ export function rollKeywordInName(rng = Math.random) {
  * @param keywords 그 카드군의 이름 키워드 전부 (여럿이면 아무거나 하나)
  * @param carry    담을 것인가 (`rollKeywordInName`이 굴린 값)
  */
-export function keywordInNameDirective(keywords = [], carry = true) {
+/**
+ * 🎨 **속성을 수식어로 붙여 키워드를 변주하게 한다** (DECISIONS #198).
+ *
+ * 유저 제안: *"색채에 속성을 앞에 붙인 걸 키워드로 하든가 — 붉은 색채는 화염,
+ *   검은 색채는 어둠 이런 식으로"*
+ *
+ * 카드군 **키워드**를 그렇게 쪼개지는 않았다. 이름 키워드는 상한이 3종인데(#152) 속성은
+ * 6종이라 담기지 않고, 늘리면 작명·병합·소속 판정이 함께 끌려간다(규칙 206·208).
+ * 대신 **이름에서** 그렇게 부르게 한다 — 비용이 0이고 효과는 유저가 말한 그대로다:
+ * 카드 이름만 보고 그 카드의 속성까지 읽힌다. 다속성 카드군에서 특히 값을 한다
+ * (`elementVariety` 연계가 눈에 보이게 된다).
+ *
+ * @param words 이 카드 속성의 한국어 낱말들 (`card-naming.js`의 표에서 온다 — 손으로 적지 않는다)
+ */
+function elementFlavorHint(words = []) {
+  const list = (words || []).filter(Boolean).slice(0, 4);
+  if (!list.length) return '';
+  return `\n  · 🎨 이 카드의 속성을 **수식어로 앞에 붙이면** 좋다 — 같은 키워드라도 속성마다\n`
+    + `    다르게 불리면 이름만 보고 속성이 읽힌다 (쓸 만한 낱말: ${list.join(' · ')}).`;
+}
+
+export function keywordInNameDirective(keywords = [], carry = true, elementWords = []) {
   const list = (keywords || []).filter(Boolean);
   if (!list.length) return '';
   // ⚠️ 조사가 받침에 따라 갈리는 문장을 쓰지 않는다 (규칙 220) — "홍련을"/"메테오를"을
@@ -425,7 +446,7 @@ export function keywordInNameDirective(keywords = [], carry = true) {
     return `\n- 🔑 이 카드의 이름에 담을 키워드: ${하나} (시스템이 정했다).\n`
       + `  · 위치는 자유다 — 접두("${list[0]}의 …")여도, 이름 **가운데**여도, 뒤여도 된다.\n`
       + `    한 카드군의 카드가 전부 "${list[0]}의 ○○"이면 그것대로 지루하다.\n`
-      + `  · 어색하게 붙이지 말고 **낱말이 뜻을 갖도록** 녹여라.`;
+      + `  · 어색하게 붙이지 말고 **낱말이 뜻을 갖도록** 녹여라.${elementFlavorHint(elementWords)}`;
   }
   return `\n- 🔑 이 카드의 이름에는 키워드를 **담지 않는다** (시스템이 정했다).\n`
     + `  · 대신 **같은 결의 낱말**로 소속이 읽히게 하라 — 이 카드군의 세계관·분위기에서\n`

@@ -22,7 +22,7 @@ import { isCycleRole } from './cycle-roles.js';   // 📜 유산 역할 (DECISIO
 import { activationCostEnum, activationCostGuide, isActivationCost } from './activation-cost.js';
 import { cardKeywordEnum } from './card-keywords.js';
 import { isCardSex } from './card-sex.js';        // ⚥ 성별 축 (DECISIONS #140)
-import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement, MAX_CARD_NAME_LEN, rollNameShape } from './card-naming.js';
+import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement, MAX_CARD_NAME_LEN, rollNameShape, ELEMENT_NAME_WORDS } from './card-naming.js';
 import { battleRng, seedBattleRng } from './rng.js';
 import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD_COPIES } from './card-copies.js';
 import { applyLlmDescription } from './card-describe.js';
@@ -824,7 +824,7 @@ ${playstyleOptionsForPrompt()}`
 ${archetypeBrief(pinnedArchetype)}
 ${playstyleGuide(pinnedArchetype, cardType)}
 - ⭐ **카드 이름과 서사를 이 카드군답게** 지어라. 이 카드군의 세계관·분위기에서 나온 카드로 읽혀야 한다.
-  · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)${keywordInNameDirective(readThemeKeywords(pinnedArchetype), keywordInName)}
+  · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)${keywordInNameDirective(readThemeKeywords(pinnedArchetype), keywordInName, ELEMENT_NAME_WORDS[element])}
 - 새 카드군을 만들지 말 것. "elementPolicy"·"elements"는 비워 둘 것 (기존 카드군의 값을 쓴다).`
         : `🔴 ARCHETYPE REUSE RULE (가장 중요 — 반드시 지킬 것):
 - 위 목록에 이미 있는 카드군과 컨셉/속성/효과가 조금이라도 겹치면, 새로 만들지 말고 그 카드군의 id를 "themeId"에 그대로 복사하고 "themeName"에도 목록의 이름을 한 글자도 바꾸지 말고 그대로 쓸 것.

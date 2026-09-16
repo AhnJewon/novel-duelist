@@ -283,6 +283,26 @@ function keywordKindsOnBoard(ctx) {
   return kws.filter(k => names.some(n => n.includes(k))).length;
 }
 
+/**
+ * 🎨 내 전장에 **서로 다른 속성**이 몇 종인가 (DECISIONS #198).
+ *
+ * 유저 지적: *"색채 그거, 서로 다른 색채를 서로 다른 **속성**의 색채로 바꾸면 되는 거 아님?
+ *   그게 의도인 것 같은데"*
+ * 맞다. [색채의 균열]의 컨셉은 *"다양한 속성의 개체를 전장에 모아 서로 다른 원소의 공명을
+ * 일으킨다"*였다. 다속성 카드군에는 **키워드 다양성이 아니라 속성 다양성**이 자연스럽다.
+ *
+ * ⚠️ 카드군을 가리지 않는다 — 전장 **전체**의 속성 종류를 센다. 소속을 따지면 다속성
+ *    카드군조차 자기 카드만으로 여러 속성을 깔아야 해서 조건이 두 겹이 된다.
+ */
+function elementKindsOnBoard(ctx) {
+  const kinds = new Set();
+  for (const m of selfView(ctx).minions) {
+    const e = m && m.element;
+    if (e) kinds.add(String(e));
+  }
+  return kinds.size;
+}
+
 function viewOf(ctx, who) {
   const g = (ctx && ctx.game) || {};
   // 뷰의 player* 필드 = 발동한 진영 자신, currentBoss/boss* = 그 상대 (이름은 유산, 의미는 self/foe)
@@ -393,6 +413,14 @@ export const COMBO_TRIGGERS = {
     label: '키워드를 2종 이상 모았을 때',
     desc: '내 전장에 이 카드군의 서로 다른 이름 키워드가 2종 이상 있을 때만 (다중 키워드 카드군용)',
     test: (ctx) => keywordKindsOnBoard(ctx) >= 2
+  },
+  // 🎨 속성 다양성 — **다속성 카드군의 축**이다 (DECISIONS #198).
+  //    키워드 다양성과 짝을 이루지만 세는 것이 다르다: 이름이 아니라 속성이고,
+  //    카드군을 가리지 않는다. "여러 색을 섞어야 강해진다"가 컨셉인 카드군을 위한 것.
+  elementVariety: {
+    label: '속성을 2종 이상 모았을 때',
+    desc: '내 전장에 서로 다른 속성의 소환수가 2종 이상 있을 때만 (다속성 카드군용)',
+    test: (ctx) => elementKindsOnBoard(ctx) >= 2
   },
   // 🎯 컨셉 키워드를 **실제로 깔았는가** (DECISIONS #153).
   //    "관통 덱 컨셉"이라고 선언만 하고 관통 카드를 안 넣으면 연계가 안 터진다 —
@@ -580,6 +608,13 @@ export const COMBO_SCALINGS = {
     desc: '내 전장에 모인 이 카드군 키워드의 종류가 많을수록 강해진다 (같은 키워드 여러 장은 1종)',
     value: (base, ctx) => base + keywordKindsOnBoard(ctx) * Math.max(3, Math.round(base * 0.5))
   },
+  // 🎨 속성 종류 수 비례 (DECISIONS #198). `perKeywordKind`와 계수가 같다 — 같은 모양의
+  //    축이고, 다른 것은 **무엇을 세느냐**뿐이다. 계수를 따로 두면 한쪽이 상위호환이 된다.
+  perElementKind: {
+    label: '모은 속성 종류 수 비례',
+    desc: '내 전장에 모인 속성의 종류가 많을수록 강해진다 (같은 속성 여러 장은 1종)',
+    value: (base, ctx) => base + elementKindsOnBoard(ctx) * Math.max(3, Math.round(base * 0.5))
+  },
   // 🎯 컨셉 키워드를 가진 카드 **수**에 비례 (DECISIONS #153).
   //    선언한 컨셉대로 덱을 짜면 보상받는다 — 관통 덱이 관통을 많이 넣을 이유가 생긴다.
   perThemeKeyword: {
@@ -663,13 +698,29 @@ export function demoteKeywordVarietyAxes(theme = {}) {
   const scaling = normalizeScaling(theme.comboScaling);
   if (readThemeKeywords(theme).length >= 2) return { comboTrigger: trigger, comboScaling: scaling };
 
-  const 내린것 = [];
+  // 🎨 **속성이 여럿이면 내리지 말고 옮긴다** (DECISIONS #198).
+  //    유저 지적: *"서로 다른 색채를 서로 다른 속성의 색채로 바꾸면 되는 거 아님?"* — 맞다.
+  //    [색채의 균열]의 컨셉은 "다양한 속성의 개체를 모아 원소의 공명을 일으킨다"였다.
+  //    모델이 고른 것은 **다양성**이라는 축이었고, 세는 대상만 틀렸다.
+  //    축을 죽이는 것보다 **옳은 축으로 옮기는** 것이 컨셉을 지킨다.
+  const 속성수 = (Array.isArray(theme.elements) ? theme.elements : [theme.element]).filter(Boolean).length;
+  const 옮길수있나 = 속성수 >= 2;
+
+  const 바뀐것 = [];
   let t = trigger, s = scaling;
-  if (t === KEYWORD_VARIETY_AXES.trigger) { t = 'always'; 내린것.push('발동조건 keywordVariety → always'); }
-  if (s === KEYWORD_VARIETY_AXES.scaling) { s = 'flat'; 내린것.push('증가방식 perKeywordKind → flat'); }
-  if (!내린것.length) return { comboTrigger: t, comboScaling: s };
+  if (t === KEYWORD_VARIETY_AXES.trigger) {
+    t = 옮길수있나 ? 'elementVariety' : 'always';
+    바뀐것.push(`발동조건 keywordVariety → ${t}`);
+  }
+  if (s === KEYWORD_VARIETY_AXES.scaling) {
+    s = 옮길수있나 ? 'perElementKind' : 'flat';
+    바뀐것.push(`증가방식 perKeywordKind → ${s}`);
+  }
+  if (!바뀐것.length) return { comboTrigger: t, comboScaling: s };
   return { comboTrigger: t, comboScaling: s,
-           demoted: `이름 키워드가 1종이라 다양성 축을 내렸습니다 (${내린것.join(', ')})` };
+           demoted: 옮길수있나
+             ? `이름 키워드는 1종이지만 속성이 ${속성수}종이라 **속성 다양성**으로 옮겼습니다 (${바뀐것.join(', ')})`
+             : `이름 키워드가 1종이라 다양성 축을 내렸습니다 (${바뀐것.join(', ')})` };
 }
 
 /** 발동 조건 판정 */
