@@ -110,10 +110,21 @@ class Handler(SimpleHTTPRequestHandler):
     # ⚠️ 쓰기 경로를 **한 파일로 못 박는다.** 경로를 인자로 받으면 그 순간 임의 파일
     #    쓰기 구멍이 된다 (이 서버는 0.0.0.0에 바인드되어 있다).
     # ⚠️ 크기 상한을 둔다 — 장부가 커져도 저장소를 채우지 않게.
-    LEDGER_FILE = '_verify/effect-requests.json'
+    # 🐛 장부만 열었더니 **한 층 위에서 같은 문제가 반복됐다**: 유저가 크롬에서 만든
+    #    카드군도 그 브라우저 안에만 있어서 함께 볼 수 없었다. 그래서 몇 가지 개발용
+    #    스냅샷을 더 연다 — 단, **열어 둔 이름만** 쓴다 (경로를 인자로 받지 않는다).
+    SNAPSHOT_FILES = {
+        'ledger': '_verify/effect-requests.json',    # 🗒️ 미구현 효과 장부 (#186·#192)
+        'archetypes': '_verify/archetypes.json',     # ⚜️ 카드군 목록 (#194)
+        'cards': '_verify/cards.json',               # 🃏 보관함 요약 (그림 제외)
+    }
     LEDGER_MAX_BYTES = 1_000_000
 
-    def _save_ledger(self):
+    def _save_ledger(self, kind='ledger'):
+        target = self.SNAPSHOT_FILES.get(kind)
+        if target is None:
+            self._json({'ok': False, 'error': '열려 있지 않은 이름입니다'}, 404)
+            return
         n = int(self.headers.get('Content-Length') or 0)
         if n <= 0 or n > self.LEDGER_MAX_BYTES:
             self._json({'ok': False, 'error': '본문 크기가 0이거나 상한(1MB)을 넘습니다'}, 413)
@@ -124,19 +135,20 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:
             self._json({'ok': False, 'error': 'JSON 이 아닙니다: %s' % e}, 400)
             return
-        if not isinstance(data, dict):
-            self._json({'ok': False, 'error': '객체여야 합니다'}, 400)
+        if not isinstance(data, (dict, list)):
+            self._json({'ok': False, 'error': '객체나 배열이어야 합니다'}, 400)
             return
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.LEDGER_FILE)
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), target)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
-        self._json({'ok': True, 'file': self.LEDGER_FILE, 'count': len(data)})
+        self._json({'ok': True, 'file': target, 'count': len(data)})
 
     # ── 시그널링 ──
     def do_POST(self):
-        if self.path.split('?')[0] == '/_verify/ledger':
-            self._save_ledger()
+        p = self.path.split('?')[0]
+        if p.startswith('/_verify/') and p[len('/_verify/'):] in self.SNAPSHOT_FILES:
+            self._save_ledger(p[len('/_verify/'):])
             return
         if not self.path.startswith('/signal/'):
             self.send_error(404)

@@ -15,7 +15,7 @@ import { toggleMute } from './audio.js';
 import { openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, initCropperDragEvents, rerollCardPromptAndTags, rerollCardImageAI, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange } from './card-cropper.js';
 import { loadArchetypes, registerNewArchetype, findMatchingArchetype, mergeDuplicateArchetypes, restoreArchetypeBackup, repairArchetypeRecords, rebalanceExistingCards, restoreCardsBackup,
   resetArchetypes, restoreArchetypeReset, writeArchetypeConcepts } from './archetype-service.js';
-import { loadEffectRequests, showEffectRequests, clearEffectRequests } from './effect-requests.js';   // 🗒️ DECISIONS #186
+import { loadEffectRequests, showEffectRequests, clearEffectRequests, exportDevSnapshot } from './effect-requests.js';   // 🗒️ DECISIONS #186·#194
 import { showKeywordInfo, closeKeywordInfoModal } from './keyword-service.js';
 import { getDust, getCopies, MAX_CARD_COPIES } from './card-copies.js';
 import { loadLocalFlavor } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (js/flavor.local.js가 있을 때만)
@@ -36,7 +36,7 @@ Object.assign(window, {
   rerollCardPromptAndTags, rerollCardImageAI,
   loadArchetypes, registerNewArchetype, findMatchingArchetype, mergeDuplicateArchetypes, restoreArchetypeBackup,
   repairArchetypeRecords, writeArchetypeConcepts, rebalanceExistingCards, restoreCardsBackup,
-  showEffectRequests, clearEffectRequests,
+  showEffectRequests, clearEffectRequests, exportDevSnapshot,
   ensureArchetypeEmbeddings, checkEmbeddingAvailable, findSimilarArchetypes,
   resetArchetypes, restoreArchetypeReset,
   showKeywordInfo, closeKeywordInfoModal,

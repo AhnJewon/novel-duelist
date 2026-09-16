@@ -6917,10 +6917,28 @@ async function suiteEffectRequests() {
 
     // 🗒️ 장부를 저장소 파일로 내보낸다 (DECISIONS #192) — 유저의 크롬 안에만 있으면 함께 볼 수 없다
     const erSrc = await fetch('/js/effect-requests.js', { cache: 'reload' }).then(r => r.text());
-    check(S, '장부를 저장소 파일로 내보낸다', /'\/_verify\/ledger'/.test(erSrc));
+    // 🔁 재기준선 (#194): 보내는 자리가 `postSnapshot` 하나로 모였다 — 문자열이 아니라
+    //    **동작**으로 잰다 (규칙 260). 개발 서버가 없는 환경에서도 던지지 않아야 한다.
+    check(S, '장부를 저장소 파일로 내보낸다', /postSnapshot\('ledger'/.test(erSrc));
     check(S, '내보내기 실패는 조용히 넘어간다 (개발 서버가 아닐 수도 있다)',
-      /catch \(e\) \{ \/\* 개발 서버가 아니면/.test(erSrc));
+      (await ER.postSnapshot('__없는이름__', { x: 1 })) === false);
     check(S, '저장할 때마다 내보낸다', /exportEffectRequests\(\);/.test(erSrc.slice(erSrc.indexOf('export async function saveEffectRequests'), erSrc.indexOf('export async function saveEffectRequests') + 400)));
+
+    // 📤 **스냅샷** (DECISIONS #194) — 장부만 열었더니 카드군에서 같은 문제가 반복됐다.
+    check(S, '개발 스냅샷을 보낼 수 있다', typeof ER.exportDevSnapshot === 'function' && typeof ER.postSnapshot === 'function');
+    // ⚠️ 카드는 **그림을 뺀 요약**만 보낸다 — base64 일러스트는 한 장에 수백 KB라 상한을 바로 넘고,
+    //    여기서 보려는 것은 그림이 아니라 설계다.
+    check(S, '카드 스냅샷에 이미지를 싣지 않는다',
+      !/imageUrl|artAdult|promptSpec/.test(erSrc.slice(erSrc.indexOf('export async function exportDevSnapshot'))),
+      '이미지 필드가 스냅샷에 들어 있다');
+    // 서버는 **열어 둔 이름만** 받는다 — 경로를 인자로 받으면 임의 파일 쓰기 구멍이 된다
+    const svSrc = await fetch('/server.py', { cache: 'reload' }).then(r => r.ok ? r.text() : '');
+    if (svSrc) {
+      check(S, '서버가 쓰기 대상을 화이트리스트로 제한한다', /SNAPSHOT_FILES\s*=\s*\{/.test(svSrc));
+      check(S, '서버가 경로를 인자로 받지 않는다',
+        !/os\.path\.join\([^)]*data\.get|data\[['"]path/.test(svSrc), '본문에서 경로를 읽는 곳이 있다');
+      check(S, '서버가 크기 상한을 둔다', /LEDGER_MAX_BYTES/.test(svSrc));
+    }
     // 🐛 로컬이냐 클라우드냐는 **크기와 다른 축**이다 (유저: "지금 쓰는 건 gemma 31b").
     //    이름에 적힌 파라미터 수가 제공자 추측보다 먼저다. 모델 목록은 두지 않는다(규칙 232).
     check(S, '모델 이름에서 파라미터 수를 읽는다',

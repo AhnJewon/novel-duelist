@@ -110,17 +110,57 @@ export function exportEffectRequests({ now = false } = {}) {
     _exportTimer = null;
     const body = JSON.stringify(store());
     if (body === _lastExport) return;      // 바뀐 게 없으면 건너뛴다
-    try {
-      const res = await fetch('/_verify/ledger', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body
-      });
-      if (res.ok) { _lastExport = body; }
-    } catch (e) { /* 개발 서버가 아니면 여기로 온다 — 정상이다 */ }
+    if (await postSnapshot('ledger', store())) _lastExport = body;
   };
   if (now) return send();
   clearTimeout(_exportTimer);
   _exportTimer = setTimeout(send, 1500);
   return Promise.resolve();
+}
+
+/**
+ * 📤 개발 서버의 **열려 있는 이름**으로 스냅샷을 보낸다 (DECISIONS #194).
+ * @returns 성공 여부. 실패는 던지지 않는다 — 개발 서버가 아닌 곳에서도 게임은 돌아야 한다.
+ */
+export async function postSnapshot(kind, data) {
+  try {
+    const res = await fetch('/_verify/' + kind, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    return res.ok;
+  } catch (e) { return false; }
+}
+
+/**
+ * 📤 **지금 브라우저의 상태를 저장소 파일로** 보낸다 (DECISIONS #194).
+ *
+ * 🐛 장부(#192)만 열었더니 한 층 위에서 같은 문제가 반복됐다 — 유저가 크롬에서 만든
+ *    카드군을 함께 볼 수가 없었다. 브라우저마다 IndexedDB가 따로이기 때문이다.
+ *
+ * ⚠️ 카드는 **그림을 뺀 요약**만 보낸다. base64 일러스트는 한 장에 수백 KB라 상한(1MB)을
+ *    바로 넘고, 무엇보다 여기서 보려는 것은 그림이 아니라 **설계**다.
+ * ⚠️ 이건 개발 편의지 백업이 아니다 — 게임의 저장은 IndexedDB 그대로다.
+ */
+export async function exportDevSnapshot() {
+  const arcs = (state.archetypesList || []);
+  const cards = (state.cardsCollection || []).map(c => ({
+    name: c.name, cardType: c.cardType, rarity: c.rarity, cost: c.cost,
+    element: c.element, themeName: c.themeName, races: c.races,
+    attack: c.attack, defense: c.defense, hp: c.hp,
+    skill: c.skill ? { description: c.skill.description, ...c.skill, passiveEffect: undefined } : null,
+    evolvesTo: c.evolvesTo, evolveCondition: c.evolveCondition, fusionMaterials: c.fusionMaterials,
+    flavorText: c.flavorText
+  }));
+  const ok = {
+    ledger: await postSnapshot('ledger', store()),
+    archetypes: await postSnapshot('archetypes', arcs),
+    cards: await postSnapshot('cards', cards)
+  };
+  const 실패 = Object.entries(ok).filter(([, v]) => !v).map(([k]) => k);
+  if (실패.length) console.warn(`[스냅샷] ⚠️ 보내지 못한 것: ${실패.join(', ')} — 개발 서버가 떠 있나요?`);
+  else console.info(`[스냅샷] 📤 카드군 ${arcs.length}개 · 카드 ${cards.length}장 · 장부 ${readEffectRequests().length}종을 _verify/ 로 보냈습니다.`);
+  return ok;
 }
 
 export async function loadEffectRequests() {
