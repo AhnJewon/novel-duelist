@@ -1027,6 +1027,41 @@ export async function writeArchetypeConcepts({ apply = false, only = null } = {}
 
 
 /**
+ * ✍️ **한 카드군의 하위 키워드를 직접 정한다** (DECISIONS #203).
+ *
+ * 유저: *"지금 있는 거는 **색채만** 내가 말한 대로 색깔 붙여서 넣고 나머지는 그대로 두고,
+ *   새로 만들어지는 것들 중 그런 컨셉을 가진 거에만 세부 키워드를 적용하고 싶은데?"*
+ *
+ * `addSubKeywords()`는 LLM에게 **맡기는** 길이고, 이건 **아는 답을 그대로 넣는** 길이다.
+ * 색채처럼 유저가 이미 갈래를 정해 둔 카드군은 모델에게 물을 이유가 없다.
+ *
+ * ⚠️ 저장 전에 `sanitizeSubKeywords`를 지난다 — 손으로 넣어도 규칙은 같다
+ *    (서로 부분 문자열 금지·한 글자 금지·기반과 같으면 금지).
+ * ⚠️ 빈 배열을 주면 **지운다** — 되돌릴 길이 있어야 한다.
+ *
+ * @example setSubKeywords('색채의 균열', ['붉은 색채','푸른 색채','노란 색채','하얀 색채','검은 색채','초록 색채'])
+ */
+export async function setSubKeywords(nameOrId, list = [], { persist = true } = {}) {
+  const a = (state.archetypesList || []).find(x => x.id === nameOrId || x.name === nameOrId);
+  if (!a) {
+    console.warn(`[카드군] ✍️ "${nameOrId}" 카드군을 찾지 못했습니다. 있는 것: `
+      + (state.archetypesList || []).map(x => x.name).join(', '));
+    return null;
+  }
+  const base = a.keyword || readThemeKeywords(a)[0] || '';
+  const subs = sanitizeSubKeywords(list, base);
+  const 버려진 = (Array.isArray(list) ? list : []).filter(k => !subs.includes(String(k).trim()));
+  if (버려진.length) {
+    console.warn(`[카드군] ✍️ 규칙에 걸려 버린 값: ${버려진.join(', ')} `
+      + '(서로 부분 문자열이거나 · 한 글자거나 · 기반 키워드와 같습니다)');
+  }
+  a.subKeywords = subs;
+  if (persist) await saveArchetypesToStorage();   // 🧪 하네스는 영속 계층을 건드리지 않는다 (규칙 122·267)
+  console.info(`[카드군] ✍️ [${a.name}]의 하위 키워드: ${subs.length ? subs.join(' · ') : '(지웠습니다)'}`);
+  return subs;
+}
+
+/**
  * 🔧 **옛 카드군에 하위 키워드를 붙인다** (DECISIONS #201·#202).
  *
  * 하위 키워드는 나중에 생겼다(#199). 이미 저장된 카드군은 `subKeywords`가 없어서

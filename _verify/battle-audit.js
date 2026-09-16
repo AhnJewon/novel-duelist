@@ -7095,6 +7095,28 @@ async function suiteEffectRequests() {
       // 🔧 **옛 카드군에 갈래를 붙이는 마이그레이션** (DECISIONS #201)
       //    갈래(#199)는 나중에 생겼다 — 이미 저장된 다속성 카드군은 축이 없어 영영 못 받는다.
       check(S, '옛 카드군에 하위 키워드를 붙이는 도구가 있다', typeof ARS.addSubKeywords === 'function');
+      // ✍️ **아는 답은 그대로 넣는 길**도 있어야 한다 (DECISIONS #203) — 유저가 이미 갈래를
+      //    정해 둔 카드군(색채)은 모델에게 물을 이유가 없다.
+      check(S, '한 카드군만 직접 지정하는 도구가 있다', typeof ARS.setSubKeywords === 'function');
+      if (typeof ARS.setSubKeywords === 'function') {
+        const 원래목록2 = state.archetypesList;
+        try {
+          const t = { id: 'th_set', name: '시험 색채', keyword: '색채', keywords: ['색채'], elements: ['fire', 'dark'] };
+          state.archetypesList = [t];
+          await ARS.setSubKeywords('시험 색채', ['붉은 색채', '검은 색채'], { persist: false });
+          check(S, '직접 지정이 저장된다', JSON.stringify(t.subKeywords) === '["붉은 색채","검은 색채"]', JSON.stringify(t.subKeywords));
+          // 손으로 넣어도 규칙은 같다 — 못 쓰는 값은 걸러진다
+          await ARS.setSubKeywords('시험 색채', ['색채', '붉은 색채', '검붉은 색채', '별'], { persist: false });
+          check(S, '손으로 넣어도 규칙이 같다 (기반·부분문자열·한 글자를 버린다)',
+            JSON.stringify(t.subKeywords) === '["붉은 색채"]', JSON.stringify(t.subKeywords));
+          // 되돌릴 길이 있어야 한다
+          await ARS.setSubKeywords('시험 색채', [], { persist: false });
+          check(S, '빈 배열로 지울 수 있다', (t.subKeywords || []).length === 0, JSON.stringify(t.subKeywords));
+          check(S, '없는 카드군은 조용히 만들지 않는다', (await ARS.setSubKeywords('없는카드군', ['가나'], { persist: false })) === null);
+        } finally {
+          state.archetypesList = 원래목록2;
+        }
+      }
       const asrc2 = (await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text()))
         .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
       const mig = asrc2.slice(asrc2.indexOf('export async function addSubKeywords'));
