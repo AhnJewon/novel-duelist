@@ -14,7 +14,7 @@ import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptions
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (DECISIONS #179)
-import { readThemeKeywords, readArchetypeConcept, keywordVariantFor } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206) · 📝 자연어 설계 컨셉 (#183)
+import { readThemeKeywords, readArchetypeConcept, readSubKeywords } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206) · 📝 자연어 설계 컨셉 (#183)
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
@@ -34,7 +34,7 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, PACK_PROPOSE_SLOT_CHANCE,
          rollElementPolicy, rollElementSet, elementPolicyDirective,
-         rollKeywordInName, keywordInNameDirective, rollKeywordVariantAxis, keywordVariantDirective, newArchetypeNameDirective } from './card-design-roll.js';
+         rollKeywordInName, keywordInNameDirective, subKeywordDirective, newArchetypeNameDirective } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { readProposedEffects } from './card-validator.js';   // 🗒️ 제안된 효과 읽기 (DECISIONS #191)
@@ -415,7 +415,6 @@ export async function openBoosterPack(fastMode = false) {
     const 정책 = 창작 ? rollElementPolicy() : null;
     const 정책속성 = 창작 ? rollElementSet(정책, element, theme.elements) : [];
     // 🔤 파생형 축 — 다속성일 때만 (DECISIONS #199). 「HERO」 밑 「E・HERO」식 갈래다.
-    const 파생축 = 창작 ? rollKeywordVariantAxis(정책) : null;
     if (evolveRole) cardType = 'unit';
 
     // 🐛 수정: 예전에는 컨셉을 cardType과 **무관하게** 골랐다.
@@ -462,7 +461,7 @@ export async function openBoosterPack(fastMode = false) {
         // 🎨 새 카드군의 속성 정책·속성 집합도 코드가 굴린다 (DECISIONS #190)
         elementPolicy: 창작 ? 정책 : null,
         elementSet: 창작 ? 정책속성 : [],
-        keywordVariantAxis: 창작 ? 파생축 : null
+        // 🔤 하위 키워드는 굴리지 않는다 — 컨셉이 부를 때만 LLM이 짓는다 (DECISIONS #202)
       }];
   };
 
@@ -702,7 +701,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
  * ⚠️ 중복 뽑기도 여기서 판정한다(LLM을 아예 안 부른다).
  */
 async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], keywordVariantAxis = null } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [] } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -776,7 +775,7 @@ ${themeKeywordCountDirective(themeKeywordCount)}
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
 - "themeConcept", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).
-${elementPolicyDirective(elementPolicy, elementSet)}${keywordVariantDirective(keywordVariantAxis, elementSet)}${newArchetypeNameDirective(keywordVariantAxis === 'element' && elementSet.length >= 2, element)}
+${elementPolicyDirective(elementPolicy, elementSet)}${subKeywordDirective()}${newArchetypeNameDirective(true)}
 - 📝 **"themeConcept"에 이 카드군이 무엇인지 자연어 2~4문장으로 써라.** 이 글이 카드군의 정체성이고,
   앞으로 이 카드군의 카드를 만들 때마다 그대로 다시 읽힌다 — 여기 적은 것이 곧 다음 카드들이다.
   담을 것: ① 어떤 존재들인가 ② 덱으로서 무엇을 하는가 ③ 카드끼리 **어떻게 시너지를 내는가**
@@ -827,7 +826,7 @@ ${playstyleOptionsForPrompt()}`
 ${archetypeBrief(pinnedArchetype)}
 ${playstyleGuide(pinnedArchetype, cardType)}
 - ⭐ **카드 이름과 서사를 이 카드군답게** 지어라. 이 카드군의 세계관·분위기에서 나온 카드로 읽혀야 한다.
-  · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)${keywordInNameDirective(readThemeKeywords(pinnedArchetype), keywordInName, ELEMENT_NAME_WORDS[element], keywordVariantFor(pinnedArchetype, element))}
+  · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)${keywordInNameDirective(readThemeKeywords(pinnedArchetype), keywordInName, ELEMENT_NAME_WORDS[element], readSubKeywords(pinnedArchetype))}
 - 새 카드군을 만들지 말 것. "elementPolicy"·"elements"는 비워 둘 것 (기존 카드군의 값을 쓴다).`
         : `🔴 ARCHETYPE REUSE RULE (가장 중요 — 반드시 지킬 것):
 - 위 목록에 이미 있는 카드군과 컨셉/속성/효과가 조금이라도 겹치면, 새로 만들지 말고 그 카드군의 id를 "themeId"에 그대로 복사하고 "themeName"에도 목록의 이름을 한 글자도 바꾸지 말고 그대로 쓸 것.
@@ -925,7 +924,7 @@ Return ONLY JSON:
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
   ${proposeEffectSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel))}
   "themeConcept": "신규 카드군일 때만: 이 카드군이 무엇인지 자연어 2~4문장 (존재·덱의 역할·카드 간 시너지·그림의 공통 인상)",
-  "keywordVariants": [{"element": "fire", "label": "…"}],   // 신규 다속성 카드군에 갈래를 두라고 지시받았을 때만
+  "subKeywords": ["갈래1", "갈래2"],   // 선택 — 컨셉이 여러 갈래로 나뉠 때만 (예: 천체 → 메테오·유성)
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],
   "comboTrigger": "${comboTriggerEnum()}",
@@ -1061,11 +1060,11 @@ ${activationCostGuide()}
  * 카드군·종족 등록처럼 **공유 상태를 쓰는 일은 전부 여기**에 있다(순차 실행이 보장된다).
  */
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], keywordVariantAxis = null } = {}, planned = null) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [] } = {}, planned = null) {
 
   const plan = planned || await planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline,
     loadingLabel, progressText, cardIndex, packThemeName,
-    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint, evolveCondition, proposeMode, elementPolicy, elementSet, keywordVariantAxis });
+    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint, evolveCondition, proposeMode, elementPolicy, elementSet });
   if (plan.dup) return plan.dup;
   const { caps, cost, atk: rolledAtk, def: rolledDef, hp: rolledHp, spellDmg } = plan.nums;
   let atk = rolledAtk, def = rolledDef, hp = rolledHp;
@@ -1237,8 +1236,7 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
           elementPolicy: elementPolicy || cardJson.elementPolicy,
           elements: (elementSet && elementSet.length) ? elementSet : cardJson.elements,
           // 🔤 파생형 축도 코드가 굴린 값이 이긴다 (DECISIONS #199)
-          keywordVariantAxis,
-          keywordVariants: cardJson.keywordVariants,   // 🔤 LLM이 지은 갈래 이름 (규칙 42)
+          subKeywords: cardJson.subKeywords,   // 🔤 LLM이 지은 하위 키워드 (규칙 42)
           themeComboDesc: cardJson.themeComboDesc,
           synergy: { desc: cardJson.themeComboDesc || `[${cardJson.themeName}] 테마 상호 연계` }
         });

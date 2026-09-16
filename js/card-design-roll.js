@@ -409,32 +409,30 @@ export function rollKeywordInName(rng = Math.random) {
 }
 
 /**
- * 🔤 파생형 이름을 **LLM이 카드군마다 짓게** 한다 (DECISIONS #199).
+ * 🔤 **하위 키워드** — 컨셉이 부를 때만 LLM이 짓는다 (DECISIONS #202).
  *
- * 🐛 처음엔 색 낱말 표(붉은·푸른·검은)를 박았다가 유저가 잡았다 — *"그건 색채를 위한 거잖아.
- *    히어로는 히어로 나름으로 LLM이 쓰게 해야지"*. 「HERO」의 갈래는 E・HERO·D・HERO처럼
- *    그 세계관에서 나온다. 표로 박으면 **모든 카드군이 색깔 갈래**가 된다.
+ * 🐛 처음엔 속성에 묶고 **다속성이면 확률로 강제**했다. 유저가 잡았다:
+ *    *"모든 멀티 속성 카드군이 그런 세부 키워드를 갖기를 바란 게 아닌데? 그냥 색채만
+ *    그러면 좋은 건데. 꼭 속성에 한정될 필요도 없고 — 예를 들면 **천체의 하위로
+ *    메테오나 유성** 이런 식도 가능하다는 거지"*
  *
- * ⚠️ 굴리는 것은 **갈래를 둘지 여부와 몇 개인지**(=속성 수)뿐이다. 이름은 모델의 몫이다 —
- *    "코드가 굴린다"(규칙 197)는 **다양성이 필요한 축**에 쓰는 처방이고, 세계관 작명은
- *    모델이 더 잘한다 (#183에서 컨셉을 모델에게 맡긴 것과 같은 판단).
+ * 세 가지를 풀었다: **속성 무관** · **기반을 안 품어도 됨** · **강제하지 않음**.
+ * ⚠️ 그래서 여기엔 **굴림이 없다.** "갈래가 있는 카드군인가"는 다양성 문제가 아니라
+ *    그 카드군의 컨셉이다 — 규칙 197은 다양성이 필요한 축에 쓰는 처방이고, 여기 쓰면
+ *    갈래가 안 어울리는 카드군에까지 갈래가 붙는다(실제로 그렇게 만들었다가 되돌렸다).
  */
-export function keywordVariantDirective(axis, elements = []) {
-  if (axis !== 'element' || !elements || elements.length < 2) return '';
-  const 줄 = elements.map(e => `      { "element": "${e}", "label": "…" }`).join(',\n');
-  return `\n- 🔤 이 카드군은 **속성마다 갈래(파생형)를 둔다** — 실제 TCG의 「HERO」 밑
-  「E・HERO」·「D・HERO」·「V・HERO」와 같은 구조다.
-  · "keywordVariants"에 속성마다 하나씩, **이 카드군의 세계관에서 나온 수식어**를 붙여 지어라:
-    "keywordVariants": [
-${줄}
-    ]
-  · ⚠️ 각 label은 네가 지은 **"themeKeyword"를 반드시 품어야** 한다.
-    예: 키워드가 "히어로"라면 "불꽃의 히어로"·"암야의 히어로"처럼 — 그래야 같은 카드군으로 읽힌다.
-  · ⚠️ **색깔로만 가르지 마라**("붉은/푸른/검은"). 그 카드군이 그 속성을 **어떻게 부르는지**를
-    지어라 — 조직의 분대명, 계보, 칭호, 현상 이름처럼.
-  · ⚠️ 서로 **한쪽이 다른 쪽에 포함되면 안 된다** (종류를 세는 데 쓴다).
-  · ⚠️ 이름은 16자 이내.`;
+export function subKeywordDirective() {
+  return `\n- 🔤 **필요하면** 이 카드군에 **하위 키워드**를 둘 수 있다 (선택). 실제 TCG의
+  「HERO」 밑 「E・HERO」·「D・HERO」, 또는 "천체" 밑 "메테오"·"유성" 같은 구조다.
+  · 컨셉이 **여러 갈래로 나뉘는 카드군일 때만** 써라. 한 덩어리인 카드군에는 두지 않는다.
+  · 쓸 거면 "subKeywords"에 2~6개: ["메테오", "유성", "혜성"]
+  · ⚠️ 기반 키워드를 **품지 않아도 된다** — "메테오"는 "천체"를 안 품는다. 같은 세계관의
+    **다른 이름**이면 된다.
+  · ⚠️ 무엇으로 가를지는 네가 정한다 — 속성이어도 좋고 계보·분대·현상이어도 좋다.
+  · ⚠️ 서로 한쪽이 다른 쪽에 포함되면 안 된다 (종류를 세는 데 쓴다). 각 2~12자.
+  · 안 쓸 거면 "subKeywords"를 비워 둔다.`;
 }
+
 
 /**
  * 🆕 **창설 슬롯의 작명 지시** (DECISIONS #200).
@@ -448,10 +446,10 @@ ${줄}
  * ⚠️ 창설 슬롯은 **늘 담게** 한다(확률을 굴리지 않는다). 첫 카드가 그 카드군의 본보기라,
  *    여기서 안 담으면 뒤따르는 카드들이 무엇을 흉내 낼지 알 수 없다.
  */
-export function newArchetypeNameDirective(hasVariants, element) {
-  if (hasVariants) {
-    return `\n- 🔑 이 카드는 이 카드군의 **첫 카드**다. 이름에 **이 카드 속성(${element})의 갈래**를\n`
-      + `  — 위 "keywordVariants"에서 ${element}에 적은 label을 — **통째로** 담아라.\n`
+export function newArchetypeNameDirective(hasSubKeywords) {
+  if (hasSubKeywords) {
+    return `\n- 🔑 이 카드는 이 카드군의 **첫 카드**다. 위 "subKeywords"를 지었다면 그중\n`
+      + `  **이 카드에 어울리는 하나**를 골라 이름에 **통째로** 담아라.\n`
       + `  · 뒤따르는 카드들이 이 이름을 본보기로 삼는다.`;
   }
   return `\n- 🔑 이 카드는 이 카드군의 **첫 카드**다. 네가 지은 **"themeKeyword"를 이름에 담아라**.\n`
@@ -460,18 +458,6 @@ export function newArchetypeNameDirective(hasVariants, element) {
 
 /**
  * 🔤 이 카드군이 **파생형 키워드**를 쓰는가 (DECISIONS #199).
- *
- * ⚠️ **단일 속성에는 주지 않는다** — 파생형이 1종이면 다양성이 아니고, 이름만 길어진다.
- * ⚠️ 다속성이라고 늘 주지도 않는다. 「HERO」식 갈래가 모든 카드군에 어울리지는 않는다 —
- *    "심연의 그림자단"에 "붉은 심연/검은 심연"은 컨셉을 흐린다.
- * @returns 'element' | null
- */
-export function rollKeywordVariantAxis(elementPolicy, rng = Math.random) {
-  if (elementPolicy === 'multi') return rng() < 0.6 ? 'element' : null;
-  if (elementPolicy === 'dual') return rng() < 0.35 ? 'element' : null;
-  return null;
-}
-
 /**
  * 이름에 카드군 키워드를 담을지 **사실로** 알린다.
  * @param keywords 그 카드군의 이름 키워드 전부 (여럿이면 아무거나 하나)
@@ -498,17 +484,18 @@ function elementFlavorHint(words = []) {
     + `    다르게 불리면 이름만 보고 속성이 읽힌다 (쓸 만한 낱말: ${list.join(' · ')}).`;
 }
 
-export function keywordInNameDirective(keywords = [], carry = true, elementWords = [], variant = '') {
+export function keywordInNameDirective(keywords = [], carry = true, elementWords = [], subKeywords = []) {
   const list = (keywords || []).filter(Boolean);
   if (!list.length) return '';
-  // 🔤 **파생형이 있으면 그 이름을 담게 한다** (DECISIONS #199).
-  //    기반 키워드만 주면 파생형이 영영 안 생기고, 다양성 연계는 파생형을 센다.
-  if (carry && variant) {
-    return `\n- 🔑 이 카드의 이름에 담을 키워드: **${variant}** (시스템이 정했다).\n`
-      + `  · 이 카드군은 기반 키워드 **${list[0]}** 아래 속성마다 갈래를 둔다 — 이 카드는 그중 하나다.\n`
-      + `    (실제 TCG의 「HERO」 밑 「E・HERO」·「D-HERO」와 같은 구조다.)\n`
-      + `  · **"${variant}"를 통째로** 이름에 넣어라. 앞이든 가운데든 좋다.\n`
-      + `  · ⚠️ 수식어만 떼거나 기반 키워드만 쓰면 안 된다 — 갈래가 드러나야 연계가 읽힌다.`;
+  // 🔤 **하위 키워드가 있으면 그중 하나를 담게 한다** (DECISIONS #199·#202).
+  //    기반만 주면 갈래가 영영 안 생기고, 다양성 연계는 갈래를 센다.
+  //    ⚠️ **어느 갈래인지는 모델이 고른다** — 무엇으로 가르는 카드군인지(속성·계보·현상…)는
+  //       그 카드군마다 다르므로 코드가 고를 수 없다.
+  const subs = (subKeywords || []).filter(Boolean);
+  if (carry && subs.length) {
+    return `\n- 🔑 이 카드군은 기반 키워드 **${list[0]}** 아래 갈래를 둔다: ${subs.map(s => `**${s}**`).join(' / ')}\n`
+      + `  · 이 카드에 **어울리는 갈래 하나를 골라** 이름에 **통째로** 담아라 (앞·가운데 어디든).\n`
+      + `  · ⚠️ 갈래를 쪼개거나 기반 키워드만 쓰면 안 된다 — 갈래가 드러나야 연계가 읽힌다.`;
   }
   // ⚠️ 조사가 받침에 따라 갈리는 문장을 쓰지 않는다 (규칙 220) — "홍련을"/"메테오를"을
   //    한 문장으로 못 쓴다. 프롬프트는 `korean-grammar.js`가 닿지 않는 자리다.

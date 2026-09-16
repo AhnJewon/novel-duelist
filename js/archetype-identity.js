@@ -16,7 +16,7 @@
 import { readRaces, getAllowedRaces, RACE_CONFIG } from './races.js';   // 🧬 종족 (DECISIONS #106)
 // 🎯 카드군 컨셉 키워드 — card-keywords.js는 import가 0이라 순환이 없다 (DECISIONS #153)
 import { isCardKeyword, readCardKeywords } from './card-keywords.js';
-import { ELEMENT_FALLBACK_WORD } from './card-naming.js';   // 🔤 파생형 폴백 낱말 (card-naming은 import 0이라 순환 없음)
+
 
 /** 서로 상극인 속성 쌍. 단일·이중 카드군은 이 조합을 가질 수 없다. */
 export const ELEMENT_OPPOSITES = {
@@ -236,60 +236,50 @@ export function readThemeKeywords(theme) {
 // ⚠️ 단일 속성 카드군에는 만들지 않는다 — 파생형이 1종이면 다양성이 아니다.
 // ============================================================
 
-/**
- * 이 카드군의 파생형 키워드. 축이 없거나 속성이 하나뿐이면 빈 배열.
- *
- * 🔤 **이름은 LLM이 카드군마다 짓는다** (`theme.keywordVariants`). 표에서 유도하지 않는다 —
- *    유저 지적: *"붉은 푸른 검은을 쓰지 마, 그건 색채를 위한 거잖아. 히어로는 히어로
- *    나름으로 LLM이 쓰게 해야지"*. 「HERO」의 갈래는 그 세계관에서 나오지 색에서 나오지 않는다.
- *    속성 명사 폴백은 모델이 안 줬을 때만 쓴다.
- *
- * @returns {{element, label}[]} 예: `[{element:'dark', label:'암야의 히어로'}, …]`
- */
-export function readKeywordVariants(theme) {
-  if (!theme || theme.keywordVariantAxis !== 'element') return [];
-  const base = String(theme.keyword || readThemeKeywords(theme)[0] || '').trim();
-  if (base.length < 2) return [];
-  const els = (Array.isArray(theme.elements) ? theme.elements : [theme.element]).filter(Boolean);
-  if (els.length < 2) return [];
+/** 한 카드군이 가질 수 있는 하위 키워드 수. 전장이 4칸이라 그 이상은 셀 일이 없다. */
+export const SUB_KEYWORD_CAP = 6;
 
-  const 지은것 = sanitizeKeywordVariants(theme.keywordVariants, base, els);
-  const byEl = new Map(지은것.map(v => [v.element, v.label]));
-  return els.map(e => ({
-    element: e,
-    label: byEl.get(e) || `${ELEMENT_FALLBACK_WORD[e] || e} ${base}`
-  }));
+/**
+ * 이 카드군의 **하위 키워드**. 없으면 빈 배열.
+ *
+ * 🐛 처음엔 **속성에 묶고 다속성이면 확률로 강제**했다가 유저가 잡았다:
+ *    *"모든 멀티 속성 카드군이 그런 세부 키워드를 갖기를 바란 게 아닌데? 그냥 색채만
+ *    그러면 좋은 건데. 꼭 속성에 한정될 필요도 없고 하위 키워드도 가능하게 하려는 거였어 —
+ *    예를 들면 **천체의 하위로 메테오나 유성** 이런 식도 가능하다는 거지"*
+ *
+ * 그래서 축을 셋 다 풀었다:
+ *   · **속성과 무관**하다 — 무엇으로 가르는지는 그 카드군의 컨셉이 정한다
+ *   · **기반을 품지 않아도 된다** — 메테오는 천체를 안 품는다
+ *   · **강제하지 않는다** — 컨셉이 부를 때만 LLM이 짓는다 (확률 굴림 없음)
+ */
+export function readSubKeywords(theme) {
+  if (!theme) return [];
+  const base = String(theme.keyword || readThemeKeywords(theme)[0] || '').trim();
+  return sanitizeSubKeywords(theme.subKeywords, base);
 }
 
 /**
- * LLM이 지은 파생형 이름을 쓸 수 있게 다듬는다.
+ * LLM이 지은 하위 키워드를 쓸 수 있게 다듬는다.
  *
- * ⚠️ **기반 키워드를 품어야** 한다 — 안 품으면 `includes(기반)` 매칭이 깨져서 그 카드가
- *    소속으로 안 읽힌다(#199의 핵심 이점이 사라진다).
- * ⚠️ **서로 부분 문자열이면 안 된다** — 파생형은 이름 안에서 부분 일치로 세므로
- *    한쪽이 다른 쪽에 포함되면 종류 세기가 틀린다 ("푸른 X"와 "푸르른 X"가 그런 짝이다).
- * ⚠️ 기반 키워드와 **같으면** 갈래가 아니다.
+ * ⚠️ **서로 부분 문자열이면 안 된다** — 이름 안에서 부분 일치로 세므로 한쪽이 다른 쪽에
+ *    포함되면 종류 세기가 틀린다 ("메테오"와 "메테오샤워"가 그런 짝이다).
+ * ⚠️ 기반 키워드와 **같으면** 하위가 아니다.
+ * ⚠️ **한 글자는 버린다** — 이름 아무 데서나 걸려 오탐한다 (규칙 133의 `불`·`물`과 같은 사정).
  */
-export function sanitizeKeywordVariants(raw, base, allowedElements = []) {
+export function sanitizeSubKeywords(raw, base = '') {
   const list = Array.isArray(raw) ? raw : [];
   const ok = [];
   for (const v of list) {
-    const element = String((v && v.element) || '').trim();
-    const label = String((v && v.label) || '').trim().replace(/\s+/g, ' ');
-    if (!element || !allowedElements.includes(element)) continue;
-    if (!label || label.length > 16 || !label.includes(base) || label === base) continue;
-    if (ok.some(o => o.element === element)) continue;                       // 속성당 하나
-    if (ok.some(o => o.label.includes(label) || label.includes(o.label))) continue;   // 부분 문자열 충돌
-    ok.push({ element, label });
+    const k = String((v && v.keyword) || v || '').trim().replace(/\s+/g, ' ');
+    if (k.length < 2 || k.length > 12) continue;
+    if (base && k === base) continue;
+    if (ok.some(o => o.includes(k) || k.includes(o))) continue;
+    ok.push(k);
+    if (ok.length >= SUB_KEYWORD_CAP) break;
   }
   return ok;
 }
 
-/** 이 카드 한 장이 어느 파생형인가 (속성으로 고른다). 없으면 빈 문자열. */
-export function keywordVariantFor(theme, element) {
-  const v = readKeywordVariants(theme).find(x => x.element === element);
-  return v ? v.label : '';
-}
 
 /**
  * 목록을 정규화한다. **대표 키워드가 늘 첫째**다 — 병합·작명이 대표를 읽으므로
@@ -351,12 +341,12 @@ export function nameHasThemeKeyword(name, theme) {
 function keywordKindsOnBoard(ctx) {
   const theme = ctx && ctx.theme;
   const names = selfView(ctx).minions.map(m => String((m && m.name) || ''));
-  // 🔤 **파생형이 있으면 파생형을 센다** (DECISIONS #199). 기반 키워드 하나짜리 카드군도
-  //    "붉은 색채 / 검은 색채"로 종류가 갈리므로 다양성 연계가 산다.
-  //    ⚠️ 기반 키워드만 있는 이름("색채의 무희")은 **세지 않는다** — 그건 갈래가 없는 카드다.
-  const variants = readKeywordVariants(theme);
-  if (variants.length > 0) {
-    return variants.filter(v => names.some(n => n.includes(v.label))).length;
+  // 🔤 **하위 키워드가 있으면 그것을 센다** (DECISIONS #199·#202). 기반 키워드 하나짜리
+  //    카드군도 "메테오 / 유성 / 혜성"으로 종류가 갈리므로 다양성 연계가 산다.
+  //    ⚠️ 기반 키워드만 있는 이름("천체의 무희")은 **세지 않는다** — 갈래가 없는 카드다.
+  const subs = readSubKeywords(theme);
+  if (subs.length > 0) {
+    return subs.filter(k => names.some(n => n.includes(k))).length;
   }
   const kws = readThemeKeywords(theme);
   if (kws.length === 0) return 0;
@@ -776,8 +766,8 @@ export const KEYWORD_VARIETY_AXES = { trigger: 'keywordVariety', scaling: 'perKe
 export function demoteKeywordVarietyAxes(theme = {}) {
   const trigger = normalizeTrigger(theme.comboTrigger);
   const scaling = normalizeScaling(theme.comboScaling);
-  // 🔤 파생형이 있으면 기반 키워드가 하나여도 종류가 갈린다 — 손댈 필요가 없다 (#199)
-  if (readKeywordVariants(theme).length >= 2) return { comboTrigger: trigger, comboScaling: scaling };
+  // 🔤 하위 키워드가 있으면 기반이 하나여도 종류가 갈린다 — 손댈 필요가 없다 (#199·#202)
+  if (readSubKeywords(theme).length >= 2) return { comboTrigger: trigger, comboScaling: scaling };
   if (readThemeKeywords(theme).length >= 2) return { comboTrigger: trigger, comboScaling: scaling };
 
   // 🎨 **속성이 여럿이면 내리지 말고 옮긴다** (DECISIONS #198).
