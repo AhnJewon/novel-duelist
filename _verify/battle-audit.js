@@ -6716,6 +6716,7 @@ async function suiteStructureField() {
 async function suitePackRoll() {
   const S = '카드팩 추첨';
   _packSrc = await fetch('/js/card-pack.js', { cache: 'reload' }).then(r => r.text());
+  _forgeSrc = await fetch('/js/card-forge.js', { cache: 'reload' }).then(r => r.text());
   const 원래목록 = state.archetypesList;   // 🔁 하네스가 카드군 목록을 남기면 안 된다 (규칙 134)
   try {
     const ELEMS = ['fire', 'water', 'lightning', 'holy', 'dark', 'nature'];
@@ -6853,7 +6854,7 @@ async function suitePackRoll() {
   //    — 코드가 프롬프트를 이긴다(규칙 240). 그래서 "고코스트 운영 덱"에 1마나가 그대로 나왔다.
   {
     const src = packSourceNoComments();
-    const 창설 = src.slice(src.indexOf('NEW ARCHETYPE RULE'), src.indexOf('NEW ARCHETYPE RULE') + 900);
+    const 창설 = src.slice(src.indexOf('NEW ARCHETYPE RULE'), src.indexOf('NEW ARCHETYPE RULE') + 2200);
     const 고정 = src.slice(src.indexOf('ARCHETYPE FIXED RULE'), src.indexOf('ARCHETYPE FIXED RULE') + 1200);
     // ⓐ 창작은 **LLM의 자유** — 그러려면 고를 것을 보여 줘야 한다 (죽은 필드였다: 규칙 92)
     check(S, '창설 지시문이 플레이스타일 선택지를 싣는다',
@@ -6910,6 +6911,64 @@ async function suitePackRoll() {
     }
   }
 
+  // ⑩ 📝 카드군의 **자연어 설계 컨셉** (DECISIONS #183)
+  //    유저: *"컨셉을 지금은 지정하고 있잖아, 그러면 카드마다 독창성이 떨어지잖아.
+  //    나는 그 컨셉을 자연어로 LLM이 만들어서 저장했으면 좋겠다는 거야 —
+  //    '엘레멘틀 히어로는 다양한 속성을 가진 히어로들로 이루어진 덱이고 합체 위주고
+  //    다양한 마법·함정을 사용해 각 카드 간 시너지를 내는 게 컨셉인 카드군이다' 같은 식으로.
+  //    그래야 비슷한 컨셉을 가진 이미지, 시너지를 가진 카드들이 카드군에 들어갈 거 아니야"*
+  {
+    const src = packSourceNoComments();
+    const 창설 = src.slice(src.indexOf('NEW ARCHETYPE RULE'), src.indexOf('NEW ARCHETYPE RULE') + 1600);
+    check(S, '창설 지시문이 자연어 컨셉을 요구한다', /themeConcept/.test(창설), 창설.slice(0, 200));
+    check(S, '창설 스키마에 themeConcept가 있다', /"themeConcept"/.test(src));
+    // 규칙 42 — 프롬프트에 요구했으면 응답에서 **읽어야** 한다
+    check(S, '팩 조립부가 응답의 themeConcept를 읽는다', /concept:\s*cardJson\.themeConcept/.test(src));
+    check(S, '연성소도 자연어 컨셉을 요구하고 읽는다',
+      /"themeConcept"/.test(forgeSourceNoComments()) && /themeConcept/.test(forgeSourceNoComments()));
+
+    // 읽는 자리는 **하나**여야 한다 (규칙 116·206과 같은 사정)
+    check(S, '카드군 컨셉을 읽는 자리가 있다', typeof AI.readArchetypeConcept === 'function');
+    if (typeof AI.readArchetypeConcept === 'function') {
+      const 긴글 = '다양한 속성을 가진 히어로들로 이루어진 덱이다. 합체를 중심으로 하고 마법·함정으로 각 카드 간 시너지를 낸다.';
+      check(S, '자연어 컨셉이 있으면 그것을 읽는다',
+        AI.readArchetypeConcept({ concept: 긴글, description: '연계 설명' }) === 긴글);
+      check(S, '없으면 기존 설명으로 떨어진다 (옛 카드군도 빈손이 아니다)',
+        AI.readArchetypeConcept({ description: '[서리] 카드를 낼 때 상대를 1턴간 결빙시킨다' }) === '[서리] 카드를 낼 때 상대를 1턴간 결빙시킨다');
+      check(S, '둘 다 없으면 빈 문자열', AI.readArchetypeConcept({}) === '');
+      // 프롬프트에 들어가는 값이라 개행·과길이는 정제한다
+      const 지저분 = AI.sanitizeArchetypeConcept('  줄바꿈이\n\n   섞인   컨셉이다.  ');
+      check(S, '개행·중복 공백을 접는다', 지저분 === '줄바꿈이 섞인 컨셉이다.', JSON.stringify(지저분));
+      check(S, '너무 긴 컨셉은 자른다', AI.sanitizeArchetypeConcept('가'.repeat(900)).length <= AI.ARCHETYPE_CONCEPT_MAX);
+      check(S, '너무 짧은 것은 컨셉으로 치지 않는다', AI.sanitizeArchetypeConcept('히어로') === '');
+    }
+
+    // 저장 → 다시 읽기 (컨셉이 등록에서 새면 카드군이 매번 처음부터 시작한다)
+    if (typeof ARS.registerNewArchetype === 'function') {
+      const 원래목록 = state.archetypesList;
+      try {
+        state.archetypesList = [];
+        const 컨셉 = '별을 떨어뜨리는 천문 결사다. 큰 마법을 모아 한 번에 터뜨리고 카드끼리 낙하 피해를 나눠 쌓는다.';
+        const t = await ARS.registerNewArchetype({ name: '시험 천체단', keyword: '천체', themeConcept: 컨셉,
+                                                  themePlaystyle: 'control', comboAction: 'overload' }, { persist: false });
+        check(S, '등록이 자연어 컨셉을 저장한다', AI.readArchetypeConcept(t) === 컨셉, JSON.stringify(t && t.concept));
+        check(S, '보수(repair)가 컨셉을 지우지 않는다',
+          (await ARS.repairArchetypeRecords({ dryRun: true, silent: true })) !== undefined
+            && AI.readArchetypeConcept(state.archetypesList[0]) === 컨셉);
+      } finally {
+        state.archetypesList = 원래목록;
+      }
+    }
+
+    // 소속 지시문이 그 자연어를 **그대로** 실어야 한다 — 요약하면 컨셉이 흐려진다
+    const 컨셉2 = '다양한 속성의 히어로들이 합체해 싸운다. 마법·함정으로 카드 사이의 시너지를 잇는 것이 정체성이다.';
+    const brief2 = CP.__test.archetypeBrief({ id: 't_z', name: '히어로', keyword: '히어로', concept: 컨셉2,
+                                              description: '짧은 연계 설명', playstyle: 'ace' });
+    check(S, '소속 지시문이 자연어 컨셉을 그대로 싣는다', brief2.includes(컨셉2), brief2);
+    check(S, '자연어 컨셉이 있으면 연계 설명으로 대체하지 않는다',
+      !brief2.includes('짧은 연계 설명'), brief2);
+  }
+
   // ⑦ 조립부가 그 결정을 **지키는가** — 범용 슬롯인데 이름으로 카드군을 찾아 붙이면 도로아미타불이다.
   //    주석은 걷어내고 본다 (규칙 236).
   const src = packSourceNoComments();
@@ -6921,8 +6980,13 @@ async function suitePackRoll() {
     /rollSlotArchetype\(\s*packMode/.test(src), '없음');
 }
 let _packSrc = '';
+let _forgeSrc = '';
 function packSourceNoComments() {
   return _packSrc.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+}
+/** 연성소 소스도 같은 계약을 진다 — 카드군을 만드는 경로가 둘이기 때문이다 (규칙 105) */
+function forgeSourceNoComments() {
+  return _forgeSrc.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 }
 
 async function suiteImagePromptSpec() {

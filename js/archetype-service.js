@@ -11,7 +11,8 @@ import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed, getAllowedElements, ELEMENT_OPPOSITES,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
-         normalizePlaystyle, inferPlaystyle, playstyleTag } from './archetype-identity.js';
+         normalizePlaystyle, inferPlaystyle, playstyleTag,
+         sanitizeArchetypeConcept } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
          EMBED_SIM_MERGE, EMBED_SIM_GRAY } from './embedding-service.js';
@@ -340,7 +341,7 @@ export function sanitizeArchetypeKeyword(rawKeyword = '', archetypeName = '') {
 }
 
 // ✨ LLM이 생성한 새로운 카드군 테마 등록 및 DB 영구 누적 저장
-export async function registerNewArchetype(themeData) {
+export async function registerNewArchetype(themeData, { persist = true } = {}) {
   if (!themeData || !themeData.name) return null;
   if (!state.archetypesList) state.archetypesList = [...DEFAULT_THEME_ARCHETYPES];
 
@@ -370,6 +371,12 @@ export async function registerNewArchetype(themeData) {
     //    ⚠️ 이미 있으면 덮어쓰지 않는다 — 카드군의 성격은 한 번 정해지면 유지되어야
     //       그 카드군 카드들이 일관된 방향으로 쌓인다.
     if (!existing.playstyle) existing.playstyle = inferPlaystyle(existing);
+    // 📝 자연어 컨셉도 **빈 칸만** 채운다 (DECISIONS #183). 흡수하는 쪽이 이미 정체성을
+    //    가졌으면 덮지 않는다 — 카드군의 컨셉이 새 카드마다 흔들리면 쌓이질 않는다.
+    if (!existing.concept) {
+      const 들어온컨셉 = sanitizeArchetypeConcept(themeData.concept || themeData.themeConcept);
+      if (들어온컨셉) existing.concept = 들어온컨셉;
+    }
 
     // 🏷️ 흡수되는 쪽이 **다중 키워드**였으면 그 키워드는 버려진다 (DECISIONS #152).
     //    위 정책대로 기존 카드군의 성격은 덮지 않지만, 조용히 버리지는 않는다 —
@@ -394,7 +401,7 @@ export async function registerNewArchetype(themeData) {
       existing.seeds = [...(existing.seeds || []), trimmedKeyword];
     }
 
-    await saveArchetypesToStorage();
+    if (persist) await saveArchetypesToStorage();
     return existing;
   }
 
@@ -431,6 +438,11 @@ export async function registerNewArchetype(themeData) {
     icon: themeData.icon || '⚜️',
     badge: themeData.badge || 'bg-slate-800 text-slate-200 border-slate-600',
     description: themeData.description || themeData.themeComboDesc || `${trimmedName} 카드군 연계`,
+
+    // 📝 이 카드군이 **무엇인가** — LLM이 쓴 자연어 설계 컨셉 (DECISIONS #183).
+    //    카드를 만들 때마다 지시문에 통째로 실린다. 그래서 여기가 카드군의 정체성이고,
+    //    `description`(연계 한 줄)이나 `playstyle`(6종 요약)은 그 아래에 붙는 부속이다.
+    concept: sanitizeArchetypeConcept(themeData.concept || themeData.themeConcept),
 
     // 🎨 속성 정책
     element: elementSpec.element,           // 대표 속성 (기존 필드 호환)
@@ -470,8 +482,9 @@ export async function registerNewArchetype(themeData) {
   };
 
   state.archetypesList.push(newTheme);
-  await saveArchetypesToStorage();
-  await refreshArchetypeEmbedding(newTheme);
+  // 🧪 하네스는 영속 계층을 건드리면 안 된다 (규칙 122) — 임베딩 호출도 네트워크라 함께 막는다
+  if (persist) await saveArchetypesToStorage();
+  if (persist) await refreshArchetypeEmbedding(newTheme);
   console.log(`[Archetype DB] ✨ 신규 카드군 등록: [${newTheme.name}] (총 ${state.archetypesList.length}개)`);
   return newTheme;
 }
@@ -923,6 +936,64 @@ function syncDefaultArchetypeDefinitions() {
 //   - 카드 이름이 "(절) [서리의 얼음술사]" 형태
 // 이름/키워드가 바뀌면 카드 소속 판정도 따라 바뀌므로 카드까지 같이 갱신한다.
 // ============================================================
+/**
+ * 📝 **컨셉이 없는 옛 카드군에 자연어 설계 컨셉을 써 넣는다** (DECISIONS #183).
+ *
+ * `concept` 필드는 나중에 생겼다. 이미 있던 카드군은 `readArchetypeConcept`가 연계 한 줄로
+ * 떨어뜨려 동작하지만, 그 한 줄은 "무엇을 하는가"일 뿐 "어떤 카드군인가"가 아니다.
+ * 콘솔에서 `writeArchetypeConcepts()`로 미리 보고, 마음에 들면 `{ apply: true }`로 저장한다.
+ *
+ * ⚠️ 기본이 **미리보기**인 이유: LLM이 쓴 글이 카드군의 정체성으로 굳고, 앞으로 그 카드군의
+ *    모든 카드가 이 글을 읽는다. 조용히 덮어쓰면 유저가 모르는 사이 카드군이 바뀐다
+ *    (규칙 151·176과 같은 사정).
+ * ⚠️ 이미 컨셉이 있는 카드군은 건드리지 않는다.
+ */
+export async function writeArchetypeConcepts({ apply = false, only = null } = {}) {
+  const { callOllamaChat } = await import('./ai-service.js');
+  const list = (state.archetypesList || []).filter(a =>
+    !a.concept && (!only || a.id === only || a.name === only));
+  if (list.length === 0) { console.info('[카드군] 📝 컨셉을 채울 카드군이 없습니다.'); return []; }
+
+  const 결과 = [];
+  for (const a of list) {
+    const kws = readThemeKeywords(a);
+    const 표본 = (state.cardsCollection || []).filter(c => c.themeId === a.id).slice(0, 6).map(c => c.name);
+    const prompt = `카드게임의 카드군(아키타입) 소개문을 쓴다.
+
+카드군 이름: ${a.name}
+이름 키워드: ${kws.join(', ')}
+속성: ${(a.elements || [a.element]).join('/')}
+덱 성격: ${a.playstyle || inferPlaystyle(a)}
+연계: ${a.comboAction} — ${a.description || ''}
+이 카드군의 카드들: ${표본.length ? 표본.join(', ') : '(아직 없음)'}
+
+위를 보고 **이 카드군이 무엇인지** 자연어 2~4문장으로 써라. 담을 것:
+① 어떤 존재들인가 ② 덱으로서 무엇을 하는가 ③ 카드끼리 어떻게 시너지를 내는가
+④ 그림의 공통 인상(무엇이 늘 보이는가)
+예: "다양한 속성을 가진 히어로들로 이루어진 카드군이다. 합체를 중심으로 하고, 마법과 함정을
+폭넓게 써서 카드 사이의 시너지를 잇는다. 그림은 늘 변신 포즈와 빛나는 문장이 함께 보인다."`;
+
+    try {
+      const out = await callOllamaChat(prompt, { format: { type: 'object', properties: { concept: { type: 'string' } }, required: ['concept'] } });
+      const concept = sanitizeArchetypeConcept(out && out.concept);
+      if (!concept) { console.warn(`[카드군] ⚠️ [${a.name}] 컨셉 생성 실패 — 건너뜁니다`); continue; }
+      결과.push({ 카드군: a.name, 컨셉: concept });
+      if (apply) a.concept = concept;
+    } catch (e) {
+      console.warn(`[카드군] ⚠️ [${a.name}] 컨셉 생성 오류:`, e.message);
+    }
+  }
+
+  console.table(결과);
+  if (apply) {
+    await saveArchetypesToStorage();
+    console.info(`[카드군] 📝 ${결과.length}개 카드군에 컨셉을 저장했습니다.`);
+  } else {
+    console.info('[카드군] 👀 미리보기입니다. 저장하려면 writeArchetypeConcepts({ apply: true })');
+  }
+  return 결과;
+}
+
 export async function repairArchetypeRecords({ dryRun = false, silent = false } = {}) {
   const list = state.archetypesList || [];
 

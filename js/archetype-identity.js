@@ -169,6 +169,45 @@ export const DECK_LOW = 5;
 /** 한 카드군이 가질 수 있는 이름 키워드 수. 넘기면 컨셉이 흐려지고 이름 교정이 싸운다. */
 export const THEME_KEYWORD_CAP = 3;
 
+// ============================================================
+// 📝 카드군의 **자연어 설계 컨셉** (DECISIONS #183)
+//
+// 유저 요청: *"컨셉을 지금은 지정하고 있잖아, 그러면 카드마다 독창성이 떨어지잖아.
+//   나는 그 컨셉을 자연어로 LLM이 만들어서 저장했으면 좋겠다는 거야 —
+//   '엘레멘틀 히어로는 다양한 속성을 가진 히어로들로 이루어진 덱이고 합체 위주고
+//   다양한 마법·함정을 사용해 각 카드 간 시너지를 내는 게 컨셉인 카드군이다' 같은 식으로.
+//   그래야 비슷한 컨셉을 가진 이미지, 시너지를 가진 카드들이 카드군에 들어갈 거 아니야"*
+//
+// 왜 enum(플레이스타일)으로는 부족한가: 6종은 **덱의 모양**만 말한다. "합체 위주"·
+// "여러 속성의 히어로"·"마법과 함정으로 잇는다" 같은 것은 6칸에 들어가지 않는다.
+// enum은 커브·타입 추첨을 기울이는 **기계용 요약**으로 남고(#182), 정체성은 이 자연어다.
+//
+// ⚠️ `description`과 다르다. `description`은 **연계 한 줄**("[서리] 카드를 낼 때 …")이고
+//    자동 생성된다. 컨셉은 사람이 읽는 카드군 소개문이다. 없는 옛 카드군은 설명으로 떨어진다.
+// ============================================================
+
+/** 프롬프트에 통째로 실리는 값이라 상한을 둔다 — 길면 다른 지시문을 밀어낸다 */
+export const ARCHETYPE_CONCEPT_MAX = 400;
+
+/** LLM이 쓴 컨셉을 프롬프트에 실을 수 있게 다듬는다 (개행 접기 · 상한 · 너무 짧으면 버림) */
+export function sanitizeArchetypeConcept(text) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (s.length < 10) return '';   // 낱말 하나짜리는 컨셉이 아니다 (이름을 다시 적은 것뿐)
+  return s.slice(0, ARCHETYPE_CONCEPT_MAX);
+}
+
+/**
+ * 이 카드군이 **무엇인가**를 자연어로. 읽는 자리는 여기 하나다 (규칙 116·206과 같은 사정).
+ * 컨셉이 없는 옛 카드군은 연계 설명으로 떨어진다 — 빈손으로 두면 지시문이 공허해진다.
+ */
+export function readArchetypeConcept(theme) {
+  if (!theme) return '';
+  return sanitizeArchetypeConcept(theme.concept)
+    || sanitizeArchetypeConcept(theme.description)
+    || sanitizeArchetypeConcept(theme.synergy && theme.synergy.desc)
+    || '';
+}
+
 /** 카드군의 이름 키워드 전부. 목록이 없으면 대표 하나로 읽는다 (기존 카드군 호환). */
 export function readThemeKeywords(theme) {
   if (!theme) return [];

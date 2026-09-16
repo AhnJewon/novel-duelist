@@ -14,7 +14,7 @@ import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptions
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (DECISIONS #179)
-import { readThemeKeywords } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206)
+import { readThemeKeywords, readArchetypeConcept } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206) · 📝 자연어 설계 컨셉 (#183)
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
@@ -270,8 +270,14 @@ function archetypeBrief(a) {
   const kws = readThemeKeywords(a);
   const lines = [];
   if (kws.length > 1) lines.push(`- 이 카드군의 이름 키워드는 **${kws.join(' · ')}** 다 — 그중 아무 것이나 써도 된다.`);
-  const desc = String(a.description || (a.synergy && a.synergy.desc) || '').trim().slice(0, 120);
-  if (desc) lines.push(`- 이 카드군은 이런 것이다: "${desc}"`);
+  // 📝 자연어 컨셉을 **통째로** 싣는다 (DECISIONS #183) — 요약하면 정체성이 흐려진다.
+  //    없는 옛 카드군은 `readArchetypeConcept`가 연계 설명으로 떨어뜨린다.
+  const concept = readArchetypeConcept(a);
+  if (concept) {
+    lines.push(`- 이 카드군은 이런 것이다: "${concept}"`);
+    lines.push(`  · ⭐ 이 카드는 **그 컨셉 안의 한 장**이다 — 다른 카드들과 같은 세계, 같은 그림의 결,`);
+    lines.push(`    그리고 **서로 맞물리는 효과**여야 한다. 혼자 강한 카드가 아니라 그 덱의 부품을 만들어라.`);
+  }
   const tone = [];
   if (a.playstyle) tone.push(`스타일 ${a.playstyle}`);
   if (a.comboAction) tone.push(`연계 ${a.comboAction}`);
@@ -717,9 +723,18 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
 ${themeKeywordCountDirective(themeKeywordCount)}
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
-- "elementPolicy", "elements", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).
-- 🎭 **이 카드군을 어떤 덱으로 만들지는 네가 정한다.** "themePlaystyle"에 아래 중 하나를 골라라 —
-  이 선택이 앞으로 이 카드군의 카드가 나올 때마다 커브와 카드 타입 배분을 정한다.
+- "elementPolicy", "elements", "themeConcept", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).
+- 📝 **"themeConcept"에 이 카드군이 무엇인지 자연어 2~4문장으로 써라.** 이 글이 카드군의 정체성이고,
+  앞으로 이 카드군의 카드를 만들 때마다 그대로 다시 읽힌다 — 여기 적은 것이 곧 다음 카드들이다.
+  담을 것: ① 어떤 존재들인가 ② 덱으로서 무엇을 하는가 ③ 카드끼리 **어떻게 시너지를 내는가**
+  ④ 그림의 공통 인상(무엇이 늘 보이는가).
+  · 예: "다양한 속성을 가진 히어로들로 이루어진 카드군이다. 합체를 중심으로 하고, 마법과 함정을
+    폭넓게 써서 카드 사이의 시너지를 잇는다. 카드군 안에 여러 이름 키워드를 두고 서로 다른
+    속성의 히어로가 한 팀으로 묶인다. 그림은 늘 변신 포즈와 빛나는 문장이 함께 보인다."
+  · ❌ 나쁜 예: "강력한 카드군이다" (아무것도 정하지 않았다), 효과 수치 나열
+- 🎭 **이 카드군을 어떤 덱으로 만들지는 네가 정한다.** "themePlaystyle"에 아래 중 **위 컨셉에
+  가장 가까운 것 하나**를 골라라 — 이것은 기계가 읽는 요약이다(커브와 카드 타입 배분을 정한다).
+  정체성은 어디까지나 위의 "themeConcept"다.
 ${playstyleOptionsForPrompt()}`
         // 🧬 진화 짝 (DECISIONS #178) — 소속 규칙보다 **먼저** 본다. 짝의 정체성이 우선이다.
         //    ⚠️ 이름을 맞추라고 하지 않는다 — 링크는 둘 다 만든 뒤 코드가 건다(이름은 교정된다).
@@ -856,6 +871,7 @@ Return ONLY JSON:
   "themeKeyword": "카드군 **대표** 이름 키워드 (2~4글자 한국어). 이 카드군 카드 이름에 들어간다",
   "themeKeywords": ["대표를 포함한 이름 키워드 목록, 최대 3종. 여러 낱말을 아우르는 카드군이면 2~3개를 적는다 (예: 서리+뇌정). 한 낱말이면 대표만"],
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
+  "themeConcept": "신규 카드군일 때만: 이 카드군이 무엇인지 자연어 2~4문장 (존재·덱의 역할·카드 간 시너지·그림의 공통 인상)",
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],
   "comboTrigger": "${comboTriggerEnum()}",
@@ -1124,6 +1140,7 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
           keywords: cardJson.themeKeywords,   // 🏷️ 다중 이름 키워드 (규칙 42 — 프롬프트에 요구했으면 읽어야 한다)
           comboKeywords: cardJson.comboKeywords,   // 🎯 컨셉 키워드 (규칙 42)
           element: element,
+          concept: cardJson.themeConcept,       // 📝 LLM이 쓴 자연어 설계 컨셉 (DECISIONS #183)
           playstyle: cardJson.themePlaystyle,   // 🎭 LLM이 고른 플레이스타일
           comboAction: cardJson.themeComboAction,
           comboTrigger: cardJson.comboTrigger,

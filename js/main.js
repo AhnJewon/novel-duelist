@@ -14,7 +14,7 @@ import { checkOllamaOnline } from './ai-service.js';
 import { toggleMute } from './audio.js';
 import { openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, initCropperDragEvents, rerollCardPromptAndTags, rerollCardImageAI, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange } from './card-cropper.js';
 import { loadArchetypes, registerNewArchetype, findMatchingArchetype, mergeDuplicateArchetypes, restoreArchetypeBackup, repairArchetypeRecords, rebalanceExistingCards, restoreCardsBackup,
-  resetArchetypes, restoreArchetypeReset } from './archetype-service.js';
+  resetArchetypes, restoreArchetypeReset, writeArchetypeConcepts } from './archetype-service.js';
 import { showKeywordInfo, closeKeywordInfoModal } from './keyword-service.js';
 import { getDust, getCopies, MAX_CARD_COPIES } from './card-copies.js';
 import { loadLocalFlavor } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (js/flavor.local.js가 있을 때만)
@@ -34,7 +34,7 @@ Object.assign(window, {
   openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange,
   rerollCardPromptAndTags, rerollCardImageAI,
   loadArchetypes, registerNewArchetype, findMatchingArchetype, mergeDuplicateArchetypes, restoreArchetypeBackup,
-  repairArchetypeRecords, rebalanceExistingCards, restoreCardsBackup,
+  repairArchetypeRecords, writeArchetypeConcepts, rebalanceExistingCards, restoreCardsBackup,
   ensureArchetypeEmbeddings, checkEmbeddingAvailable, findSimilarArchetypes,
   resetArchetypes, restoreArchetypeReset,
   showKeywordInfo, closeKeywordInfoModal,

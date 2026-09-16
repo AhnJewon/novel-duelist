@@ -341,7 +341,9 @@ ${comboScalingGuide()}
 1마나 잡졸과 6마나 거신이 뒤섞이고, 건축물·함정·마법이 제각각 놀게 된다.
 ${playstyleOptionsForPrompt()}
 - **기존 카드군**에 카드를 보탤 때는 위 목록의 "스타일:" 표시를 보고 그 방향에 맞춰라.
-- **신규 카드군**을 만들 때만 "themePlaystyle"에 위 키 중 하나를 골라 넣어라.
+- **신규 카드군**을 만들 때만 "themeConcept"(자연어 2~4문장: 어떤 존재들인가 · 덱으로서 무엇을 하는가 ·
+  카드끼리 어떻게 시너지를 내는가 · 그림의 공통 인상)와 "themePlaystyle"(위 키 중 컨셉에 가장 가까운 하나)를 함께 넣어라.
+  정체성은 "themeConcept"이고 "themePlaystyle"은 기계가 읽는 요약이다.
 - 이 스타일은 소환수뿐 아니라 **건축물·함정·마법에도 똑같이 적용**된다.
   예: 저코스트 전개형 카드군의 건축물은 마나나 카드를 공급해야지,
       매 턴 방어막을 쌓는 요새가 되면 카드군 컨셉과 어긋난다.
@@ -447,6 +449,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "themeKeyword": "카드군 **대표** 이름 키워드 (2~4글자 한국어). 이 카드군 카드 이름에 들어간다",
   "themeKeywords": ["대표를 포함한 이름 키워드 목록, 최대 3종. 여러 낱말을 아우르는 카드군이면 2~3개를 적는다 (예: 서리+뇌정). 한 낱말이면 대표만"],
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
+  "themeConcept": "신규 카드군일 때만: 이 카드군이 무엇인지 자연어 2~4문장 (존재·덱의 역할·카드 간 시너지·그림의 공통 인상)",
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],
   "comboTrigger": "${comboTriggerEnum()}",
@@ -1013,6 +1016,7 @@ export async function applyGeneratedCardData(rawData) {
       name: data.themeName,
       keyword: data.themeKeyword,
       keywords: data.themeKeywords,   // 🏷️ 다중 이름 키워드 (규칙 42)
+      concept: data.themeConcept,          // 📝 자연어 설계 컨셉 (DECISIONS #183)
       comboKeywords: data.comboKeywords,   // 🎯 컨셉 키워드 (규칙 42)
       element: targetElem,
       comboAction: data.themeComboAction || data.comboAction,
