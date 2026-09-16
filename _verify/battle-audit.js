@@ -6956,7 +6956,10 @@ async function suitePackRoll() {
           (await ARS.repairArchetypeRecords({ dryRun: true, silent: true })) !== undefined
             && AI.readArchetypeConcept(state.archetypesList[0]) === 컨셉);
       } finally {
-        state.archetypesList = 원래목록;
+        // 🧹 되돌리면서 **시험 카드군이 섞였으면 걷어낸다.**
+        //    🐛 `{persist:false}`를 붙이기 **전**의 fail-first 실행이 실제로 유저 목록에
+        //       "시험 천체단"을 남겼다 — fail-first도 코드를 돌린다는 걸 잊으면 안 된다(규칙 122).
+        state.archetypesList = (원래목록 || []).filter(a => !/^시험 /.test(a.name || ''));
       }
     }
 

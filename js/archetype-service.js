@@ -12,7 +12,7 @@ import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
-         sanitizeArchetypeConcept } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
+         sanitizeArchetypeConcept, playstyleLabel } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
          EMBED_SIM_MERGE, EMBED_SIM_GRAY } from './embedding-service.js';
@@ -963,19 +963,35 @@ export async function writeArchetypeConcepts({ apply = false, only = null } = {}
 카드군 이름: ${a.name}
 이름 키워드: ${kws.join(', ')}
 속성: ${(a.elements || [a.element]).join('/')}
-덱 성격: ${a.playstyle || inferPlaystyle(a)}
-연계: ${a.comboAction} — ${a.description || ''}
+덱 성격: ${playstyleLabel(a.playstyle || inferPlaystyle(a))}
+연계: ${a.description || ''}
 이 카드군의 카드들: ${표본.length ? 표본.join(', ') : '(아직 없음)'}
 
 위를 보고 **이 카드군이 무엇인지** 자연어 2~4문장으로 써라. 담을 것:
 ① 어떤 존재들인가 ② 덱으로서 무엇을 하는가 ③ 카드끼리 어떻게 시너지를 내는가
 ④ 그림의 공통 인상(무엇이 늘 보이는가)
 예: "다양한 속성을 가진 히어로들로 이루어진 카드군이다. 합체를 중심으로 하고, 마법과 함정을
-폭넓게 써서 카드 사이의 시너지를 잇는다. 그림은 늘 변신 포즈와 빛나는 문장이 함께 보인다."`;
+폭넓게 써서 카드 사이의 시너지를 잇는다. 그림은 늘 변신 포즈와 빛나는 문장이 함께 보인다."
+
+⚠️ **한국어 산문으로만** 써라. 엔진 용어(toolbox, swarm, burn, shieldHeal, doubleCast 같은 영어 키)나
+효과 수치를 문장에 넣지 마라 — 그런 낱말이 들어가면 다음 카드들이 그 낱말을 흉내 낸다.
+
+출력은 JSON 하나다: {"concept": "여기에 그 2~4문장"}`;
 
     try {
-      const out = await callOllamaChat(prompt, { format: { type: 'object', properties: { concept: { type: 'string' } }, required: ['concept'] } });
-      const concept = sanitizeArchetypeConcept(out && out.concept);
+      // ⚠️ `callOllamaChat`은 **객체 하나**를 받고 카드 정보는 user 메시지에 넣는다 (규칙 39).
+      //    🐛 처음에 `(prompt, opts)` 두 인자로 불러 `messages`가 undefined였다 — 하네스가
+      //       볼 수 없는 자리라 실기에서야 드러났다 (규칙 154).
+      const out = await callOllamaChat({
+        messages: [
+          { role: 'system', content: '너는 카드게임 디자이너다. JSON 한 개만 출력한다: {"concept": "..."}' },
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.8
+      });
+      // 🐛 4B는 키 이름을 자주 흘린다 — 실측에서 `{name, description}`으로 돌려줬다.
+      //    스키마를 시켜도 지켜지지 않으므로 **읽는 쪽이 넓게** 받는다 (규칙 42의 반대 방향).
+      const concept = sanitizeArchetypeConcept(out && (out.concept || out.themeConcept || out.description));
       if (!concept) { console.warn(`[카드군] ⚠️ [${a.name}] 컨셉 생성 실패 — 건너뜁니다`); continue; }
       결과.push({ 카드군: a.name, 컨셉: concept });
       if (apply) a.concept = concept;

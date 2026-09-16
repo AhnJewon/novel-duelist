@@ -1042,6 +1042,15 @@ export function playstyleGuide(theme = {}, cardType = null) {
   return lines.join('\n');
 }
 
+/**
+ * 플레이스타일의 **한국어 이름**. 프롬프트에 키(`toolbox`)를 그대로 넣지 마세요 —
+ * 4B가 그 영어 낱말을 산문에 흉내 냅니다 (규칙 47과 같은 사정).
+ */
+export function playstyleLabel(key) {
+  const p = ARCHETYPE_PLAYSTYLES[normalizePlaystyle(key) || DEFAULT_PLAYSTYLE];
+  return p ? p.label : '';
+}
+
 /** LLM이 새 카드군을 만들 때 고를 수 있는 선택지 목록 */
 export function playstyleOptionsForPrompt() {
   return Object.entries(ARCHETYPE_PLAYSTYLES)
