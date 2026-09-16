@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1229항목):
+전투 로직은 **하네스가 있습니다** (1239항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1391,3 +1391,18 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 250. **전장에 설 몸은 `makeFieldEntity()` 한 곳에서 만드세요.** 소환·진화·변신이 같은 모양을
     써야 합니다 — 몸을 두 곳에서 만들면 같은 카드가 경로에 따라 달라집니다(#94의 재발).
     → [DECISIONS #176](docs/DECISIONS.md)
+
+251. **카드 사이의 링크는 코드가 겁니다 — LLM에게 이름을 맞추게 하지 마세요.** 이름은 생성
+    뒤에도 세 곳이 고칩니다(`fixCardName`·`retuneNameToElement`·`enforceKeywordInName`).
+    프롬프트에는 **세계관만** 잇게 하고, 실제 연결(`evolvesTo`)은 **둘 다 만들어 교정이 끝난 뒤**
+    코드가 적으세요. 짝을 만드는 슬롯은 **연속**이어야 합니다 — 파이프라인이 한 칸만 앞서기
+    때문입니다(#177). → [DECISIONS #178](docs/DECISIONS.md)
+
+252. **이미 공개된 팩 슬롯을 다시 공개하지 마세요.** `revealSingleCardSlot`은 효과음·색종이를
+    다시 터뜨리고 **선택 버튼을 새로 만들어 유저가 고른 상태를 지웁니다.** 카드 그림만 바꾸려면
+    `repaintPackCard()`로 첫 자식만 교체하세요. → [DECISIONS #178](docs/DECISIONS.md)
+
+253. **하네스는 어느 스위트가 죽어도 공유 상태를 되돌려야 합니다.** 🐛 `suiteCombos`가 소스
+    fetch 실패로 죽자 `state.archetypesList`가 **스텁 한 개만 남은 채** 다음 스위트로 넘어가
+무관한 검사가 빨개졌습니다(규칙 134가 경고한 그것). 스위트마다 try/finally를 다는 대신
+    `runAllSuites`의 **한 자리**에서 되돌립니다. → [DECISIONS #178](docs/DECISIONS.md)

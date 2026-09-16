@@ -315,6 +315,14 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
       </div>
       <div class="flex flex-wrap gap-1 items-center shrink-0">
         ${getSkillBadgesHtml(skill)}
+        ${/* 🧬 진화형은 **카드 자신의 필드**라 스킬 뱃지와 따로 그린다 (DECISIONS #178).
+              덱을 짤 때 "이 카드를 넣어야 진화한다"를 알려면 앞면에 보여야 한다 (규칙 71). */''}
+        ${card.evolvesTo
+          ? badgeHtml('evolve', BADGE_TONES.cyan, `🧬 → ${escapeHtml(card.evolvesTo)}`)
+          : ''}
+        ${card.evolvedFrom
+          ? badgeHtml('evolve', BADGE_TONES.blue, `🧬 ${escapeHtml(card.evolvedFrom)}의 진화형`)
+          : ''}
       </div>
       ${skill.isVanilla
         // 🃏 바닐라는 효과가 아니라 **플레이버 텍스트**다. 기울임 + 흐린 색으로

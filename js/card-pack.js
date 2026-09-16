@@ -315,6 +315,14 @@ export async function openBoosterPack(fastMode = false) {
   //    4B 모델이 새 카드군을 전부 "차원…"으로 지었다 (유저 실측). 속성 팩만 이름을 테마 단서로 준다 (DECISIONS #102)
   const packThemeCue = (theme.id === 'allround' || theme.id === 'archetype_focus') ? '' : theme.name;
 
+  // 🧬 진화 짝 — 연속한 두 칸을 밑재료/진화형으로 잡는다 (DECISIONS #178).
+  //    유저 제안: *"진화형은 그 효과를 가지면 한번에 같이 만들면 되지 않을까?"*
+  const evolvePair = rollEvolvePairSlots(newArchetypeSlot);
+  let evolveBaseCard = null;   // 앞칸이 만들어지면 여기에 담아 두고, 뒷칸이 나오면 잇는다
+  //  뒷칸 **기획**에 줄 단서 — 앞칸 기획이 끝난 직후 채운다(그래야 파이프라인이 안 멈춘다).
+  //  ⚠️ 여기 이름은 교정 **전** 값이다. 세계관을 이어 주는 용도일 뿐, 규칙상의 링크가 아니다.
+  let evolveBaseHint = null;
+
   /**
    * 🎲 슬롯 하나의 추첨을 굴려 기획에 넘길 인자를 만든다 (DECISIONS #177).
    * 기획을 **한 칸 앞서** 띄우려면 인자가 먼저 있어야 해서 따로 뺐다.
@@ -333,6 +341,10 @@ export async function openBoosterPack(fastMode = false) {
     if (typeRoll < 0.22) cardType = 'spell';
     else if (typeRoll < 0.35) cardType = 'structure';
     else if (typeRoll < 0.45) cardType = 'trap';
+    // 🧬 진화 짝의 두 칸은 **소환수 고정**이다 — 진화는 전장에 선 몸에만 일어난다 (DECISIONS #178).
+    //    추첨에 맡기면 "함정이 진화한다"는 말이 안 되는 짝이 나온다.
+    const evolveRole = evolvePair ? (i === evolvePair.base ? 'base' : (i === evolvePair.evolved ? 'evolved' : null)) : null;
+    if (evolveRole) cardType = 'unit';
 
     // 🐛 수정: 예전에는 컨셉을 cardType과 **무관하게** 골랐다.
     //    그래서 건축물 롤인데 "그림자 속의 암흑 뱀파이어" 컨셉을 받고
@@ -374,7 +386,11 @@ export async function openBoosterPack(fastMode = false) {
         pinnedArchetype,
         forceGeneric: slotPick.generic,   // 🌐 이 슬롯은 소속 없는 범용 카드다 (DECISIONS #171)
         // 👥 개체 수도 코드가 굴린다 — solo가 박혀 있어 모든 일러스트가 1인 초상이었다 (DECISIONS #113)
-        subjectCount: rollSubjectCount(cardType)
+        subjectCount: rollSubjectCount(cardType),
+        // 🧬 진화 짝에서 이 칸이 맡은 역할 (DECISIONS #178). 밑재료는 작고, 진화형은 크다.
+        //    ⚠️ 이름을 LLM에게 맞추게 하지 않는다 — 링크는 둘 다 만든 뒤 코드가 건다.
+        evolveRole,
+        evolveBaseHint: (evolveRole === 'evolved' && evolveBaseHint) ? evolveBaseHint : null
       }];
   };
 
@@ -399,6 +415,14 @@ export async function openBoosterPack(fastMode = false) {
     const { args, promise } = ahead;
     if (progressText) progressText.innerText = `[${i + 1}/5] 🤖 '${args[0]}' 기획을 기다리는 중...`;
     const planned = await promise;
+    // 🧬 앞칸이 진화 짝의 밑재료였다면, 뒷칸 기획이 세계관을 이어받도록 단서를 넘긴다.
+    //    ⚠️ **다음 기획을 띄우기 전에** 채워야 한다 — 뒤면 이미 프롬프트가 나간 뒤다.
+    if (evolvePair && i === evolvePair.base) {
+      evolveBaseHint = {
+        name: (planned.cardJson && planned.cardJson.name) || args[0],
+        concept: args[0], element: args[1]
+      };
+    }
     // 🚀 다음 카드 기획을 **지금** 띄운다 — 아래 조립·이미지가 도는 동안 함께 돈다
     ahead = (i + 1 < 5) ? startPlan(i + 1) : null;
     if (progressText) progressText.innerText = `[${i + 1}/5] 🎨 '${args[0]}' 조립·일러스트 중` + (ahead ? ` (다음 카드 기획 동시 진행)` : '');
@@ -407,6 +431,18 @@ export async function openBoosterPack(fastMode = false) {
 
     if (progressText) progressText.innerText = `[${i + 1}/5] ✨ [${cardData.rarity.toUpperCase()}] ${cardData.name} 완성!`;
     if (progressBar) progressBar.style.width = `${((i + 1) / 5) * 100}%`;
+
+    // 🔗 진화 짝을 **코드가** 잇는다 — 이름 교정이 끝난 뒤라야 링크가 실제로 맞는다 (DECISIONS #178)
+    if (evolvePair && i === evolvePair.base) evolveBaseCard = cardData;
+    if (evolvePair && i === evolvePair.evolved && evolveBaseCard) {
+      if (linkEvolvePair(evolveBaseCard, cardData)) {
+        console.info(`[카드팩] 🧬 진화 짝: [${evolveBaseCard.name}] → [${cardData.name}]`);
+        // 앞칸은 이미 공개됐다 — **카드 그림만** 다시 그린다.
+        //    ⚠️ `revealSingleCardSlot`을 다시 부르면 안 된다: 효과음·색종이가 또 터지고
+        //       선택 버튼이 새로 만들어져 **유저가 고른 상태가 풀린다**.
+        repaintPackCard(document.getElementById(`pack-slot-${evolvePair.base}`), evolveBaseCard);
+      }
+    }
 
     openedPackCards.push(cardData);
 
@@ -444,6 +480,55 @@ const PACK_NEW_ARCHETYPE_CHANCE = 0.35;
  * 실제 TCG에서 범용은 덱의 절반 가까이를 차지한다 — 굿스터프가 있어야 카드군 카드가 돋보인다.
  */
 export const PACK_GENERIC_CHANCE = 0.35;
+
+/**
+ * 🧬 팩에서 **진화 짝**(밑재료 + 진화형)이 나올 확률 (DECISIONS #178).
+ *
+ * 유저 제안: *"진화형은 그 효과를 가지면 한번에 같이 만들면 되지 않을까?"* — 맞다.
+ * 진화는 덱에 진화형이 있어야 발동하는데(#176), 4B 모델이 팩 5장 안에서 우연히 짝을 맞출 리가 없다.
+ * 그래서 **코드가 두 칸을 잡아** 앞칸은 밑재료, 뒷칸은 그 진화형으로 만든다 (규칙 108·240).
+ */
+export const PACK_EVOLVE_PAIR_CHANCE = 0.35;
+
+/** 진화 짝의 밑재료가 받을 코스트 상한 / 진화형이 받을 하한 — "작은 것이 큰 것이 된다"가 보이게 */
+export const EVOLVE_BASE_MAX_COST = 3;
+export const EVOLVE_EVOLVED_MIN_COST = 4;
+
+/**
+ * 진화 짝이 들어갈 두 칸을 고른다. 없으면 null.
+ * ⚠️ 창작 슬롯(#93)과 겹치지 않는다 — 그 칸의 일은 새 카드군을 만드는 것이라 둘을 겸할 수 없다.
+ * ⚠️ **연속한 두 칸**이어야 한다: 파이프라인이 한 칸 앞서 기획하므로(#177) 뒷칸 기획이
+ *    앞칸 기획 결과를 받아 "이것의 진화형"이라고 말할 수 있는 것은 바로 다음 칸뿐이다.
+ */
+export function rollEvolvePairSlots(newArchetypeSlot, { rand = Math.random, slots = 5 } = {}) {
+  if (rand() >= PACK_EVOLVE_PAIR_CHANCE) return null;
+  const 후보 = [];
+  for (let i = 0; i + 1 < slots; i++) {
+    if (i === newArchetypeSlot || i + 1 === newArchetypeSlot) continue;
+    후보.push(i);
+  }
+  if (후보.length === 0) return null;
+  const base = 후보[Math.floor(rand() * 후보.length)];
+  return { base, evolved: base + 1 };
+}
+
+/**
+ * 🔗 진화 짝을 **코드가** 잇는다 — 밑재료의 `evolvesTo`에 진화형의 **최종 이름**을 적는다.
+ *
+ * 🐛 LLM에게 이름을 맞추게 하면 안 된다: 이름은 생성 뒤에도 `fixCardName`·
+ *    `retuneNameToElement`·`enforceKeywordInName`이 고친다(#112·#147). 그래서 **둘 다 만든 뒤**,
+ *    교정이 끝난 이름으로 잇는다. 이게 "짝이 안 맞아 진화가 死효과"를 막는 유일한 방법이다.
+ * @returns 이었으면 true
+ */
+export function linkEvolvePair(baseCard, evolvedCard) {
+  if (!baseCard || !evolvedCard) return false;
+  if ((evolvedCard.cardType || 'unit') !== 'unit') return false;   // 진화형은 소환수여야 전장에 선다
+  if (!evolvedCard.name || baseCard.name === evolvedCard.name) return false;
+  baseCard.evolvesTo = evolvedCard.name;
+  // 되짚어 볼 수 있게 진화형에도 출신을 적어 둔다 (표시 전용 — 규칙은 `evolvesTo` 한 방향만 읽는다)
+  evolvedCard.evolvedFrom = baseCard.name;
+  return true;
+}
 
 /**
  * 이 슬롯의 소속을 정한다 — **팩 모드가 먼저, 그다음 추첨**이다.
@@ -523,7 +608,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
  * ⚠️ 중복 뽑기도 여기서 판정한다(LLM을 아예 안 부른다).
  */
 async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1 } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -536,7 +621,12 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
     }
   }
   const caps = RARITY_BALANCE_CAPS[rarity] || RARITY_BALANCE_CAPS.common;
-  const cost = rollCardCost(caps.costRange[1]);   // 💎 덱 커브 분포 (등급이 아니라 커브가 정한다)
+  let cost = rollCardCost(caps.costRange[1]);   // 💎 덱 커브 분포 (등급이 아니라 커브가 정한다)
+  // 🧬 진화 짝은 **작은 것이 큰 것이 된다**가 보여야 한다 (DECISIONS #178).
+  //    커브 추첨을 그대로 두면 밑재료가 6마나, 진화형이 1마나로 나오는 일이 생긴다.
+  //    ⚠️ 등급 캡 안에서만 민다 — 캡을 넘기면 정산이 도로 끌어내린다(규칙 33·34).
+  if (evolveRole === 'base') cost = Math.max(caps.costRange[0], Math.min(cost, EVOLVE_BASE_MAX_COST));
+  else if (evolveRole === 'evolved') cost = Math.min(caps.costRange[1], Math.max(cost, EVOLVE_EVOLVED_MIN_COST));
   let atk = caps.atkRange[0] + Math.floor(Math.random() * (caps.atkRange[1] - caps.atkRange[0] + 1));
   let def = caps.defRange[0] + Math.floor(Math.random() * (caps.defRange[1] - caps.defRange[0] + 1));
   let hp = caps.hpRange[0] + Math.floor(Math.random() * (caps.hpRange[1] - caps.hpRange[0] + 1));
@@ -582,6 +672,22 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
 - "elementPolicy", "elements", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).`
+        // 🧬 진화 짝 (DECISIONS #178) — 소속 규칙보다 **먼저** 본다. 짝의 정체성이 우선이다.
+        //    ⚠️ 이름을 맞추라고 하지 않는다 — 링크는 둘 다 만든 뒤 코드가 건다(이름은 교정된다).
+        : evolveRole === 'base'
+        ? `🧬 EVOLUTION BASE RULE (시스템이 정했다 — 가장 중요, 반드시 지킬 것):
+- 이 카드는 **진화 전 단계**다. 다음 카드가 이 카드의 진화형으로 만들어진다.
+- 작고 어린 것으로 설계하라: 유충·묘목·견습·알·조각 같은 **아직 덜 자란** 모습.
+- ⭐ 스탯은 작게, 효과는 **하나 이하**로. 값은 성장한 뒤에 나온다.
+- ⭐ "visualSeeds"에 **자라날 여지**를 담아라 (고치·새싹·금이 간 알처럼).
+- "cardType": "unit" 이어야 한다. 진화는 전장에 선 몸에만 일어난다.`
+        : evolveRole === 'evolved'
+        ? `🧬 EVOLVED FORM RULE (시스템이 정했다 — 가장 중요, 반드시 지킬 것):
+- 이 카드는 **[${(evolveBaseHint && evolveBaseHint.name) || '앞 카드'}]가 자란 모습**이다.
+- 같은 존재의 다음 단계다 — 이름·생김새·세계관이 **이어져야** 한다 (같은 이름을 쓰지는 마라).
+  · 앞 단계의 소재: ${(evolveBaseHint && evolveBaseHint.concept) || '앞 카드의 컨셉'}
+- ⭐ 크고 완성된 모습으로: 스탯을 등급 상한 가까이, 효과도 한 단계 화려하게.
+- "cardType": "unit" 이어야 한다.`
         : forceGeneric
         // 🌐 범용 슬롯 (DECISIONS #171). ⚠️ "카드군을 만들지 마라"로 끝내지 않는다 —
         //    부정문으로 끝내면 4B 모델이 이름·서사까지 빼먹는다(규칙 193의 바닐라와 같은 사정).
@@ -821,11 +927,11 @@ ${activationCostGuide()}
  * 카드군·종족 등록처럼 **공유 상태를 쓰는 일은 전부 여기**에 있다(순차 실행이 보장된다).
  */
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1 } = {}, planned = null) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null } = {}, planned = null) {
 
   const plan = planned || await planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline,
     loadingLabel, progressText, cardIndex, packThemeName,
-    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount });
+    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint });
   if (plan.dup) return plan.dup;
   const { caps, cost, atk: rolledAtk, def: rolledDef, hp: rolledHp, spellDmg } = plan.nums;
   let atk = rolledAtk, def = rolledDef, hp = rolledHp;
@@ -1233,6 +1339,15 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
   return clampedCard;
 }
 
+/**
+ * 이미 공개된 슬롯의 **카드 그림만** 다시 그린다 (선택 버튼과 그 상태는 그대로).
+ * 진화 짝을 이은 뒤 앞칸 뱃지를 갱신할 때 쓴다 (DECISIONS #178).
+ */
+function repaintPackCard(slot, cardData) {
+  if (!slot || !slot.firstElementChild) return;
+  slot.replaceChild(createCardElement(cardData, null, false), slot.firstElementChild);
+}
+
 async function revealSingleCardSlot(slot, cardData, packIdx = 0) {
   audio.playDraw();
 
@@ -1509,3 +1624,20 @@ function resetPackActionButtons() {
   packPicked.clear();
   updatePickCount();   // 0장이므로 "선택 저장"/"덱 편성"은 여기서 비활성으로 떨어진다
 }
+
+/**
+ * 🧪 실기 검증용 훅 — LLM이 끼는 경로는 하네스가 못 보므로(규칙 154) 콘솔에서 직접 눌러 본다.
+ * ⚠️ 저장은 하지 않는다. 카드 객체를 돌려줄 뿐이다.
+ */
+export const __test = {
+  planPackCard,
+  generateSinglePackCardWithAI,
+  /** 기획 → 조립을 한 번에. 진화 짝 역할(`role`)과 단서(`hint`)를 그대로 넘긴다. */
+  async planAndBuild({ concept = '시험체', element = 'nature', rarity = 'rare', cardType = 'unit',
+    role = null, hint = null, ollamaOnline = true } = {}) {
+    const opts = { evolveRole: role, evolveBaseHint: hint, subjectCount: 1 };
+    const args = [concept, element, rarity, cardType, false, ollamaOnline, null, null, 0, '', opts];
+    const plan = await planPackCard(...args);
+    return generateSinglePackCardWithAI(...args, plan);
+  }
+};

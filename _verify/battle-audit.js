@@ -5707,9 +5707,16 @@ async function runAllSuites() {
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
   ];
+  // 🛟 **어느 스위트가 죽어도 카드군 목록은 되돌린다** (DECISIONS #178).
+  //    🐛 실제로 밟았다: `suiteCombos`가 소스 fetch에서 `Failed to fetch`로 죽었는데
+  //       복구 줄(`state.archetypesList = _arcSnap`)이 `finally`에 없어 **스텁 한 개만 남았고**,
+  //       그 뒤 스위트들이 "카드군 없음"으로 빨개졌다 — 원인을 코드 쪽으로 오판하기 딱 좋다.
+  //    스위트마다 try/finally를 다는 대신 **여기 한 곳**에서 지킨다 (규칙 134·122).
+  const _arcGuard = state.archetypesList;
   for (const [name, fn] of suites) {
     try { await fn(); }
     catch (e) { check(name, '스위트 실행', false, `예외: ${e.message}\n${e.stack}`); }
+    finally { state.archetypesList = _arcGuard; }
   }
   const fails = results.filter(r => !r.pass);
   const bySuite = {};
@@ -6144,8 +6151,9 @@ function suiteBeneficialRouting() {
 // 유저 요청: *"변신이라던가 진화 같은 효과도 있으면 좋겠네, 그런 키워드를 가지고 있는 카드군도"*
 //   진화 = 내 소환수를 **덱의 다른 카드로 바꿔친다** (전장 자원 → 덱 품질). 33개 액션 중 없던 축이다.
 //   변신 = 상대 소환수를 약한 토큰으로. 이 게임은 전장이 벽이라 **벽은 남는다** — destroy와 값이 다르다.
-function suiteEvolve() {
+async function suiteEvolve() {
   const S = '진화·변신';
+  const _rendererSrc = await fetch('/js/card-renderer.js', { cache: 'reload' }).then(r => r.text());
   const 유닛 = (name, extra = {}) => ({
     id: name, name, cardType: 'unit', cost: extra.cost || 1, element: 'fire',
     attack: extra.attack || 3, defense: 0, hp: extra.hp || 10, ...extra
@@ -6244,6 +6252,43 @@ function suiteEvolve() {
   // ⑦ 효과 표 (규칙 8)
   check(S, '진화가 효과 표에 있다', !!CFG.EFFECT_COSTS.evolve, JSON.stringify(CFG.EFFECT_COSTS.evolve));
   check(S, '변신이 효과 표에 있다', !!CFG.EFFECT_COSTS.transform, JSON.stringify(CFG.EFFECT_COSTS.transform));
+
+  // ⑧ 🧬 **진화 짝** — 팩이 밑재료와 진화형을 함께 낸다 (DECISIONS #178)
+  //    유저 제안: *"진화형은 그 효과를 가지면 한번에 같이 만들면 되지 않을까?"*
+  {
+    check(S, '진화 짝 확률 상수가 있다', CP.PACK_EVOLVE_PAIR_CHANCE > 0, CP.PACK_EVOLVE_PAIR_CHANCE);
+    check(S, '확률을 넘기면 짝이 안 생긴다', CP.rollEvolvePairSlots(-1, { rand: () => 0.99 }) === null);
+    const p = CP.rollEvolvePairSlots(-1, { rand: () => 0.01 });
+    check(S, '짝은 **연속한 두 칸**이다 (파이프라인이 한 칸 앞서 기획한다)',
+      !!p && p.evolved === p.base + 1, JSON.stringify(p));
+    // 창작 슬롯과 겹치면 안 된다 — 그 칸의 일은 새 카드군을 만드는 것이다
+    let 겹침 = 0;
+    for (let n = 0; n < 200; n++) {
+      const q = CP.rollEvolvePairSlots(2, { rand: Math.random });
+      if (q && (q.base === 2 || q.evolved === 2)) 겹침++;
+    }
+    check(S, '창작 슬롯과 겹치지 않는다', 겹침 === 0, `${겹침}회 겹침`);
+
+    // 🔗 링크는 **코드가** 건다 — 최종 이름으로
+    const 밑 = { name: '비단 애벌레', cardType: 'unit' };
+    const 진 = { name: '창궁의 나비', cardType: 'unit' };
+    check(S, '짝을 이으면 밑재료가 진화형의 이름을 적는다',
+      CP.linkEvolvePair(밑, 진) === true && 밑.evolvesTo === '창궁의 나비');
+    check(S, '진화형에는 출신이 남는다 (표시용)', 진.evolvedFrom === '비단 애벌레');
+    check(S, '진화형이 소환수가 아니면 잇지 않는다 (전장에 못 선다)',
+      CP.linkEvolvePair({ name: 'A' }, { name: 'B', cardType: 'spell' }) === false);
+    check(S, '같은 이름이면 잇지 않는다 (자기 자신으로 진화할 수는 없다)',
+      CP.linkEvolvePair({ name: 'A', cardType: 'unit' }, { name: 'A', cardType: 'unit' }) === false);
+
+    // 🃏 밑재료는 싸고 진화형은 비싸야 "작은 것이 큰 것이 된다"가 보인다
+    check(S, '밑재료 상한이 진화형 하한보다 낮다',
+      CP.EVOLVE_BASE_MAX_COST < CP.EVOLVE_EVOLVED_MIN_COST,
+      `${CP.EVOLVE_BASE_MAX_COST} < ${CP.EVOLVE_EVOLVED_MIN_COST}`);
+
+    // 🖼️ 화면에 보여야 덱을 짤 때 셀 수 있다 (규칙 71)
+    const src = _rendererSrc;
+    check(S, '카드 앞면이 진화형을 보여 준다', /evolvesTo/.test(src), '없음');
+  }
   BE.__test.reset();
 }
 
