@@ -315,11 +315,13 @@ export async function openBoosterPack(fastMode = false) {
   //    4B 모델이 새 카드군을 전부 "차원…"으로 지었다 (유저 실측). 속성 팩만 이름을 테마 단서로 준다 (DECISIONS #102)
   const packThemeCue = (theme.id === 'allround' || theme.id === 'archetype_focus') ? '' : theme.name;
 
-  for (let i = 0; i < 5; i++) {
+  /**
+   * 🎲 슬롯 하나의 추첨을 굴려 기획에 넘길 인자를 만든다 (DECISIONS #177).
+   * 기획을 **한 칸 앞서** 띄우려면 인자가 먼저 있어야 해서 따로 뺐다.
+   */
+  const rollSlotArgs = (i) => {
     const slot = document.getElementById(`pack-slot-${i}`);
-    const spinner = slot.querySelector('.slot-spinner');
-    const loadingLabel = slot.querySelector('.slot-loading-label');
-    if (spinner) spinner.classList.remove('hidden');
+    const loadingLabel = slot ? slot.querySelector('.slot-loading-label') : null;
 
     // 5번째 카드는 최소 RARE 이상 확정 룰 적용
     const rarity = rollRandomRarity(i === 4 ? 'rare' : null);
@@ -341,16 +343,10 @@ export async function openBoosterPack(fastMode = false) {
       || rawConcepts[0];
 
     if (loadingLabel) {
-      loadingLabel.innerText = ollamaOnline 
-        ? `🤖 [${i + 1}/5] Ollama LLM 기획 중...` 
+      loadingLabel.innerText = ollamaOnline
+        ? `🤖 [${i + 1}/5] Ollama LLM 기획 중...`
         : `🏷️ [${i + 1}/5] DanTagGen 태그 생성 중...`;
     }
-    if (progressText) {
-      progressText.innerText = ollamaOnline
-        ? `[${i + 1}/5] 🤖 Ollama LLM으로 '${baseConcept}' 기획 중...`
-        : `[${i + 1}/5] 🏷️ DanTagGen으로 '${baseConcept}' 태그 생성 중...`;
-    }
-    if (progressBar) progressBar.style.width = `${((i + 0.3) / 5) * 100}%`;
 
     // ⚜️ 카드군을 **먼저** 정한다 — 이름이 처음부터 그 카드군답게 나오게 (DECISIONS #112).
     //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
@@ -363,7 +359,7 @@ export async function openBoosterPack(fastMode = false) {
     //    PACK_THEMES에는 `races`가 없어 항상 빈 배열이었다 — 즉 종족을 선언한 카드군
     //    (예: 종족 덱 카드군)이 무작위 종족을 받았다. 규칙 123이 약속한
     //    "유저 지정 > 카드군 races > 추첨" 우선순위가 가운데 칸에서 끊겨 있었다.
-    const cardData = await generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, i, packThemeCue,
+    return [baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, i, packThemeCue,
       {
         newArchetype: i === newArchetypeSlot,
         // 🎭 효과 성향·🪤 함정 조건은 코드가 슬롯마다 굴린다 — 4B 모델에 맡기면 늘 "적 피해"·"소환수를 낼 때"다 (DECISIONS #102)
@@ -379,7 +375,35 @@ export async function openBoosterPack(fastMode = false) {
         forceGeneric: slotPick.generic,   // 🌐 이 슬롯은 소속 없는 범용 카드다 (DECISIONS #171)
         // 👥 개체 수도 코드가 굴린다 — solo가 박혀 있어 모든 일러스트가 1인 초상이었다 (DECISIONS #113)
         subjectCount: rollSubjectCount(cardType)
-      });
+      }];
+  };
+
+  // ⏩ **기획을 한 칸 앞서 띄운다** (DECISIONS #177).
+  //    유저 제안: *"이미지 생성할 때 그다음 카드 llm 에게 요청하면 안되나?"* — 기획은 로컬 LLM,
+  //    그림은 NovelAI 원격이라 **다른 자원**이다. 겹치면 4장분의 대기가 사라진다.
+  //    ⚠️ 조립은 그대로 **순차**다 — 카드군·종족 등록이 공유 상태를 쓰기 때문이다.
+  //    ⚠️ 대가 하나: 슬롯 i가 만든 새 카드군을 슬롯 i+1이 못 고른다(그때 이미 기획이 떴다).
+  //       창작은 팩당 최대 1회라 영향이 작고, i+2부터는 다시 보인다.
+  const startPlan = (i) => {
+    const args = rollSlotArgs(i);
+    return { args, promise: planPackCard(...args) };
+  };
+
+  let ahead = startPlan(0);
+  for (let i = 0; i < 5; i++) {
+    const slot = document.getElementById(`pack-slot-${i}`);
+    const spinner = slot.querySelector('.slot-spinner');
+    if (spinner) spinner.classList.remove('hidden');
+    if (progressBar) progressBar.style.width = `${((i + 0.3) / 5) * 100}%`;
+
+    const { args, promise } = ahead;
+    if (progressText) progressText.innerText = `[${i + 1}/5] 🤖 '${args[0]}' 기획을 기다리는 중...`;
+    const planned = await promise;
+    // 🚀 다음 카드 기획을 **지금** 띄운다 — 아래 조립·이미지가 도는 동안 함께 돈다
+    ahead = (i + 1 < 5) ? startPlan(i + 1) : null;
+    if (progressText) progressText.innerText = `[${i + 1}/5] 🎨 '${args[0]}' 조립·일러스트 중` + (ahead ? ` (다음 카드 기획 동시 진행)` : '');
+
+    const cardData = await generateSinglePackCardWithAI(...args, planned);
 
     if (progressText) progressText.innerText = `[${i + 1}/5] ✨ [${cardData.rarity.toUpperCase()}] ${cardData.name} 완성!`;
     if (progressBar) progressBar.style.width = `${((i + 1) / 5) * 100}%`;
@@ -488,7 +512,17 @@ function fallbackEffectFor(role, rarity, spellDmg) {
   return { damage: spellDmg };
 }
 
-async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
+/**
+ * 🧠 **1단계: 기획** — 수치를 굴리고 LLM에게 카드 한 장을 설계시킨다 (DECISIONS #177).
+ *
+ * 유저 제안: *"카드팩 생성때 이미지 생성할때 그다음 카드 llm 에게 요청하면 안되나?"* — 맞다.
+ * 기획(로컬 LLM)과 그림(NovelAI 원격)은 **다른 자원**이라 겹칠 수 있다. 그래서 둘로 나눴다.
+ *
+ * ⚠️ 이 단계는 **읽기만** 한다. 카드군 등록(`registerNewArchetype`)처럼 DB를 건드리는 일은
+ *    조립 단계에 남겼다 — 앞 카드의 조립과 이 기획이 겹쳐 도는데, 둘 다 쓰면 경쟁이 난다.
+ * ⚠️ 중복 뽑기도 여기서 판정한다(LLM을 아예 안 부른다).
+ */
+async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
   { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1 } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
@@ -498,7 +532,7 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
     const dup = pickExistingCardForDuplicate(battleRng(), duplicateFilter(element, packMode));
     if (dup) {
       if (loadingLabel) loadingLabel.innerText = `🔁 [${cardIndex + 1}/5] 중복 카드 발견 — 즉시 획득`;
-      return { ...dup, isDuplicatePull: true };
+      return { dup: { ...dup, isDuplicatePull: true } };
     }
   }
   const caps = RARITY_BALANCE_CAPS[rarity] || RARITY_BALANCE_CAPS.common;
@@ -517,43 +551,7 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
     hp = Math.floor(hp * 1.3);
   }
 
-  let cardName = `${baseConcept}`;
-  let visualPrompt = `, fantasy anime art`;
-  let usedPromptSpec = null;   // 🖼️ 실제로 보낸 프롬프트 명세 (DECISIONS #120)
-  // 🎯 대상 규칙 기본값 — LLM이 안 주면 '적 1체'. 광역은 예산을 통과해야만 붙는다.
-  let skillTargetSide = 'foe';
-  let skillTargetScope = 'single';
-  let skillTargetCount = 1;
-  let llmRaces = null;           // 🧬 LLM이 고른 종족 (races/race 어느 쪽으로 와도 readRaces가 걸러낸다)
-  let llmCycleRole = null;       // 📜 유산: 사이클 역할 (규칙에는 더 쓰이지 않는다 — DECISIONS #140)
-  let llmSex = null;             // ⚥ 성별 — 몸의 축. 비우면 컨셉에서 추론한다 (DECISIONS #140)
-  let llmPassiveRaw = null;      // 🏛️ LLM이 설계한 건축물 패시브 (없으면 폴백)
-  let llmVanilla = false;        // 🃏 LLM이 바닐라로 만들겠다고 했는가
-  let llmFlavorText = null;      // 🃏 그때 쓸 플레이버 텍스트
-  let llmTrapTrigger = null;     // 🪤 함정 발동조건 (없으면 sanitize가 기본값을 넣는다)
-  let llmTrapCondition = null;   // 🪤 그 조건이 요구하는 값 (속성·카드군 등)
-  let llmEffects = null;         // ⚙️ LLM이 정한 실제 효과 수치 (없으면 굴린 damage만)
-  let skillDamageTarget = null;  // 💥 피해를 본체에 꽂는가 전장에 꽂는가
-  // 🏷️ LLM이 스킬명을 안 주면 **그 카드의 최종 이름**에서 만든다 (조립부에서).
-  //    🐛 예전엔 여기서 `${baseConcept}의 비기`로 미리 정했다. baseConcept는 팩 공용 컨셉
-  //       목록에서 `pool[i % pool.length]`로 고르므로 같은 타입이 여러 장이면 **겹친다** —
-  //       그래서 한 팩에서 여러 장이 같은 스킬명("…의 비기")을 달고 나왔다 (유저 신고).
-  //       카드 이름은 장마다 다르니 폴백도 장마다 다르다.
-  let skillName = null;
-  // 🐛 수정: 예전에는 함정에도 소환수 문구를 붙여 **"0 공격을 가합니다"**가 나왔다
-  //    (함정은 공격력이 0이다). 건축물 문구도 실제 패시브와 무관한 고정 문장이었다.
-  //    이제 소환수·주문만 문구를 주고, 나머지는 **비워서** sanitize가
-  //    확정된 수치로 만들게 한다 (describeSkillFromData).
-  let skillDesc = cardType === 'spell'
-    ? `[즉발 주문] 적에게 ${spellDmg}의 ${ELEMENT_CONFIG[element].name} 피해를 입힙니다.`
-    : (cardType === 'unit'
-      ? `${ELEMENT_CONFIG[element].name} 마력을 실어 ${atk} 공격을 가합니다.`
-      : '');
-
-  // 1단계: 로컬 LLM (Ollama)으로 개별 카드의 고유 이름, 스킬 및 핵심 단부루 시드 추출
-  let themeObj = null;
-
-  // 1단계: 카드 기획 (LLM 또는 스마트 폴백)
+  let cardJson = null;
   if (!fastMode && ollamaOnline) {
     try {
       if (loadingLabel) loadingLabel.innerText = newArchetype
@@ -803,8 +801,7 @@ ${activationCostGuide()}
 
       const packReasoningSelect = document.getElementById('pack-reasoning-select');
       const packReasoningMode = packReasoningSelect ? packReasoningSelect.value : (state.settings.reasoningMode || 'fast');
-
-      const cardJson = await callOllamaChat({
+      cardJson = await callOllamaChat({
         messages: [
           { role: 'system', content: 'You are an authentic TCG card designer. Return ONLY a single valid raw JSON object.' },
           { role: 'user', content: promptMsg }
@@ -812,7 +809,69 @@ ${activationCostGuide()}
         timeoutMs: 300000, // 5분 타임아웃
         reasoningMode: packReasoningMode
       });
+    } catch (e) {
+      console.warn('카드팩 Ollama 응답 지연 -> DanTagGen 스마트 시드로 안전하게 완성:', e.message);
+    }
+  }
+  return { nums: { caps, cost, atk, def, hp, spellDmg }, cardJson };
+}
 
+/**
+ * 🎨 **2단계: 조립 + 그림** — 기획 결과를 카드로 만들고 일러스트를 뽑는다.
+ * 카드군·종족 등록처럼 **공유 상태를 쓰는 일은 전부 여기**에 있다(순차 실행이 보장된다).
+ */
+async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1 } = {}, planned = null) {
+
+  const plan = planned || await planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline,
+    loadingLabel, progressText, cardIndex, packThemeName,
+    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount });
+  if (plan.dup) return plan.dup;
+  const { caps, cost, atk: rolledAtk, def: rolledDef, hp: rolledHp, spellDmg } = plan.nums;
+  let atk = rolledAtk, def = rolledDef, hp = rolledHp;
+  const cardJson = plan.cardJson;
+
+
+  let cardName = `${baseConcept}`;
+  let visualPrompt = `, fantasy anime art`;
+  let usedPromptSpec = null;   // 🖼️ 실제로 보낸 프롬프트 명세 (DECISIONS #120)
+  // 🎯 대상 규칙 기본값 — LLM이 안 주면 '적 1체'. 광역은 예산을 통과해야만 붙는다.
+  let skillTargetSide = 'foe';
+  let skillTargetScope = 'single';
+  let skillTargetCount = 1;
+  let llmRaces = null;           // 🧬 LLM이 고른 종족 (races/race 어느 쪽으로 와도 readRaces가 걸러낸다)
+  let llmCycleRole = null;       // 📜 유산: 사이클 역할 (규칙에는 더 쓰이지 않는다 — DECISIONS #140)
+  let llmSex = null;             // ⚥ 성별 — 몸의 축. 비우면 컨셉에서 추론한다 (DECISIONS #140)
+  let llmPassiveRaw = null;      // 🏛️ LLM이 설계한 건축물 패시브 (없으면 폴백)
+  let llmVanilla = false;        // 🃏 LLM이 바닐라로 만들겠다고 했는가
+  let llmFlavorText = null;      // 🃏 그때 쓸 플레이버 텍스트
+  let llmTrapTrigger = null;     // 🪤 함정 발동조건 (없으면 sanitize가 기본값을 넣는다)
+  let llmTrapCondition = null;   // 🪤 그 조건이 요구하는 값 (속성·카드군 등)
+  let llmEffects = null;         // ⚙️ LLM이 정한 실제 효과 수치 (없으면 굴린 damage만)
+  let skillDamageTarget = null;  // 💥 피해를 본체에 꽂는가 전장에 꽂는가
+  // 🏷️ LLM이 스킬명을 안 주면 **그 카드의 최종 이름**에서 만든다 (조립부에서).
+  //    🐛 예전엔 여기서 `${baseConcept}의 비기`로 미리 정했다. baseConcept는 팩 공용 컨셉
+  //       목록에서 `pool[i % pool.length]`로 고르므로 같은 타입이 여러 장이면 **겹친다** —
+  //       그래서 한 팩에서 여러 장이 같은 스킬명("…의 비기")을 달고 나왔다 (유저 신고).
+  //       카드 이름은 장마다 다르니 폴백도 장마다 다르다.
+  let skillName = null;
+  // 🐛 수정: 예전에는 함정에도 소환수 문구를 붙여 **"0 공격을 가합니다"**가 나왔다
+  //    (함정은 공격력이 0이다). 건축물 문구도 실제 패시브와 무관한 고정 문장이었다.
+  //    이제 소환수·주문만 문구를 주고, 나머지는 **비워서** sanitize가
+  //    확정된 수치로 만들게 한다 (describeSkillFromData).
+  let skillDesc = cardType === 'spell'
+    ? `[즉발 주문] 적에게 ${spellDmg}의 ${ELEMENT_CONFIG[element].name} 피해를 입힙니다.`
+    : (cardType === 'unit'
+      ? `${ELEMENT_CONFIG[element].name} 마력을 실어 ${atk} 공격을 가합니다.`
+      : '');
+
+  // 1단계: 로컬 LLM (Ollama)으로 개별 카드의 고유 이름, 스킬 및 핵심 단부루 시드 추출
+  let themeObj = null;
+
+  // 1단계: 카드 기획 (LLM 또는 스마트 폴백)
+  // 📖 기획 결과 읽기 — **여기부터가 조립**이다 (공유 상태를 쓴다).
+  if (cardJson) {
+    try {
       if (cardJson.name) cardName = cardJson.name;
       // 🏷️ 시각 프롬프트: LLM이 준 영어 핵심 키워드를 태그 제네레이터가 확장
       visualPrompt = buildVisualPromptFromCard({
@@ -921,7 +980,7 @@ ${activationCostGuide()}
         });
       }
     } catch (e) {
-      console.warn('카드팩 Ollama 응답 지연 -> DanTagGen 스마트 시드로 안전하게 완성:', e.message);
+      console.warn('카드팩 기획 결과 해석 실패 -> DanTagGen 스마트 시드로 안전하게 완성:', e.message);
     }
   }
 
