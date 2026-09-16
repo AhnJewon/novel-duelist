@@ -12,32 +12,28 @@
 // ⚠️ 재시도는 **1회만**. 로컬 LLM이라 비용은 시간뿐이지만,
 //    무한 재시도는 카드 한 장에 수십 초를 태운다.
 
-import { EFFECT_COSTS } from './config.js';
+import { EFFECT_COSTS, knownSkillFields } from './config.js';
+import { recordEffectRequest } from './effect-requests.js';   // 🗒️ 미구현 효과 장부 (DECISIONS #186)
 
-/** 엔진이 실제로 처리하는 스킬 필드 */
-const IMPLEMENTED_FIELDS = new Set([
-  ...Object.keys(EFFECT_COSTS),
-  'name', 'description', 'cost', 'critMultiplier', 'reductionTurns',
-  // 🎯 대상 규칙 — 효과가 아니라 **효과를 어디에 적용할지** 정하는 축이다.
-  //    EFFECT_COSTS에 없으므로 여기에 손으로 적어야 한다.
-  //    🐛 `damageTarget`을 프롬프트 스키마에는 넣고 여기에 빠뜨려서,
-  //       LLM이 시키는 대로 쓴 필드를 "구현되지 않았다"며 반려하고
-  //       재요청까지 돌았다 (실제 로그로 확인). → CLAUDE.md 금지사항 42
-  'targetSide', 'targetScope', 'targetCount', 'hpTarget', 'damageTarget', 'condition',
-  // 🧬 진화형 이름 — 효과가 아니라 **그 효과의 대상 지정**이라 EFFECT_COSTS에 없다 (DECISIONS #176)
-  'evolveInto',
-  // 🏛️ 건축물 패시브 — EFFECT_COSTS의 'aura'는 passiveEffect **안에** 들어가므로
-  //    스킬 최상위 키로는 나타나지 않는다.
-  'passiveEffect',
-  // 🃏 바닐라 카드의 플레이버 텍스트 (효과가 없을 때 설명 슬롯에 들어간다)
-  'flavorText', 'isVanilla', 'activationCost',
-  // 💫 본체 지정 상태이상 옵트인 (BODY_STATUS_COST_MULT 할증을 치른다)
-  'bodyStatus',
-  // 🏷️ LLM이 종종 함께 반환하는 무해한 메타/참조 필드 (불필요한 재요청 방지)
-  'effectType', 'value', 'element', 'target', 'power', 'type', 'buff', 'duration', 'scope', 'keywords',
-  // 🧬 종족 — 이미지·연계·검색에 실제로 쓰인다 (DECISIONS #106)
-  'races', 'race', 'cycleRole', 'newRace', 'subjectCount'
-]);
+/**
+ * LLM이 **대놓고 제안한** 새 효과를 읽는다 (DECISIONS #186).
+ * 모양이 흔들려도 받는다 — 객체 하나든 배열이든, `name`이든 `effect`든.
+ * 🐛 4B는 키 이름을 자주 흘린다(#185). 읽는 쪽이 넓어야 제안이 조용히 버려지지 않는다.
+ */
+export function readProposedEffects(card) {
+  const raw = (card && (card.proposedEffects || card.proposedEffect)) || null;
+  const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+  return list
+    .map(p => (typeof p === 'string'
+      ? { name: p, description: '' }
+      : { name: String((p && (p.name || p.effect || p.key)) || '').trim(),
+          description: String((p && (p.description || p.desc || p.why)) || '').trim() }))
+    .filter(p => p.name)
+    .slice(0, 3);   // 한 카드가 장부를 도배하지 못하게
+}
+
+/** 엔진이 실제로 처리하는 스킬 필드 — 표는 config.js가 소유한다 (DECISIONS #186) */
+const IMPLEMENTED_FIELDS = knownSkillFields();
 
 /** 상대 행동/지속 조건에 반응하는 문구 — 함정 전용이다 */
 const REACTIVE_PATTERNS = [
@@ -76,13 +72,29 @@ export function validateCardPlan(data, cardType = 'unit') {
     }
   }
 
-  // 2) 엔진에 없는 필드를 만들어 냈다
+  // 2) 엔진에 없는 필드를 만들어 냈다 — **반려하지 않고 장부에 적는다** (DECISIONS #186)
+  //
+  //    🐛 예전엔 여기서 재요청을 걸었다. 결과가 셋 다 나빴다: 시간이 두 배가 되고,
+  //       모델이 결국 아는 효과로 물러서 카드가 평균으로 수렴하고, **그 아이디어가 사라졌다.**
+  //       카드에서 떼는 것은 그대로다(sanitize가 3단에서 지운다 — 거짓말 카드는 안 만든다).
+  //       다른 것은 "무엇을 만들고 싶어 했는가"가 남는다는 점이다.
+  //    ⚠️ 효과가 **하나도** 안 남는 경우는 아래 3)이 여전히 잡는다 — 오타로 전부 날아간
+  //       카드는 그때 재요청된다. 여기서 막을 필요가 없다.
   const unknown = Object.keys(skill).filter(k => !IMPLEMENTED_FIELDS.has(k) && !k.startsWith('_'));
   if (unknown.length > 0) {
-    problems.push(
-      `구현되지 않은 효과 필드를 썼습니다: ${unknown.join(', ')}. ` +
-      `허용된 필드만 쓰세요: ${[...Object.keys(EFFECT_COSTS)].join(', ')}`
-    );
+    console.info(`[효과 요청] 🗒️ 아직 없는 효과를 적어 둡니다: ${unknown.join(', ')}`
+      + ` (카드: ${data.name || '이름 없음'}) — showEffectRequests()로 확인`);
+    for (const k of unknown) {
+      recordEffectRequest(k, { value: skill[k], cardName: data.name, source: 'unknownField' })
+        .catch(e => console.warn('[효과 요청] 기록 실패:', e.message));
+    }
+  }
+
+  // 2b) 🆕 **대놓고 제안한** 효과 — 강한 모델은 "이런 효과가 있으면 좋겠다"를 말할 수 있다.
+  //     카드에는 절대 안 붙는다(엔진이 모른다). 장부에만 남아 다음 구현 후보가 된다.
+  for (const p of readProposedEffects(data)) {
+    recordEffectRequest(p.name, { note: p.description, cardName: data.name, source: 'proposed' })
+      .catch(e => console.warn('[효과 요청] 기록 실패:', e.message));
   }
 
   // 3) 설명문에만 있고 수치가 없다 — 글자만 남고 아무 일도 안 일어난다

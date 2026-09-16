@@ -5705,7 +5705,7 @@ async function runAllSuites() {
     ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
-    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
+    ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
   ];
   // 🛟 **어느 스위트가 죽어도 카드군 목록은 되돌린다** (DECISIONS #178).
   //    🐛 실제로 밟았다: `suiteCombos`가 소스 fetch에서 `Failed to fetch`로 죽었는데
@@ -6492,7 +6492,7 @@ const MODULE_FILES = ('activation-cost,ai-service,archetype-combos,archetype-ide
   + 'archetype-service,audio,battle-arena,battle-engine,battle-rules,boss-ai,boss-forge,card-art,card-copies,'
   + 'card-cropper,card-describe,card-design-roll,card-detail,card-forge,card-keywords,card-naming,card-pack,'
   + 'card-renderer,card-sex,card-type-rules,card-user-edits,card-validator,combat-side,config,custom-overrides,'
-  + 'cycle-roles,dan-tag-gen,data,deck-builder,dom-utils,effect-targets,embedding-service,gcp-auth,'
+  + 'cycle-roles,dan-tag-gen,data,deck-builder,dom-utils,effect-requests,effect-targets,embedding-service,gcp-auth,'
   + 'image-prompt-ui,image-prompt,keyword-service,korean-grammar,llm-providers,local-flavor,main,player-profile,'
   + 'profile-ui,pvp-battle,pvp-session,pvp-transport,pvp-ui,race-service,races,rng,skill-effects,status-cycles,'
   + 'status-effects,storage,tag-slm,targeting,trap-system,ui').split(',').map(n => n + '.js');
@@ -6669,8 +6669,14 @@ async function suiteStructureField() {
     // 규칙 78 — 프롬프트가 요구하는 필드는 검증기가 알아야 한다(모르면 "미구현"이라 반려한다).
     //    ⚠️ 이름을 손으로 적어 확인하면 안 된다 — 검증기는 `EFFECT_COSTS`에서 **파생**되므로
     //       (규칙 26) 파생이 살아 있는지를 본다. 표에 넣으면 자동으로 따라온다.
+    //    🔁 재기준선 (DECISIONS #186): 표 자체가 `config.js`의 `knownSkillFields()`로 옮겨
+    //       갔다 — sanitize도 같은 집합으로 모르는 키를 떨어내야 해서 한 곳이어야 했다.
+    //       그래서 소스 모양이 아니라 **파생이 살아 있는지를 동작으로** 본다 (규칙 260).
     check(S, '검증기가 효과 표에서 파생된다 (규칙 78·26)',
-      /IMPLEMENTED_FIELDS\s*=\s*new Set\(\[\s*\.\.\.Object\.keys\(EFFECT_COSTS\)/.test(_valSrc), '파생 아님');
+      Object.keys(CFG.EFFECT_COSTS).every(k => CFG.knownSkillFields().has(k)),
+      Object.keys(CFG.EFFECT_COSTS).filter(k => !CFG.knownSkillFields().has(k)).join(','));
+    check(S, '검증기가 그 표를 자기가 다시 적지 않는다',
+      /knownSkillFields\(\)/.test(_valSrc) && !/new Set\(\[\s*\.\.\.Object\.keys\(EFFECT_COSTS\)/.test(_valSrc));
 
     const 판깔기 = () => {
       BE.__test.reset();
@@ -6713,6 +6719,98 @@ async function suiteStructureField() {
 // 🐛 유저 신고: *"범용이 잘 안나온다, 카드군도 나오는 카드군만 나오는 것 같고"*
 //    실측으로 둘 다 확인됐다: 새로 만드는 카드의 범용 비율이 **0%**였고,
 //    6속성을 허용하는 카드군 둘이 전체의 **2/3**을 가져갔다.
+/**
+ * 🗒️ 미구현 효과 장부 + 🪜 모델 등급별 제약 (DECISIONS #186)
+ *
+ * 유저 제안: *"LLM이 자유롭게 효과를 만들게 하고 사용 안 되는 건 숨기고, 이후에 너랑 나랑
+ *   그런 구현 안 된 효과들 모아서 따로 구현하는 건 어때?"* + *"API를 쓰면 고급 모델도
+ *   쓸 수 있으니까 너무 제약하는 건 안 좋을 것 같아"*
+ */
+async function suiteEffectRequests() {
+  const S = '효과 요청 장부';
+  const ER = await import('/js/effect-requests.js');
+  const CV = await import('/js/card-validator.js');
+  const LP = await import('/js/llm-providers.js');
+  const DR = await import('/js/card-design-roll.js');
+
+  const 원래장부 = state.effectRequests;
+  const 원래설정 = state.settings;
+  try {
+    state.effectRequests = {};
+    // ── 기록: 같은 요청은 한 줄로 접히고 횟수가 오른다 (구현 후보 순서를 만들기 위해)
+    await ER.recordEffectRequest('mindControl', { value: 1, cardName: '세뇌의 홀', persist: false });
+    await ER.recordEffectRequest('MindControl', { value: 1, cardName: '지배의 눈', persist: false });
+    const rows = ER.readEffectRequests();
+    check(S, '미구현 효과 요청이 장부에 남는다', rows.length === 1, JSON.stringify(rows));
+    check(S, '표기가 달라도 한 줄로 접힌다 (횟수 2)', rows[0] && rows[0].count === 2, JSON.stringify(rows[0]));
+    check(S, '어느 카드에서 나왔는지 남는다',
+      rows[0] && rows[0].samples.some(s => s.card === '세뇌의 홀'), JSON.stringify(rows[0]));
+
+    for (let i = 0; i < 10; i++) await ER.recordEffectRequest('mindControl', { cardName: `카드${i}`, persist: false });
+    check(S, '실례는 상한까지만 쌓인다 (저장이 불어나지 않게)',
+      ER.readEffectRequests()[0].samples.length <= ER.EFFECT_REQUEST_SAMPLES);
+
+    // ── 정렬: 많이 요청된 것이 앞이다 (그게 구현 후보다)
+    await ER.recordEffectRequest('sealZone', { persist: false });
+    const 순서 = ER.readEffectRequests().map(e => e.label);
+    check(S, '많이 요청된 것이 앞에 온다', 순서[0] === 'mindControl', JSON.stringify(순서));
+
+    // ── 검증기: **반려하지 않고** 적는다 (예전엔 재요청을 걸었다)
+    state.effectRequests = {};
+    const plan = { name: '시험 카드', skill: { description: '적에게 12 피해를 주고 조종한다', damage: 12, mindControl: 1 } };
+    const problems = CV.validateCardPlan(plan, 'spell');
+    check(S, '모르는 필드로 재요청하지 않는다',
+      !problems.some(p => /구현되지 않은 효과 필드/.test(p)), JSON.stringify(problems));
+    await new Promise(r => setTimeout(r, 0));   // 기록은 비동기다
+    check(S, '그래도 장부에는 적힌다', ER.readEffectRequests().some(e => e.label === 'mindControl'),
+      JSON.stringify(ER.readEffectRequests().map(e => e.label)));
+    // ⚠️ 효과가 **하나도** 안 남는 경우는 여전히 잡아야 한다 (오타로 전부 날아간 카드)
+    const 빈카드 = { name: '빈 카드', skill: { description: '적을 완전히 지배해 전장을 뒤집는다', mindControl: 1 } };
+    check(S, '효과가 하나도 없으면 여전히 재요청한다',
+      CV.validateCardPlan(빈카드, 'spell').some(p => /효과 수치가 하나도 없/.test(p)));
+
+    // ── 대놓고 한 제안도 읽는다 (모양이 흔들려도)
+    check(S, '제안을 배열로 읽는다',
+      CV.readProposedEffects({ proposedEffects: [{ name: '봉인', description: '한 턴 못 내게' }] }).length === 1);
+    check(S, '객체 하나·키 이름이 달라도 읽는다',
+      CV.readProposedEffects({ proposedEffect: { effect: '봉인', desc: '설명' } })[0].name === '봉인');
+    check(S, '한 카드가 장부를 도배하지 못한다',
+      CV.readProposedEffects({ proposedEffects: Array.from({ length: 9 }, (_, i) => ({ name: 'x' + i })) }).length === 3);
+    check(S, '이름 없는 제안은 버린다', CV.readProposedEffects({ proposedEffects: [{ description: '설명만' }] }).length === 0);
+
+    // ⚠️ 장부의 값은 **카드에 닿으면 안 된다** — 아직 없는 효과다 (음성 통제)
+    const 정제 = sanitizeAndClampCardData({ ...plan, cost: 3, rarity: 'rare', cardType: 'spell',
+                                            skills: [plan.skill], proposedEffects: [{ name: '봉인' }] }, 'rare');
+    check(S, '제안한 효과가 카드 스킬로 들어가지 않는다',
+      !(정제.skills && 정제.skills[0] && 정제.skills[0].mindControl) && !(정제.skill && 정제.skill.봉인));
+
+    // ── 🪜 모델 등급
+    state.settings = { ...원래설정, llmProvider: 'ollama', llmTier: undefined };
+    check(S, '로컬 Ollama는 small', LP.modelTier(state.settings) === 'small');
+    check(S, 'small에는 재량 문단이 안 붙는다 (제약 유지)', DR.modelDiscretionDirective(LP.isLargeModel(state.settings)) === '');
+    check(S, 'small에는 효과 제안도 안 권한다', DR.proposeEffectDirective(LP.isLargeModel(state.settings)) === '');
+    state.settings = { ...원래설정, llmProvider: 'vertex', llmTier: undefined };
+    check(S, '클라우드 제공자는 large', LP.modelTier(state.settings) === 'large');
+    const 재량 = DR.modelDiscretionDirective(true);
+    check(S, 'large에는 재량 문단이 붙는다', 재량.length > 50);
+    check(S, '재량 문단이 바꿀 수 없는 것을 명시한다',
+      /카드군|속성|타입|등급|코스트/.test(재량) && /⛔|없|불가/.test(재량), 재량.slice(0, 120));
+    check(S, '제안 문단이 "카드에 적용되지 않는다"를 말한다',
+      /적용되지 않/.test(DR.proposeEffectDirective(true)));
+    // 유저가 직접 정한 등급이 제공자 추측을 이긴다 (규칙 105)
+    state.settings = { ...원래설정, llmProvider: 'ollama', llmTier: 'large' };
+    check(S, '유저 지정 등급이 이긴다', LP.modelTier(state.settings) === 'large');
+  } finally {
+    // 🧹 메모리 복원만으로는 부족하다 (규칙 122). `validateCardPlan`이 부르는 기록은
+    //    비동기 fire-and-forget이라 **이미 디스크에 썼다** — 원래 장부를 되써야 지워진다.
+    //    🐛 처음엔 메모리만 되돌려서 하네스를 한 번 돌린 것만으로 "mindcontrol"이 유저
+    //       장부에 남았다. 종족(#108)·카드군(#185)에 이어 세 번째다.
+    state.effectRequests = 원래장부 && typeof 원래장부 === 'object' ? 원래장부 : {};
+    state.settings = 원래설정;
+    await ER.saveEffectRequests();
+  }
+}
+
 async function suitePackRoll() {
   const S = '카드팩 추첨';
   _packSrc = await fetch('/js/card-pack.js', { cache: 'reload' }).then(r => r.text());

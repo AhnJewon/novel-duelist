@@ -31,7 +31,9 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
          rollEvolveCondition, evolveConditionDirective,
          rollThemeKeywordCount, themeKeywordCountDirective,
-         rollCostForPlaystyle, rollCardTypeForPlaystyle } from './card-design-roll.js';
+         rollCostForPlaystyle, rollCardTypeForPlaystyle,
+         modelDiscretionDirective, proposeEffectDirective } from './card-design-roll.js';
+import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 
@@ -970,7 +972,7 @@ ${activationCostGuide()}
 
 🎯 대상 규칙: 범위가 넓을수록 카드가 강해지고 마나도 비싸진다.
    single(1배) < 2체(1.5배) < 3체(2배) < 전체(2.2배), random은 0.8배.
-   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}`;
+   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}${proposeEffectDirective(isLargeModel(state.settings))}${modelDiscretionDirective(isLargeModel(state.settings))}`;
 
       const packReasoningSelect = document.getElementById('pack-reasoning-select');
       const packReasoningMode = packReasoningSelect ? packReasoningSelect.value : (state.settings.reasoningMode || 'fast');

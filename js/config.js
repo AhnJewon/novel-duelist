@@ -140,6 +140,41 @@ export function rarityRank(rarity) {
  * 새 효과 키워드를 추가하면 **반드시 여기에도 등록**하세요.
  * 등록되지 않은 효과는 예산 계산에서 누락되어 밸런스 구멍이 됩니다.
  */
+/**
+ * 🗒️ 엔진이 실제로 읽는 스킬 필드 (DECISIONS #186).
+ *
+ * `EFFECT_COSTS`의 키 + 효과가 아닌 축(대상·패시브·메타). **여기가 단일 소스**이고
+ * `card-validator`도 이 집합을 쓴다 — 두 벌이면 한쪽만 늘어나 조용히 갈라진다(규칙 26).
+ * 새 효과를 만들면 `EFFECT_COSTS`에 넣으세요(금지사항 8). 그러면 여기도 함께 늘어난다.
+ */
+export function knownSkillFields() {
+  return new Set([
+    ...Object.keys(EFFECT_COSTS),
+    'name', 'description', 'cost', 'critMultiplier', 'reductionTurns',
+    // 🎯 대상 규칙 — 효과가 아니라 **효과를 어디에 적용할지** 정하는 축이다
+    'targetSide', 'targetScope', 'targetCount', 'hpTarget', 'damageTarget', 'condition',
+    'evolveInto',        // 🧬 진화형 이름 (그 효과의 대상 지정)
+    'passiveEffect',     // 🏛️ 건축물 패시브 ('aura'는 이 안에 들어간다)
+    'flavorText', 'isVanilla', 'activationCost',
+    'bodyStatus',        // 💫 본체 지정 상태이상 옵트인
+    // 🏷️ LLM이 함께 반환하는 무해한 메타/참조 필드 (불필요한 재요청 방지)
+    'effectType', 'value', 'element', 'target', 'power', 'type', 'buff', 'duration', 'scope', 'keywords',
+    // 🧬 종족 — 이미지·연계·검색에 실제로 쓰인다 (DECISIONS #106)
+    'races', 'race', 'cycleRole', 'newRace', 'subjectCount'
+  ]);
+}
+
+/** 모르는 키를 떨어낸 사본. `_`로 시작하는 내부 표식은 남긴다. */
+export function stripUnknownSkillFields(skill) {
+  if (!skill || typeof skill !== 'object') return skill;
+  const known = knownSkillFields();
+  const out = {};
+  for (const [k, v] of Object.entries(skill)) {
+    if (known.has(k) || k.startsWith('_')) out[k] = v;
+  }
+  return out;
+}
+
 export const EFFECT_COSTS = {
   // 기본 효과 — 어느 등급이든 가질 수 있다
   damage:            { cost: 1, minRarity: 'common',    label: '피해' },
@@ -1845,7 +1880,13 @@ export function sanitizeAndClampCardData(cardData) {
     skill
   );
 
-  const finalSkill = budgeted.skill;
+  // 🗒️ 엔진이 모르는 스킬 키는 **여기서 떨어낸다** (DECISIONS #186).
+  //    🐛 예전엔 `...skill` 스프레드를 타고 그대로 저장됐다. 검증기가 반려해 주고 있어서
+  //       드러나지 않았는데, 반려를 멈추고(#186) 보니 `mindControl: 1` 같은 죽은 키가
+  //       카드에 남아 있었다 — 규칙 텍스트는 정직하지만(describeSkillFromData가 다시 쓴다)
+  //       저장·예산·다음 정산이 모르는 값을 들고 다니게 된다.
+  //    ⚠️ 여기가 마지막 관문이다(3단 보장). 아이디어는 이미 장부에 적혔으니 잃는 것은 없다.
+  const finalSkill = stripUnknownSkillFields(budgeted.skill);
   cost = budgeted.cost;
   atk = budgeted.attack;
   hp = budgeted.hp;
@@ -1955,6 +1996,10 @@ export function sanitizeAndClampCardData(cardData) {
     //       옛 필드가 살아 있는** 카드가 나온다 (도발 제거에서 실제로 걸렸다).
     //       호출부마다 `card.skills = [card.skill]`을 챙기게 두면 언젠가 빠뜨린다.
     skills: [finalSkill],
+    // 🗒️ 제안된 효과는 **카드에 남기지 않는다** (DECISIONS #186). 이미 장부에 적혔고,
+    //    카드에 달려 있으면 "이 카드가 가진 것"처럼 읽힌다 — 엔진은 읽지도 않는다.
+    proposedEffects: undefined,
+    proposedEffect: undefined,
     powerUsed: power.used,
     powerAffordable: power.affordable,
     // ⚖️ 예산 초과 허용 카드의 남은 초과분(파워 단위). 연성소가 가루로 환산한다 (DECISIONS #100). 보통 0.
