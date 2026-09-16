@@ -33,7 +33,8 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollThemeKeywordCount, themeKeywordCountDirective,
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, PACK_PROPOSE_SLOT_CHANCE,
-         rollElementPolicy, rollElementSet, elementPolicyDirective } from './card-design-roll.js';
+         rollElementPolicy, rollElementSet, elementPolicyDirective,
+         rollKeywordInName, keywordInNameDirective } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { readProposedEffects } from './card-validator.js';   // 🗒️ 제안된 효과 읽기 (DECISIONS #191)
@@ -761,6 +762,9 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
       //    🐛 예전엔 단수 "themeKeyword(2~4글자 명사)"만 요구해서, 복수 필드가 스키마에
       //       있는데도 카드군 9개가 전부 키워드 1개였다 — 멀티 키워드가 영영 안 나왔다.
       const themeKeywordCount = newArchetype ? rollThemeKeywordCount() : 1;
+      // 🔑 이 카드의 이름이 소속을 말하는가 — 코드가 굴려 사실로 지시한다 (DECISIONS #197).
+      //    무조건 넣으면 한 카드군 카드가 전부 같은 틀이 되고, 안 넣으면 소속이 안 읽힌다.
+      const keywordInName = rollKeywordInName();
       const archetypeRule = newArchetype
         ? `🆕 NEW ARCHETYPE RULE (이 카드만 — 가장 중요, 반드시 지킬 것):
 - 이 카드는 **새 카드군을 창설**한다. 위 목록의 어떤 카드군에도 편입시키지 말 것.
@@ -820,8 +824,7 @@ ${playstyleOptionsForPrompt()}`
 ${archetypeBrief(pinnedArchetype)}
 ${playstyleGuide(pinnedArchetype, cardType)}
 - ⭐ **카드 이름과 서사를 이 카드군답게** 지어라. 이 카드군의 세계관·분위기에서 나온 카드로 읽혀야 한다.
-  · 키워드를 이름에 억지로 넣지는 마라. 대신 **같은 결**의 낱말을 쓴다.
-  · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)
+  · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)${keywordInNameDirective(readThemeKeywords(pinnedArchetype), keywordInName)}
 - 새 카드군을 만들지 말 것. "elementPolicy"·"elements"는 비워 둘 것 (기존 카드군의 값을 쓴다).`
         : `🔴 ARCHETYPE REUSE RULE (가장 중요 — 반드시 지킬 것):
 - 위 목록에 이미 있는 카드군과 컨셉/속성/효과가 조금이라도 겹치면, 새로 만들지 말고 그 카드군의 id를 "themeId"에 그대로 복사하고 "themeName"에도 목록의 이름을 한 글자도 바꾸지 말고 그대로 쓸 것.

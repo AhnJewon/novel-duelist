@@ -6966,6 +6966,40 @@ async function suiteEffectRequests() {
     check(S, '등록이 다양성 축을 내린다', /demoteKeywordVarietyAxes\(newTheme\)/.test(asrc));
     check(S, '부팅 정산도 다양성 축을 내린다',
       /arc\.comboTrigger = variety\.comboTrigger/.test(asrc), '저장된 카드군은 영원히 죽은 채 남는다');
+
+    // 🔑 **이름이 소속을 말하는가** (DECISIONS #197)
+    //    유저: *"홍련의 검사단이면 홍련의 어쩌구 이런 식으로 네이밍 되어야 하는 거 아니야?
+    //    근데 굳이 같은 카드군이라도 무조건 이 규칙을 따를 필요 없잖아"*
+    //    실측 19장 중 6장(32%)만 이름에 키워드가 있었다 — 프롬프트가 "억지로 넣지 마라"라고
+    //    말하고 있었기 때문이다. 넣을지 말지를 **코드가 굴려** 사실로 지시한다(규칙 197).
+    check(S, '이름에 키워드를 넣을지 코드가 굴린다', typeof DR.rollKeywordInName === 'function');
+    if (typeof DR.rollKeywordInName === 'function') {
+      let 넣음 = 0;
+      for (let i = 0; i < 4000; i++) if (DR.rollKeywordInName()) 넣음++;
+      check(S, '대부분은 이름에 키워드가 들어간다 (소속이 읽혀야 한다)', 넣음 > 2400, `${넣음}/4000`);
+      check(S, '그래도 일부는 안 넣는다 (전부 같은 틀이면 이름이 지루하다)', 넣음 < 3400, `${넣음}/4000`);
+
+      const 넣기 = DR.keywordInNameDirective(['홍련'], true);
+      const 빼기 = DR.keywordInNameDirective(['홍련'], false);
+      check(S, '넣는 쪽은 사실로 말한다', /시스템이 정했다/.test(넣기) && !/넣지는 마라|억지로/.test(넣기), 넣기.slice(0, 120));
+      // ⚠️ 조사 리터럴을 쓰지 않는다 (규칙 220) — "홍련를"/"메테오을"이 그대로 화면에 나온 이력이 있다
+      check(S, '받침에 따라 갈리는 조사를 붙이지 않는다',
+        !/\*\*\s*(를|을|이|가|은|는)\s/.test(DR.keywordInNameDirective(['메테오'], true))
+        && !/\*\*\s*(를|을|이|가|은|는)\s/.test(넣기), DR.keywordInNameDirective(['메테오'], true).slice(0, 80));
+      check(S, '볼드가 겹치지 않는다', !/\*\*[^*]*\*\*[^*\n]*\*\*[^*\n]*\*\*/.test(넣기.split('\n')[1] || ''), (넣기.split('\n')[1] || ''));
+      check(S, '넣는 쪽이 위치를 강제하지 않는다 (접두만 나오면 이름이 한 틀이 된다)',
+        /가운데|접두|어디/.test(넣기), 넣기);
+      // 🚫 부정문으로 끝내지 않는다 — 4B든 31B든 "채울 것"을 말해야 이름이 안 망가진다(규칙 193·157)
+      check(S, '안 넣는 쪽도 무엇을 할지 말한다', /같은 결|분위기|세계관/.test(빼기), 빼기);
+      check(S, '키워드가 여럿이면 하나만 골라도 된다고 말한다',
+        /하나만|아무거나/.test(DR.keywordInNameDirective(['메테오', '천체'], true)));
+      check(S, '키워드가 없으면 아무 말도 하지 않는다', DR.keywordInNameDirective([], true) === '');
+    }
+    // ⚠️ **강제로 끼워 넣지는 않는다** (금지사항 7b·규칙 195) — 지시만 하고 사후 재작성은 안 한다.
+    check(S, '이름에 키워드를 사후에 끼워 넣지 않는다',
+      !/insertKeyword|forceKeywordIntoName/.test(asrc), '사후 삽입 코드가 생겼다 — 규칙 195의 그 사고다');
+    check(S, '팩 소속 지시문이 "억지로 넣지 마라"라고 말하지 않는다',
+      !/키워드를 이름에 억지로 넣지는 마라/.test(packSrc), '코드가 굴린 지시와 프롬프트가 서로 반대다');
     // 🐛 로컬이냐 클라우드냐는 **크기와 다른 축**이다 (유저: "지금 쓰는 건 gemma 31b").
     //    이름에 적힌 파라미터 수가 제공자 추측보다 먼저다. 모델 목록은 두지 않는다(규칙 232).
     check(S, '모델 이름에서 파라미터 수를 읽는다',
