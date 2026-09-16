@@ -12,7 +12,7 @@ import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
-         sanitizeArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
+         sanitizeArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, sanitizeKeywordVariants } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
          EMBED_SIM_MERGE, EMBED_SIM_GRAY } from './embedding-service.js';
@@ -443,6 +443,16 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
     //    카드를 만들 때마다 지시문에 통째로 실린다. 그래서 여기가 카드군의 정체성이고,
     //    `description`(연계 한 줄)이나 `playstyle`(6종 요약)은 그 아래에 붙는 부속이다.
     concept: sanitizeArchetypeConcept(themeData.concept || themeData.themeConcept),
+
+    // 🔤 파생형 키워드 축 (DECISIONS #199). 파생형 자체는 저장하지 않고 `elements`에서 유도한다 —
+    //    목록으로 들고 있으면 속성이 바뀔 때 갈라진다(규칙 26).
+    keywordVariantAxis: themeData.keywordVariantAxis === 'element' ? 'element' : null,
+    // 🔤 갈래 **이름**은 LLM이 짓는다 (표에서 유도하지 않는다 — 색 낱말을 박았다가 되돌렸다).
+    //    못 쓰는 값은 걸러지고, 빠진 속성은 읽는 시점에 속성 명사로 떨어진다.
+    keywordVariants: sanitizeKeywordVariants(
+      themeData.keywordVariants,
+      kwSpec.keyword || trimmedKeyword,
+      elementSpec.elements || []),
 
     // 🎨 속성 정책
     element: elementSpec.element,           // 대표 속성 (기존 필드 호환)

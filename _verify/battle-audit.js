@@ -6993,6 +6993,95 @@ async function suiteEffectRequests() {
     check(S, '새 축이 프롬프트 enum에 자동으로 실린다',
       AI.comboTriggerEnum().includes('elementVariety') && AI.comboScalingEnum().includes('perElementKind'),
       AI.comboScalingEnum());
+
+    // 🔤 **파생형 키워드** (DECISIONS #199)
+    //    유저: *"붉은 색채 검은 색채 이런 건 일종의 파생형 취급하면 안 되나? 같은 키워드도
+    //    세부 정보를 갖는 거지"* — 「HERO」 밑의 「E・HERO」·「D-HERO」와 같은 구조다.
+    const CN2 = await import('/js/card-naming.js');
+    // 🐛 처음엔 색 낱말 표(붉은·푸른·검은)를 박았다가 유저가 잡았다 — *"그건 색채를 위한
+    //    거잖아, 히어로는 히어로 나름으로 LLM이 쓰게 해야지"*. 표로 박으면 **모든 카드군이
+    //    색깔 갈래**가 된다. 이름은 모델이 짓고, 표는 **폴백**으로만 남는다.
+    check(S, '색 낱말 표를 쓰지 않는다 (모든 카드군이 색깔 갈래가 된다)',
+      !CN2.ELEMENT_VARIANT_WORDS, '색 낱말 표가 아직 있다');
+    check(S, '폴백은 중립적인 속성 명사다',
+      !!CN2.ELEMENT_FALLBACK_WORD && Object.keys(CN2.ELEMENT_FALLBACK_WORD).length === 6
+      && !/붉은|푸른|검은/.test(Object.values(CN2.ELEMENT_FALLBACK_WORD).join()),
+      JSON.stringify(CN2.ELEMENT_FALLBACK_WORD));
+    check(S, '파생형을 읽는 자리가 있다', typeof AI.readKeywordVariants === 'function');
+    if (typeof AI.readKeywordVariants === 'function') {
+      // LLM이 지은 이름을 그대로 쓴다 — 표에서 유도하지 않는다
+      const 색채 = { keyword: '색채', keywords: ['색채'], keywordVariantAxis: 'element',
+                     elements: ['fire', 'dark', 'water'],
+                     keywordVariants: [{ element: 'fire', label: '홍염의 색채' },
+                                       { element: 'dark', label: '암야의 색채' },
+                                       { element: 'water', label: '심해의 색채' }] };
+      const vs = AI.readKeywordVariants(색채);
+      check(S, '허용 속성마다 파생형이 하나씩 나온다', vs.length === 3, JSON.stringify(vs));
+      check(S, 'LLM이 지은 이름을 그대로 쓴다',
+        vs.find(v => v.element === 'dark').label === '암야의 색채', JSON.stringify(vs.map(v => v.label)));
+      check(S, '빠진 속성은 중립 폴백으로 채운다',
+        AI.readKeywordVariants({ ...색채, keywordVariants: [{ element: 'fire', label: '홍염의 색채' }] })
+          .find(v => v.element === 'dark').label.includes('색채'));
+      check(S, '파생형이 기반 키워드를 품는다 (기존 이름 매칭이 그대로 산다)',
+        vs.every(v => v.label.includes('색채')), JSON.stringify(vs.map(v => v.label)));
+      // 못 쓰는 값은 걸러진다 — 안 그러면 이름 매칭이 깨지거나 종류 세기가 틀린다
+      check(S, '기반 키워드를 안 품은 이름은 버린다',
+        AI.sanitizeKeywordVariants([{ element: 'fire', label: '홍염의 무언가' }], '색채', ['fire']).length === 0);
+      check(S, '기반 키워드와 같으면 갈래가 아니다',
+        AI.sanitizeKeywordVariants([{ element: 'fire', label: '색채' }], '색채', ['fire']).length === 0);
+      check(S, '서로 부분 문자열이면 뒤엣것을 버린다',
+        AI.sanitizeKeywordVariants([{ element: 'fire', label: '붉은 색채' }, { element: 'dark', label: '검붉은 색채' }],
+          '색채', ['fire', 'dark']).length === 1);
+      check(S, '허용 속성이 아니면 버린다',
+        AI.sanitizeKeywordVariants([{ element: 'holy', label: '성광의 색채' }], '색채', ['fire']).length === 0);
+      check(S, '축이 없으면 파생형도 없다', AI.readKeywordVariants({ keyword: '색채', elements: ['fire'] }).length === 0);
+      check(S, '단일 속성이면 파생형을 만들지 않는다 (1종은 다양성이 아니다)',
+        AI.readKeywordVariants({ keyword: '서리', keywordVariantAxis: 'element', elements: ['water'] }).length === 0);
+
+      // 🔑 **다양성 축이 파생형을 센다** — 기반 키워드 1개짜리 카드군도 이제 정상 작동한다.
+      const 판 = (names) => ({ theme: 색채, game: { playerMinions: names.map(n => ({ name: n, currentHp: 5 })) } });
+      check(S, '서로 다른 파생형 2종이면 발동한다',
+        AI.COMBO_TRIGGERS.keywordVariety.test(판([vs[0].label + '의 무희', vs[1].label + '의 파수꾼'])) === true,
+        JSON.stringify(vs.map(v => v.label)));
+      check(S, '같은 파생형 2장은 1종이다',
+        AI.COMBO_TRIGGERS.keywordVariety.test(판([vs[0].label + '의 무희', vs[0].label + '의 파수꾼'])) === false);
+      check(S, '기반 키워드만 있는 이름은 파생형으로 안 센다',
+        AI.COMBO_TRIGGERS.keywordVariety.test(판(['색채의 무희', '색채의 파수꾼'])) === false);
+      // 🔤 창설 지시문이 **모델에게 짓게** 해야 한다 (표에서 유도하면 색깔 갈래로 고정된다)
+      const vd = DR.keywordVariantDirective('element', ['fire', 'dark']);
+      check(S, '갈래 이름을 LLM이 짓게 지시한다', /keywordVariants/.test(vd) && /지어라/.test(vd), vd.slice(0, 140));
+      check(S, '색깔로만 가르지 말라고 말한다', /색깔로만 가르지 마라/.test(vd), vd);
+      check(S, '기반 키워드를 품으라고 말한다', /themeKeyword.*품어야|품어야/.test(vd));
+      check(S, '축이 없거나 속성이 하나면 지시하지 않는다',
+        DR.keywordVariantDirective(null, ['fire', 'dark']) === '' && DR.keywordVariantDirective('element', ['fire']) === '');
+      check(S, '창설 프롬프트가 그 지시문을 부른다', /keywordVariantDirective\(/.test(packSrc));
+      check(S, '스키마에 keywordVariants 칸이 있다', /"keywordVariants"/.test(packSrc), '칸이 없으면 모델이 안 준다(#189)');
+      check(S, '조립부가 응답의 keywordVariants를 읽는다', /keywordVariants:\s*cardJson\.keywordVariants/.test(packSrc));
+      check(S, '비례도 파생형 종류를 센다',
+        AI.COMBO_SCALINGS.perKeywordKind.value(8, 판([vs[0].label + '의 A', vs[1].label + '의 B']))
+        > AI.COMBO_SCALINGS.perKeywordKind.value(8, 판([vs[0].label + '의 A'])));
+
+      // 파생형이 있으면 **내리지도 옮기지도 않는다** — 원래 축이 이미 돈다 (#196·#198)
+      const 안내림 = AI.demoteKeywordVarietyAxes({ ...색채, comboTrigger: 'keywordVariety', comboScaling: 'perKeywordKind' });
+      check(S, '파생형이 있으면 축을 그대로 둔다',
+        안내림.comboTrigger === 'keywordVariety' && !안내림.demoted, JSON.stringify(안내림));
+    }
+    // 🎲 파생형 축은 **다속성일 때만** 굴린다 (단일 속성은 파생형이 1종뿐이라 뜻이 없다)
+    check(S, '파생형 축을 코드가 굴린다', typeof DR.rollKeywordVariantAxis === 'function');
+    if (typeof DR.rollKeywordVariantAxis === 'function') {
+      check(S, '단일 속성에는 파생형을 안 준다',
+        Array.from({ length: 200 }, () => DR.rollKeywordVariantAxis('mono')).every(v => v === null));
+      const multi = Array.from({ length: 2000 }, () => DR.rollKeywordVariantAxis('multi')).filter(Boolean).length;
+      check(S, '다속성에는 자주 준다', multi > 800 && multi < 1700, String(multi));
+      const dual = Array.from({ length: 2000 }, () => DR.rollKeywordVariantAxis('dual')).filter(Boolean).length;
+      check(S, '이중 속성에는 가끔 준다', dual > 300 && dual < multi + 200, String(dual));
+    }
+    // 작명 지시문이 **파생형 이름**을 말해야 한다 — 기반 키워드만 주면 파생형이 안 생긴다
+    if (typeof AI.readKeywordVariants === 'function') {
+      const 지시 = DR.keywordInNameDirective(['색채'], true, [], '검은 색채');
+      check(S, '파생형이 있으면 그 이름을 담으라고 말한다', /검은 색채/.test(지시), 지시.slice(0, 160));
+      check(S, '파생형이 없으면 기존 문구 그대로', !/파생/.test(DR.keywordInNameDirective(['색채'], true, [])));
+    }
     // 부팅 정산이 **이미 저장된** 카드군도 고쳐야 한다 (규칙 242 — 감지 목록에 새 축을 넣을 것)
     const asrc = (await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text()))
       .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');

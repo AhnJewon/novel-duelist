@@ -16,6 +16,7 @@
 import { readRaces, getAllowedRaces, RACE_CONFIG } from './races.js';   // 🧬 종족 (DECISIONS #106)
 // 🎯 카드군 컨셉 키워드 — card-keywords.js는 import가 0이라 순환이 없다 (DECISIONS #153)
 import { isCardKeyword, readCardKeywords } from './card-keywords.js';
+import { ELEMENT_FALLBACK_WORD } from './card-naming.js';   // 🔤 파생형 폴백 낱말 (card-naming은 import 0이라 순환 없음)
 
 /** 서로 상극인 속성 쌍. 단일·이중 카드군은 이 조합을 가질 수 없다. */
 export const ELEMENT_OPPOSITES = {
@@ -218,6 +219,78 @@ export function readThemeKeywords(theme) {
   return [...new Set(out)];
 }
 
+// ============================================================
+// 🔤 **파생형 키워드** (DECISIONS #199)
+//
+// 유저 제안: *"붉은 색채 검은 색채 이런 건 일종의 파생형 취급하면 안 되나?
+//   같은 키워드도 세부 정보를 갖는 거지"*
+//
+// 실제 TCG의 구조다 — 「HERO」 밑에 「E・HERO」·「D-HERO」·「V・HERO」가 있고 전부 HERO다.
+// 이 구조가 세 가지를 한 번에 푼다:
+//   ① **개수 상한과 싸울 일이 없다** — 기반 키워드는 하나면 된다 (상한 3종 < 속성 6종)
+//   ② **다양성 연계가 산다** — 키워드 1종짜리 카드군도 파생형으로 종류를 센다 (#196의 그 문제)
+//   ③ **이름 매칭이 공짜다** — 파생형은 기반 키워드를 품으므로 `includes('색채')`가 다 잡는다
+//
+// ⚠️ 파생형은 **저장하지 않고 유도한다.** 목록으로 들고 있으면 속성이 바뀔 때 갈라진다
+//    (규칙 26). `elements` + 수식어 표에서 읽는 시점에 만든다.
+// ⚠️ 단일 속성 카드군에는 만들지 않는다 — 파생형이 1종이면 다양성이 아니다.
+// ============================================================
+
+/**
+ * 이 카드군의 파생형 키워드. 축이 없거나 속성이 하나뿐이면 빈 배열.
+ *
+ * 🔤 **이름은 LLM이 카드군마다 짓는다** (`theme.keywordVariants`). 표에서 유도하지 않는다 —
+ *    유저 지적: *"붉은 푸른 검은을 쓰지 마, 그건 색채를 위한 거잖아. 히어로는 히어로
+ *    나름으로 LLM이 쓰게 해야지"*. 「HERO」의 갈래는 그 세계관에서 나오지 색에서 나오지 않는다.
+ *    속성 명사 폴백은 모델이 안 줬을 때만 쓴다.
+ *
+ * @returns {{element, label}[]} 예: `[{element:'dark', label:'암야의 히어로'}, …]`
+ */
+export function readKeywordVariants(theme) {
+  if (!theme || theme.keywordVariantAxis !== 'element') return [];
+  const base = String(theme.keyword || readThemeKeywords(theme)[0] || '').trim();
+  if (base.length < 2) return [];
+  const els = (Array.isArray(theme.elements) ? theme.elements : [theme.element]).filter(Boolean);
+  if (els.length < 2) return [];
+
+  const 지은것 = sanitizeKeywordVariants(theme.keywordVariants, base, els);
+  const byEl = new Map(지은것.map(v => [v.element, v.label]));
+  return els.map(e => ({
+    element: e,
+    label: byEl.get(e) || `${ELEMENT_FALLBACK_WORD[e] || e} ${base}`
+  }));
+}
+
+/**
+ * LLM이 지은 파생형 이름을 쓸 수 있게 다듬는다.
+ *
+ * ⚠️ **기반 키워드를 품어야** 한다 — 안 품으면 `includes(기반)` 매칭이 깨져서 그 카드가
+ *    소속으로 안 읽힌다(#199의 핵심 이점이 사라진다).
+ * ⚠️ **서로 부분 문자열이면 안 된다** — 파생형은 이름 안에서 부분 일치로 세므로
+ *    한쪽이 다른 쪽에 포함되면 종류 세기가 틀린다 ("푸른 X"와 "푸르른 X"가 그런 짝이다).
+ * ⚠️ 기반 키워드와 **같으면** 갈래가 아니다.
+ */
+export function sanitizeKeywordVariants(raw, base, allowedElements = []) {
+  const list = Array.isArray(raw) ? raw : [];
+  const ok = [];
+  for (const v of list) {
+    const element = String((v && v.element) || '').trim();
+    const label = String((v && v.label) || '').trim().replace(/\s+/g, ' ');
+    if (!element || !allowedElements.includes(element)) continue;
+    if (!label || label.length > 16 || !label.includes(base) || label === base) continue;
+    if (ok.some(o => o.element === element)) continue;                       // 속성당 하나
+    if (ok.some(o => o.label.includes(label) || label.includes(o.label))) continue;   // 부분 문자열 충돌
+    ok.push({ element, label });
+  }
+  return ok;
+}
+
+/** 이 카드 한 장이 어느 파생형인가 (속성으로 고른다). 없으면 빈 문자열. */
+export function keywordVariantFor(theme, element) {
+  const v = readKeywordVariants(theme).find(x => x.element === element);
+  return v ? v.label : '';
+}
+
 /**
  * 목록을 정규화한다. **대표 키워드가 늘 첫째**다 — 병합·작명이 대표를 읽으므로
  * 목록의 순서가 대표와 어긋나면 화면과 규칙이 갈린다.
@@ -277,9 +350,16 @@ export function nameHasThemeKeyword(name, theme) {
  */
 function keywordKindsOnBoard(ctx) {
   const theme = ctx && ctx.theme;
+  const names = selfView(ctx).minions.map(m => String((m && m.name) || ''));
+  // 🔤 **파생형이 있으면 파생형을 센다** (DECISIONS #199). 기반 키워드 하나짜리 카드군도
+  //    "붉은 색채 / 검은 색채"로 종류가 갈리므로 다양성 연계가 산다.
+  //    ⚠️ 기반 키워드만 있는 이름("색채의 무희")은 **세지 않는다** — 그건 갈래가 없는 카드다.
+  const variants = readKeywordVariants(theme);
+  if (variants.length > 0) {
+    return variants.filter(v => names.some(n => n.includes(v.label))).length;
+  }
   const kws = readThemeKeywords(theme);
   if (kws.length === 0) return 0;
-  const names = selfView(ctx).minions.map(m => String((m && m.name) || ''));
   return kws.filter(k => names.some(n => n.includes(k))).length;
 }
 
@@ -696,6 +776,8 @@ export const KEYWORD_VARIETY_AXES = { trigger: 'keywordVariety', scaling: 'perKe
 export function demoteKeywordVarietyAxes(theme = {}) {
   const trigger = normalizeTrigger(theme.comboTrigger);
   const scaling = normalizeScaling(theme.comboScaling);
+  // 🔤 파생형이 있으면 기반 키워드가 하나여도 종류가 갈린다 — 손댈 필요가 없다 (#199)
+  if (readKeywordVariants(theme).length >= 2) return { comboTrigger: trigger, comboScaling: scaling };
   if (readThemeKeywords(theme).length >= 2) return { comboTrigger: trigger, comboScaling: scaling };
 
   // 🎨 **속성이 여럿이면 내리지 말고 옮긴다** (DECISIONS #198).

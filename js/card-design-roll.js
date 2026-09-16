@@ -409,6 +409,48 @@ export function rollKeywordInName(rng = Math.random) {
 }
 
 /**
+ * 🔤 파생형 이름을 **LLM이 카드군마다 짓게** 한다 (DECISIONS #199).
+ *
+ * 🐛 처음엔 색 낱말 표(붉은·푸른·검은)를 박았다가 유저가 잡았다 — *"그건 색채를 위한 거잖아.
+ *    히어로는 히어로 나름으로 LLM이 쓰게 해야지"*. 「HERO」의 갈래는 E・HERO·D・HERO처럼
+ *    그 세계관에서 나온다. 표로 박으면 **모든 카드군이 색깔 갈래**가 된다.
+ *
+ * ⚠️ 굴리는 것은 **갈래를 둘지 여부와 몇 개인지**(=속성 수)뿐이다. 이름은 모델의 몫이다 —
+ *    "코드가 굴린다"(규칙 197)는 **다양성이 필요한 축**에 쓰는 처방이고, 세계관 작명은
+ *    모델이 더 잘한다 (#183에서 컨셉을 모델에게 맡긴 것과 같은 판단).
+ */
+export function keywordVariantDirective(axis, elements = []) {
+  if (axis !== 'element' || !elements || elements.length < 2) return '';
+  const 줄 = elements.map(e => `      { "element": "${e}", "label": "…" }`).join(',\n');
+  return `\n- 🔤 이 카드군은 **속성마다 갈래(파생형)를 둔다** — 실제 TCG의 「HERO」 밑
+  「E・HERO」·「D・HERO」·「V・HERO」와 같은 구조다.
+  · "keywordVariants"에 속성마다 하나씩, **이 카드군의 세계관에서 나온 수식어**를 붙여 지어라:
+    "keywordVariants": [
+${줄}
+    ]
+  · ⚠️ 각 label은 네가 지은 **"themeKeyword"를 반드시 품어야** 한다.
+    예: 키워드가 "히어로"라면 "불꽃의 히어로"·"암야의 히어로"처럼 — 그래야 같은 카드군으로 읽힌다.
+  · ⚠️ **색깔로만 가르지 마라**("붉은/푸른/검은"). 그 카드군이 그 속성을 **어떻게 부르는지**를
+    지어라 — 조직의 분대명, 계보, 칭호, 현상 이름처럼.
+  · ⚠️ 서로 **한쪽이 다른 쪽에 포함되면 안 된다** (종류를 세는 데 쓴다).
+  · ⚠️ 이름은 16자 이내.`;
+}
+
+/**
+ * 🔤 이 카드군이 **파생형 키워드**를 쓰는가 (DECISIONS #199).
+ *
+ * ⚠️ **단일 속성에는 주지 않는다** — 파생형이 1종이면 다양성이 아니고, 이름만 길어진다.
+ * ⚠️ 다속성이라고 늘 주지도 않는다. 「HERO」식 갈래가 모든 카드군에 어울리지는 않는다 —
+ *    "심연의 그림자단"에 "붉은 심연/검은 심연"은 컨셉을 흐린다.
+ * @returns 'element' | null
+ */
+export function rollKeywordVariantAxis(elementPolicy, rng = Math.random) {
+  if (elementPolicy === 'multi') return rng() < 0.6 ? 'element' : null;
+  if (elementPolicy === 'dual') return rng() < 0.35 ? 'element' : null;
+  return null;
+}
+
+/**
  * 이름에 카드군 키워드를 담을지 **사실로** 알린다.
  * @param keywords 그 카드군의 이름 키워드 전부 (여럿이면 아무거나 하나)
  * @param carry    담을 것인가 (`rollKeywordInName`이 굴린 값)
@@ -434,9 +476,18 @@ function elementFlavorHint(words = []) {
     + `    다르게 불리면 이름만 보고 속성이 읽힌다 (쓸 만한 낱말: ${list.join(' · ')}).`;
 }
 
-export function keywordInNameDirective(keywords = [], carry = true, elementWords = []) {
+export function keywordInNameDirective(keywords = [], carry = true, elementWords = [], variant = '') {
   const list = (keywords || []).filter(Boolean);
   if (!list.length) return '';
+  // 🔤 **파생형이 있으면 그 이름을 담게 한다** (DECISIONS #199).
+  //    기반 키워드만 주면 파생형이 영영 안 생기고, 다양성 연계는 파생형을 센다.
+  if (carry && variant) {
+    return `\n- 🔑 이 카드의 이름에 담을 키워드: **${variant}** (시스템이 정했다).\n`
+      + `  · 이 카드군은 기반 키워드 **${list[0]}** 아래 속성마다 갈래를 둔다 — 이 카드는 그중 하나다.\n`
+      + `    (실제 TCG의 「HERO」 밑 「E・HERO」·「D-HERO」와 같은 구조다.)\n`
+      + `  · **"${variant}"를 통째로** 이름에 넣어라. 앞이든 가운데든 좋다.\n`
+      + `  · ⚠️ 수식어만 떼거나 기반 키워드만 쓰면 안 된다 — 갈래가 드러나야 연계가 읽힌다.`;
+  }
   // ⚠️ 조사가 받침에 따라 갈리는 문장을 쓰지 않는다 (규칙 220) — "홍련을"/"메테오를"을
   //    한 문장으로 못 쓴다. 프롬프트는 `korean-grammar.js`가 닿지 않는 자리다.
   const 하나 = list.length > 1
