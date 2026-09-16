@@ -7374,6 +7374,27 @@ async function suitePackRoll() {
     }
   }
 
+  // ⑧-c 🐛 **중복 경로가 소속:범용 비율을 망가뜨리고 있었다** (DECISIONS #205)
+  //    유저: *"드롭다운을 골라도 잘 안 나온다고. 아무래도 기존 중복을 뽑는 거에
+  //    신생 카드군보다 범용이 많아서 생기는 것 같은데"* — 정확했다.
+  //    보유 47장 중 범용 26 · 홍련 4라 **중복의 87%가 범용**이었고, 중복 확률 45%를 곱하면
+  //    카드군 비율이 65% → 41%로 떨어졌다. 중복은 **같은 칸의 다른 결과**여야 한다.
+  {
+    const src2 = packSourceNoComments();
+    check(S, '중복 필터가 슬롯의 결정을 받는다',
+      /duplicateFilter\(element, packMode, pinnedArchetype, forceGeneric\)/.test(src2),
+      '중복이 슬롯 결정과 무관하게 굴러간다');
+    const f = /function duplicateFilter\([\s\S]{0,700}?\n\}/.exec(src2);
+    if (f) {
+      check(S, '범용 슬롯의 중복은 범용만', /if \(forceGeneric\) return !c\.themeId;/.test(f[0]), f[0].slice(0, 200));
+      check(S, '소속 슬롯의 중복은 그 카드군만',
+        /if \(pinned\) return c\.themeId === pinned\.id;/.test(f[0]), f[0].slice(0, 300));
+      // ⚠️ 소속 슬롯에서 범용을 후보로 남기면 다시 같은 버그가 된다 (보유 분포가 이긴다)
+      check(S, '소속 슬롯의 중복 후보에 범용이 섞이지 않는다',
+        !/if \(pinned\) return[^\n]*\|\| !c\.themeId/.test(f[0]), f[0].slice(0, 300));
+    }
+  }
+
   // ⑨ 🎭 **카드군의 컨셉 디자인**이 실제로 카드를 만드는가 (DECISIONS #182)
   //    유저 질문: *"트릭키한 전략 · 고코스트 지속 운영 덱 · 저코스트 전개 덱 · 함정 위주 덱
   //    — 이런 컨셉이 저장되고 유지되냐"* / *"이건 LLM의 자유로 했으면 좋겠어"*

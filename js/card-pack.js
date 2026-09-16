@@ -668,13 +668,33 @@ function duplicateChance() {
   return Math.min(0.45, 0.1 + owned * 0.01); // 최대 45%
 }
 
-/** 팩 조건(속성/카드군)에 맞는 기존 카드만 중복 후보로 삼는다 */
-function duplicateFilter(element, packMode) {
+/**
+ * 팩 조건에 맞는 기존 카드만 중복 후보로 삼는다.
+ *
+ * 🐛 **중복 경로가 소속:범용 비율을 통째로 망가뜨리고 있었다** (DECISIONS #205).
+ *    유저 신고: *"드롭다운을 골라도 잘 안 나온다고. 아무래도 기존 중복을 뽑는 거에
+ *    신생 카드군보다 범용이 많아서 생기는 것 같은데"* — 정확했다.
+ *
+ *    예전 필터는 카드군 팩에서 `그 카드군 카드 || 아무 범용 카드`였다. 보유 47장 중
+ *    범용이 26장, 홍련은 4장이라 **중복의 87%가 범용**이었고, 중복 확률이 최대 45%라
+ *    카드군 비율이 65% → **41%**로 떨어졌다 (실측).
+ *
+ * ⚠️ **슬롯이 이미 정한 것을 따른다.** 이 칸이 "범용"이면 범용 중에서, "소속"이면
+ *    그 카드군 중에서 고른다 — 중복은 **같은 칸의 다른 결과**일 뿐이지 다른 추첨이 아니다.
+ *    그래야 중복 확률을 올려도 비율이 흔들리지 않는다.
+ * ⚠️ 후보가 없으면 `pickExistingCardForDuplicate`가 null을 돌려주고 새 카드를 만든다 —
+ *    "소속 카드를 아직 한 장도 안 가진" 초반에 중복이 안 나오는 것은 정상이다.
+ *
+ * @param pinned 이 슬롯이 못 박은 카드군 (없으면 null)
+ * @param forceGeneric 이 슬롯이 범용으로 정해졌는가
+ */
+function duplicateFilter(element, packMode, pinned = null, forceGeneric = false) {
   return (c) => {
+    if (forceGeneric) return !c.themeId;
+    if (pinned) return c.themeId === pinned.id;
+    // 슬롯이 아무것도 안 정한 경로(창작 슬롯 등)만 팩 모드로 떨어진다
     if (packMode.mode === 'generic') return !c.themeId;
-    if (packMode.mode === 'archetype') {
-      return c.themeId === packMode.theme.id || !c.themeId;
-    }
+    if (packMode.mode === 'archetype') return c.themeId === packMode.theme.id || !c.themeId;
     return c.element === element || !c.themeId;
   };
 }
@@ -707,7 +727,7 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
   const packMode = getSelectedPackMode();
   // (새 카드군 창작 슬롯은 중복으로 대체하지 않는다 — 그러면 이 팩의 창작 기회가 사라진다)
   if (!newArchetype && battleRng().chance(duplicateChance())) {
-    const dup = pickExistingCardForDuplicate(battleRng(), duplicateFilter(element, packMode));
+    const dup = pickExistingCardForDuplicate(battleRng(), duplicateFilter(element, packMode, pinnedArchetype, forceGeneric));
     if (dup) {
       if (loadingLabel) loadingLabel.innerText = `🔁 [${cardIndex + 1}/5] 중복 카드 발견 — 즉시 획득`;
       return { dup: { ...dup, isDuplicatePull: true } };
