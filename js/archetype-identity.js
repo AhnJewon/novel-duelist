@@ -641,6 +641,37 @@ export function normalizeScaling(s) {
   return COMBO_SCALINGS[s] ? s : 'flat';
 }
 
+/** 이름 키워드가 2종 이상일 때만 뜻이 있는 축 — 단일 키워드 카드군에서는 영원히 거짓이다 */
+export const KEYWORD_VARIETY_AXES = { trigger: 'keywordVariety', scaling: 'perKeywordKind' };
+
+/**
+ * 🔑 **못 쓰는 다양성 축을 내린다** (DECISIONS #196).
+ *
+ * 🐛 실기에서 [색채의 균열]이 키워드 1종인데 `keywordVariety`(2종 이상 모았을 때) +
+ *    `perKeywordKind`(종류 수 비례)를 받았다. `keywordKindsOnBoard`가 최대 1이라
+ *    **연계가 영원히 안 터지는 카드군**이 조용히 만들어졌다 — 화면에는 멀쩡히 적혀 있다.
+ *
+ * ⚠️ 값을 추측해 채우지 말고 **축을 내린다** (규칙 203과 같은 처방). 컨셉이 조금
+ *    어긋나는 것이 죽은 카드군보다 낫고, 죽은 쪽은 알아채기가 훨씬 어렵다.
+ * ⚠️ 키워드를 늘려서 맞추지 않는다 — 이름 키워드는 작명·병합·소속 판정이 함께 읽는
+ *    값이라(규칙 206·208) 여기서 늘리면 다른 것이 딸려 움직인다.
+ *
+ * @returns {{comboTrigger, comboScaling, demoted?: string}}
+ */
+export function demoteKeywordVarietyAxes(theme = {}) {
+  const trigger = normalizeTrigger(theme.comboTrigger);
+  const scaling = normalizeScaling(theme.comboScaling);
+  if (readThemeKeywords(theme).length >= 2) return { comboTrigger: trigger, comboScaling: scaling };
+
+  const 내린것 = [];
+  let t = trigger, s = scaling;
+  if (t === KEYWORD_VARIETY_AXES.trigger) { t = 'always'; 내린것.push('발동조건 keywordVariety → always'); }
+  if (s === KEYWORD_VARIETY_AXES.scaling) { s = 'flat'; 내린것.push('증가방식 perKeywordKind → flat'); }
+  if (!내린것.length) return { comboTrigger: t, comboScaling: s };
+  return { comboTrigger: t, comboScaling: s,
+           demoted: `이름 키워드가 1종이라 다양성 축을 내렸습니다 (${내린것.join(', ')})` };
+}
+
 /** 발동 조건 판정 */
 /**
  * ⚠️ 조건·비례는 `ctx.theme`을 읽을 수 있다 (keywordVariety·perKeywordKind가 그렇다).

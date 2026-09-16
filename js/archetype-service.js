@@ -12,7 +12,7 @@ import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
-         sanitizeArchetypeConcept, playstyleLabel } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
+         sanitizeArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
          EMBED_SIM_MERGE, EMBED_SIM_GRAY } from './embedding-service.js';
@@ -456,6 +456,8 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
 
     // ⚡ 고유 연계 = 액션 × 발동조건 × 증가방식
     comboAction: comboAction,
+    // 🔑 키워드가 1종이면 다양성 축(keywordVariety·perKeywordKind)은 **영원히 거짓**이다 —
+    //    아래 `varietyFix`가 내려 준다 (DECISIONS #196). 값은 그 뒤에 덮어쓴다.
     comboTrigger: normalizeTrigger(themeData.comboTrigger),
     comboScaling: normalizeScaling(themeData.comboScaling),
     // 🔑 범위와 값은 **함께** 정규화한다 (DECISIONS #150). 따로 처리하면 keyword 카드군이
@@ -480,6 +482,15 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
     aliases: [],
     createdAt: new Date().toISOString()
   };
+
+  // 🔑 못 쓰는 다양성 축을 내린다 (DECISIONS #196). 키워드가 정해진 **뒤**에 판정해야 한다.
+  //    조용히 고치지 않는다 — 왜 컨셉과 다른 연계가 되었는지 알 수 있어야 한다(규칙 196).
+  const varietyFix = demoteKeywordVarietyAxes(newTheme);
+  if (varietyFix.demoted) {
+    console.info(`[카드군] 🔑 ${newTheme.name}: ${varietyFix.demoted}`);
+    newTheme.comboTrigger = varietyFix.comboTrigger;
+    newTheme.comboScaling = varietyFix.comboScaling;
+  }
 
   state.archetypesList.push(newTheme);
   // 🧪 하네스는 영속 계층을 건드리면 안 된다 (규칙 122) — 임베딩 호출도 네트워크라 함께 막는다
@@ -1054,6 +1065,12 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
     if (fixedAction !== arc.comboAction) changes.push(`콤보 "${arc.comboAction}" → "${fixedAction}"`);
     if (fixedStatus !== arc.comboStatus) changes.push(`상태이상 축 "${arc.comboStatus || '없음'}" → "${fixedStatus}"`);
 
+    // 🔑 다양성 축은 이름 키워드가 2종 이상일 때만 뜻이 있다 (DECISIONS #196).
+    //    이미 저장된 카드군에도 적용한다 — [색채의 균열]이 키워드 1종인데 `keywordVariety`를
+    //    들고 있어 **연계가 영원히 안 터지는** 상태였다(실측). 부팅 정산이 그걸 고친다(규칙 242).
+    const variety = demoteKeywordVarietyAxes({ ...arc, keyword: fixedKeyword, keywords: fixedKeywords });
+    if (variety.demoted) changes.push(variety.demoted);
+
     if (changes.length === 0) continue;
 
     if (!dryRun) {
@@ -1062,6 +1079,8 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       arc.keywords = fixedKeywords;
       arc.comboAction = fixedAction;
       arc.comboStatus = fixedStatus;
+      arc.comboTrigger = variety.comboTrigger;     // 🔑 못 쓰는 다양성 축은 내려간다 (#196)
+      arc.comboScaling = variety.comboScaling;
       if (arc.synergy) arc.synergy.type = fixedAction;
     }
     log.push({ 카드군: before.name, 수정: changes.join(' / ') });

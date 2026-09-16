@@ -6944,6 +6944,28 @@ async function suiteEffectRequests() {
       check(S, '카드군·카드는 합치지 않는다 (지운 것이 되살아난다)',
         /kind == 'ledger'/.test(svSrc), '합치기가 장부에만 걸려 있지 않다');
     }
+
+    // 🔑 **못 쓰는 다양성 축은 내려간다** (DECISIONS #196)
+    //    🐛 실기에서 [색채의 균열]이 키워드 1종인데 `keywordVariety`(2종 이상 모았을 때) +
+    //       `perKeywordKind`를 받았다 — `keywordKindsOnBoard`가 최대 1이라 **연계가 영원히
+    //       안 터지는 카드군**이 조용히 만들어졌다. 화면에는 멀쩡히 적혀 있어 더 못 알아챈다.
+    const 단일 = { keyword: '색채', keywords: ['색채'], comboTrigger: 'keywordVariety', comboScaling: 'perKeywordKind' };
+    const 내림 = AI.demoteKeywordVarietyAxes(단일);
+    check(S, '키워드 1종이면 다양성 발동조건을 내린다', 내림.comboTrigger !== 'keywordVariety', JSON.stringify(내림));
+    check(S, '키워드 1종이면 다양성 비례도 내린다', 내림.comboScaling !== 'perKeywordKind', JSON.stringify(내림));
+    check(S, '내린 이유를 말한다 (조용히 고치지 않는다)', !!내림.demoted, JSON.stringify(내림));
+    const 다중 = AI.demoteKeywordVarietyAxes({ keyword: '메테오', keywords: ['메테오', '천체'],
+                                                comboTrigger: 'keywordVariety', comboScaling: 'perKeywordKind' });
+    check(S, '키워드 2종 이상이면 그대로 둔다',
+      다중.comboTrigger === 'keywordVariety' && 다중.comboScaling === 'perKeywordKind' && !다중.demoted, JSON.stringify(다중));
+    check(S, '다른 축은 건드리지 않는다',
+      AI.demoteKeywordVarietyAxes({ keyword: '서리', comboTrigger: 'lowHp', comboScaling: 'perAlly' }).comboTrigger === 'lowHp');
+    // 부팅 정산이 **이미 저장된** 카드군도 고쳐야 한다 (규칙 242 — 감지 목록에 새 축을 넣을 것)
+    const asrc = (await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text()))
+      .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    check(S, '등록이 다양성 축을 내린다', /demoteKeywordVarietyAxes\(newTheme\)/.test(asrc));
+    check(S, '부팅 정산도 다양성 축을 내린다',
+      /arc\.comboTrigger = variety\.comboTrigger/.test(asrc), '저장된 카드군은 영원히 죽은 채 남는다');
     // 🐛 로컬이냐 클라우드냐는 **크기와 다른 축**이다 (유저: "지금 쓰는 건 gemma 31b").
     //    이름에 적힌 파라미터 수가 제공자 추측보다 먼저다. 모델 목록은 두지 않는다(규칙 232).
     check(S, '모델 이름에서 파라미터 수를 읽는다',

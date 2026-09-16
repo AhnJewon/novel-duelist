@@ -1,0 +1,1225 @@
+[
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 3,
+  "defense": 0,
+  "element": "nature",
+  "hp": 0,
+  "name": "열두 송이의 생명꽃",
+  "races": [],
+  "rarity": "epic",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "description": "본체 방어막 +12 · 마나 +1 · 카드 2장 드로우.",
+   "drawCards": 2,
+   "flavorText": "가장 깊은 밤, 가장 눈부신 생명이 깨어난다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "manaGain": 1,
+   "multiHit": 1,
+   "name": "자연의 가호",
+   "shield": 12,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 8,
+  "cardType": "unit",
+  "cost": 5,
+  "defense": 5,
+  "element": "dark",
+  "hp": 19,
+  "name": "저주받은 망나니",
+  "races": [
+   "human"
+  ],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 5,
+   "damage": 12,
+   "damageTarget": "field",
+   "description": "적 전장의 기물 1체에게 12 피해 · 적 전장의 기물 1체에게 취약 (2턴).",
+   "flavorText": "저주는 끊임없이 다음 목을 찾아 헤맨다.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "영혼의 단두대",
+   "statusEffect": {
+    "duration": 2,
+    "type": "vulnerable",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 7,
+  "cardType": "unit",
+  "cost": 2,
+  "defense": 4,
+  "element": "fire",
+  "hp": 14,
+  "name": "불꽃 포식자",
+  "races": [
+   "aberration"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 2,
+   "damage": 10,
+   "damageTarget": "any",
+   "description": "적 1체에게 10 피해 · 적 1체에게 화상 2 (1턴).",
+   "flavorText": "그것의 몸은 타오르는 불꽃과 무지갯빛 액체로 이루어져 있다.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "name": "색채의 갈퀴",
+   "statusEffect": {
+    "duration": 1,
+    "type": "burn",
+    "value": 2
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": "색채의 균열"
+ },
+ {
+  "attack": 7,
+  "cardType": "unit",
+  "cost": 3,
+  "defense": 4,
+  "element": "fire",
+  "hp": 14,
+  "name": "잿더미 속의 인도자",
+  "races": [
+   "cinerite"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "description": "카드 1장 드로우 · 토큰 1체 소환 (4/2/10).",
+   "drawCards": 1,
+   "flavorText": "재가 된 맹세는 결코 사라지지 않는다.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "홍련의 집결 신호",
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "summonToken": 1,
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": "홍련의 검사단"
+ },
+ {
+  "attack": 0,
+  "cardType": "trap",
+  "cost": 2,
+  "defense": 0,
+  "element": "water",
+  "hp": 0,
+  "name": "두 번째 서리 응수",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "attackDown": 0,
+   "cost": 2,
+   "damage": 6,
+   "damageTarget": "field",
+   "description": "상대가 소환수를 낼 때: 적 전장의 기물 1체에게 6 피해 · 적 전장의 기물 1체에게 빙결 3 (2턴).",
+   "flavorText": "발을 들이는 순간, 이미 승부는 결정된 것이다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "동토의 급습",
+   "statusEffect": {
+    "duration": 2,
+    "type": "freeze",
+    "value": 3
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe",
+   "trapTrigger": "foePlaysUnit"
+  },
+  "themeName": "서리 마법결사"
+ },
+ {
+  "attack": 14,
+  "cardType": "unit",
+  "cost": 4,
+  "defense": 7,
+  "element": "fire",
+  "hp": 27,
+  "name": "화염을 가르는 홍염의 용",
+  "races": [
+   "dragon"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 4,
+   "damage": 12,
+   "damageTarget": "body",
+   "description": "상대 본체에게 12 피해 · 상대 본체에게 화상 2 (1턴).",
+   "flavorText": "그가 포효하면 하늘마저 붉게 물든다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "홍련의 파멸 숨결",
+   "statusEffect": {
+    "duration": 1,
+    "type": "burn",
+    "value": 2
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": "홍련의 검사단"
+ },
+ {
+  "attack": 13,
+  "cardType": "unit",
+  "cost": 5,
+  "defense": 4,
+  "element": "lightning",
+  "hp": 26,
+  "name": "폭풍 집행자",
+  "races": [
+   "stormborn"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 5,
+   "damage": 18,
+   "damageTarget": "any",
+   "description": "적 1체에게 18 피해 · 적 1체에게 감전 4 (2턴).",
+   "flavorText": "폭풍을 기다리던 소년은 이제 스스로 폭풍이 되었다.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "천벌의 낙뢰",
+   "statusEffect": {
+    "duration": 2,
+    "type": "shock",
+    "value": 4
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 7,
+  "cardType": "unit",
+  "cost": 2,
+  "defense": 5,
+  "element": "lightning",
+  "evolveCondition": "lateGame",
+  "evolvesTo": "폭풍 집행자",
+  "hp": 15,
+  "name": "폭풍을 기다리는 소년",
+  "races": [
+   "human"
+  ],
+  "rarity": "common",
+  "skill": {
+   "cost": 2,
+   "description": "그의 작은 지팡이 끝에서 언젠가 거대한 벼락이 내리칠 것이다.",
+   "flavorText": "그의 작은 지팡이 끝에서 언젠가 거대한 벼락이 내리칠 것이다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "isVanilla": true,
+   "name": "정전기 방출",
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 5,
+  "defense": 0,
+  "element": "fire",
+  "hp": 0,
+  "name": "겁화의 심판 강림",
+  "races": [],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 5,
+   "damage": 18,
+   "damageTarget": "any",
+   "description": "적 1체에게 18 피해 · 적 1체에게 화상 5 (2턴).",
+   "flavorText": "하늘의 분노는 자비를 알지 못한다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "심판의 낙하",
+   "statusEffect": {
+    "duration": 2,
+    "type": "burn",
+    "value": 5
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 0,
+  "cardType": "structure",
+  "cost": 3,
+  "defense": 6,
+  "element": "holy",
+  "hp": 19,
+  "name": "빛과 성광가 교차하는 제단",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "description": "이 카드가 전장에 있는 동안 같은 카드군 아군의 방어력 +3.",
+   "flavorText": "빛의 교차점에서 신념은 더욱 견고해진다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "manaGain": 0,
+   "name": "신성 뇌전의 가호",
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": "성역의 수호사제"
+ },
+ {
+  "attack": 2,
+  "cardType": "unit",
+  "cost": 1,
+  "defense": 6,
+  "element": "holy",
+  "hp": 6,
+  "name": "결속자 루나리스와 솔라리스",
+  "races": [
+   "aberration"
+  ],
+  "rarity": "epic",
+  "skill": {
+   "activationCost": "none",
+   "cost": 1,
+   "damageReduction": 10,
+   "description": "본체 방어막 +12 · 받는 피해 10% 감소.",
+   "flavorText": "낮과 밤의 경계에서 우리는 하나가 된다.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "성역의 이중 보호막",
+   "shield": 12,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": "성역의 수호사제"
+ },
+ {
+  "attack": 11,
+  "cardType": "unit",
+  "cost": 3,
+  "defense": 6,
+  "element": "holy",
+  "hp": 20,
+  "name": "성역을 갈구하는 방랑자",
+  "races": [
+   "demon"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "damageReduction": 0,
+   "description": "본체 방어막 +8 · 카드 1장 드로우.",
+   "drawCards": 1,
+   "flavorText": "빛의 품에 안기길 원하는 그림자가 이곳에 머뭅니다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "속죄의 기도",
+   "shield": 8,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": "성역의 수호사제"
+ },
+ {
+  "attack": 0,
+  "cardType": "trap",
+  "cost": 2,
+  "defense": 0,
+  "element": "water",
+  "hp": 0,
+  "name": "전율을 잠재우는 서리막",
+  "races": [
+   "aberration"
+  ],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "condition": {
+    "element": "lightning"
+   },
+   "cost": 2,
+   "damageReduction": 0,
+   "description": "상대가 특정 속성 카드를 낼 때: 본체 방어막 +8.",
+   "flavorText": "번개조차 얼려버리는 절대 영도의 침묵.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "전도성 냉기 결계",
+   "shield": 8,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self",
+   "trapTrigger": "foePlaysElement"
+  },
+  "themeName": "서리 마법결사"
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 2,
+  "defense": 0,
+  "element": "holy",
+  "hp": 0,
+  "name": "성휘의 심판",
+  "races": [
+   "fae"
+  ],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 2,
+   "damage": 8,
+   "damageTarget": "field",
+   "description": "적 전장의 기물 1체에게 8 피해.",
+   "flavorText": "부정한 모든 것을 태우는 순백의 빛.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "정화의 일격",
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": "성역의 수호사제"
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 2,
+  "defense": 0,
+  "element": "fire",
+  "hp": 0,
+  "name": "여섯 개의 불꽃 신호",
+  "races": [],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 2,
+   "description": "카드 1장 드로우.",
+   "drawCards": 1,
+   "flavorText": "하늘을 붉게 물들인 신호가 기사들의 심장을 다시 뛰게 한다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "집결의 신호탄",
+   "searchDeck": 0,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": "홍련의 검사단"
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 2,
+  "defense": 0,
+  "element": "dark",
+  "hp": 0,
+  "name": "심연의 보옥 파쇄술",
+  "races": [],
+  "rarity": "epic",
+  "skill": {
+   "activationCost": "none",
+   "cost": 2,
+   "damage": 14,
+   "damageTarget": "any",
+   "description": "적 1체에게 14 피해 · 적 1체에게 취약 (1턴).",
+   "flavorText": "찬란했던 빛은 파편이 되어 흩어진다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "심연의 파편 폭발",
+   "pierceShield": false,
+   "statusEffect": {
+    "duration": 1,
+    "type": "vulnerable",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": "보옥수 Crystal Beasts"
+ },
+ {
+  "attack": 2,
+  "cardType": "unit",
+  "cost": 1,
+  "defense": 4,
+  "element": "water",
+  "hp": 4,
+  "name": "파도를 부르는 전령",
+  "races": [],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 1,
+   "description": "본체 방어막 +8 · 카드 1장 드로우.",
+   "drawCards": 1,
+   "flavorText": "물결의 흐름 속에 미래의 조각이 숨어 있다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "심해의 속삭임",
+   "shield": 8,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 0,
+  "cardType": "trap",
+  "cost": 3,
+  "defense": 0,
+  "element": "holy",
+  "hp": 0,
+  "name": "정의가 내리는 가호",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "description": "상대가 공격할 때: 본체 방어막 +6 · 아군 1체의 체력 4 회복.",
+   "flavorText": "정의를 위해 휘두른 검은 결코 닿지 않으리라.",
+   "heal": 4,
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "성역의 응답",
+   "shield": 6,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "ally",
+   "trapTrigger": "foeAttacks"
+  },
+  "themeName": "엘리멘틀 히어로 Elemental Heroes"
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 3,
+  "defense": 0,
+  "element": "nature",
+  "hp": 0,
+  "name": "숲이 분노한 일격",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "damage": 8,
+   "damageTarget": "field",
+   "description": "적 전장의 기물 1체에게 8 피해 · 적 전장의 기물 1체에게 맹독 3 (2턴).",
+   "flavorText": "대지는 침묵 속에서 가장 날카로운 가시를 키운다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "가시 덩굴의 습격",
+   "statusEffect": {
+    "duration": 2,
+    "type": "poison",
+    "value": 3
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 11,
+  "cardType": "unit",
+  "cost": 3,
+  "defense": 8,
+  "element": "holy",
+  "hp": 21,
+  "name": "성역을 함께 지키는 기도자들",
+  "races": [
+   "human"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "description": "본체 방어막 +8 · 카드 1장 드로우.",
+   "drawCards": 1,
+   "flavorText": "서로의 믿음이 곧 가장 견고한 성벽이다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "상호 구원의 기도",
+   "shield": 8,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": "성역의 수호사제"
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 3,
+  "defense": 0,
+  "element": "water",
+  "hp": 0,
+  "name": "빙정의 서고 개방",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "description": "본체 방어막 +4.",
+   "drawCards": 0,
+   "flavorText": "얼어붙은 기록 속에 잠든 비전이 깨어난다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "지식의 동결 해제",
+   "shield": 4,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": "서리 마법결사"
+ },
+ {
+  "attack": 7,
+  "cardType": "unit",
+  "cost": 3,
+  "defense": 5,
+  "element": "dark",
+  "hp": 17,
+  "name": "그림자를 엮은 쌍둥이 요정",
+  "races": [
+   "fae"
+  ],
+  "rarity": "common",
+  "skill": {
+   "cost": 3,
+   "description": "심연의 실로 서로를 묶은 그들은 결코 떨어지지 않는다.",
+   "flavorText": "심연의 실로 서로를 묶은 그들은 결코 떨어지지 않는다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "isVanilla": true,
+   "name": "그림자를 엮은 쌍둥이 요정의 비기",
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 6,
+  "cardType": "unit",
+  "cost": 1,
+  "defense": 2,
+  "element": "nature",
+  "hp": 12,
+  "name": "숲그림자 발톱 렌",
+  "races": [
+   "beast"
+  ],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 1,
+   "damage": 7,
+   "damageTarget": "field",
+   "description": "적 전장의 기물 1체에게 7 피해.",
+   "flavorText": "숲의 정적을 깨는 것은 오직 그의 발톱 소리뿐이다.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "기습적인 할퀴기",
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 3,
+  "defense": 0,
+  "element": "fire",
+  "hp": 0,
+  "name": "폭열의 일격",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 3,
+   "damage": 10,
+   "damageTarget": "any",
+   "description": "적 1체에게 10 피해 · 적 1체에게 화상 3 (2턴).",
+   "flavorText": "피할 틈조차 없이 모든 것을 태워버리는 순수한 화염의 폭발.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "이그나이트 블래스트",
+   "statusEffect": {
+    "duration": 2,
+    "type": "burn",
+    "value": 3
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 2,
+  "cardType": "unit",
+  "cost": 1,
+  "defense": 4,
+  "element": "fire",
+  "hp": 4,
+  "name": "잿더미의 갈구하는 아귀",
+  "races": [
+   "aberration"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "activationCost": "none",
+   "cost": 1,
+   "damage": 10,
+   "damageTarget": "any",
+   "description": "적 1체에게 10 피해 · 적 1체에게 화상 2 (1턴).",
+   "flavorText": "타버린 기억조차 삼켜버리는 끝없는 허기.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "잿더미의 갈구",
+   "statusEffect": {
+    "duration": 1,
+    "type": "burn",
+    "value": 2
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 11,
+  "cardType": "unit",
+  "cost": 5,
+  "defense": 5,
+  "element": "holy",
+  "hp": 26,
+  "name": "하늘의 뜻을 받드는 집행자",
+  "races": [
+   "human"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "cost": 5,
+   "description": "그의 망치가 내리칠 때, 오직 침묵만이 남으리라.",
+   "flavorText": "그의 망치가 내리칠 때, 오직 침묵만이 남으리라.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "isVanilla": true,
+   "name": "하늘의 뜻을 받드는 집행자의 비기",
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 0,
+  "cardType": "trap",
+  "cost": 4,
+  "defense": 0,
+  "element": "nature",
+  "hp": 0,
+  "name": "네 번째 보석의 응수",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 4,
+   "damage": 12,
+   "damageTarget": "any",
+   "description": "상대가 방어막을 두를 때: 적 1체에게 12 피해 · 적 1체에게 취약 (2턴).",
+   "flavorText": "단단한 껍질일수록 깨질 때의 파편은 더욱 날카로운 법이다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "결정 파쇄",
+   "statusEffect": {
+    "duration": 2,
+    "type": "vulnerable",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe",
+   "trapTrigger": "foeShielded"
+  },
+  "themeName": "보옥수 Crystal Beasts"
+ },
+ {
+  "attack": 5,
+  "cardType": "unit",
+  "cost": 2,
+  "defense": 2,
+  "element": "dark",
+  "hp": 10,
+  "name": "밤안개 추적자 노아",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 2,
+   "damage": 8,
+   "damageTarget": "field",
+   "description": "적 전장의 기물 1체에게 8 피해 · 적 전장의 기물 1체에게 취약 (1턴).",
+   "flavorText": "안개 속에 숨어 적의 가장 약한 곳을 노린다.",
+   "hpTarget": "minion",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "그림자 찌르기",
+   "statusEffect": {
+    "duration": 1,
+    "type": "vulnerable",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "foe"
+  },
+  "themeName": null
+ },
+ {
+  "attack": 0,
+  "cardType": "trap",
+  "cost": 2,
+  "defense": 0,
+  "element": "fire",
+  "hp": 0,
+  "name": "전장을 가로지르는 신호",
+  "races": [],
+  "rarity": "common",
+  "skill": {
+   "activationCost": "none",
+   "cost": 2,
+   "description": "상대가 주문을 쓸 때: 본체 방어막 +4.",
+   "flavorText": "혼자가 아니라는 믿음이 가장 강력한 무기다.",
+   "hpTarget": "body",
+   "isAoeSpell": false,
+   "multiHit": 1,
+   "name": "히어로즈 콜",
+   "searchDeck": 0,
+   "shield": 4,
+   "statusEffect": {
+    "duration": 0,
+    "type": "none",
+    "value": 0
+   },
+   "targetCount": 1,
+   "targetScope": "single",
+   "targetSide": "self",
+   "trapTrigger": "foePlaysSpell"
+  },
+  "themeName": "엘리멘틀 히어로 Elemental Heroes"
+ },
+ {
+  "attack": 18,
+  "cardType": "unit",
+  "cost": 4,
+  "defense": 8,
+  "element": "fire",
+  "hp": 30,
+  "name": "홍련의 검성 아스카",
+  "races": [
+   "human"
+  ],
+  "rarity": "legendary",
+  "skill": null,
+  "themeName": "홍련의 검사단"
+ },
+ {
+  "attack": 14,
+  "cardType": "unit",
+  "cost": 3,
+  "defense": 6,
+  "element": "water",
+  "hp": 26,
+  "name": "빙결의 대마도사 루시아",
+  "races": [
+   "human"
+  ],
+  "rarity": "epic",
+  "skill": null,
+  "themeName": "서리 마법결사"
+ },
+ {
+  "attack": 10,
+  "cardType": "unit",
+  "cost": 5,
+  "defense": 4,
+  "element": "lightning",
+  "hp": 20,
+  "name": "뇌제 발키리 브륀힐트",
+  "races": [
+   "human"
+  ],
+  "rarity": "rare",
+  "skill": {
+   "cost": 3,
+   "description": "적 전체에게 감전 5 (3턴).",
+   "hpTarget": "body",
+   "isAoeSpell": true,
+   "name": "천공의 연쇄뢰",
+   "statusEffect": {
+    "duration": 3,
+    "type": "shock",
+    "value": 5
+   },
+   "targetCount": 0,
+   "targetScope": "all",
+   "targetSide": "foe"
+  },
+  "themeName": "뇌명의 발키리"
+ },
+ {
+  "attack": 10,
+  "cardType": "unit",
+  "cost": 3,
+  "defense": 4,
+  "element": "holy",
+  "hp": 20,
+  "name": "성역의 수호사제 세라피나",
+  "races": [
+   "human"
+  ],
+  "rarity": "rare",
+  "skill": null,
+  "themeName": "성역의 수호자"
+ },
+ {
+  "attack": 10,
+  "cardType": "unit",
+  "cost": 4,
+  "defense": 4,
+  "element": "dark",
+  "hp": 20,
+  "name": "심연의 암살자 레이븐",
+  "races": [
+   "human"
+  ],
+  "rarity": "rare",
+  "skill": null,
+  "themeName": "심연의 그림자단"
+ },
+ {
+  "attack": 6,
+  "cardType": "unit",
+  "cost": 2,
+  "defense": 2,
+  "element": "nature",
+  "hp": 14,
+  "name": "방랑의 용병 검사",
+  "races": [
+   "human"
+  ],
+  "rarity": "common",
+  "skill": null
+ },
+ {
+  "attack": 10,
+  "cardType": "unit",
+  "cost": 3,
+  "defense": 8,
+  "element": "nature",
+  "hp": 24,
+  "name": "고대의 바위 골렘",
+  "races": [
+   "construct"
+  ],
+  "rarity": "rare",
+  "skill": null
+ },
+ {
+  "attack": 13,
+  "cardType": "unit",
+  "cost": 2,
+  "defense": 5,
+  "element": "fire",
+  "hp": 24,
+  "name": "잠든 새끼 용",
+  "races": [
+   "dragon"
+  ],
+  "rarity": "rare",
+  "skill": null
+ },
+ {
+  "attack": 6,
+  "cardType": "unit",
+  "cost": 1,
+  "defense": 2,
+  "element": "fire",
+  "hp": 14,
+  "name": "견습 검사",
+  "races": [
+   "human"
+  ],
+  "rarity": "common",
+  "skill": null
+ },
+ {
+  "attack": 6,
+  "cardType": "unit",
+  "cost": 2,
+  "defense": 2,
+  "element": "holy",
+  "hp": 14,
+  "name": "수호 방패병",
+  "races": [
+   "human"
+  ],
+  "rarity": "common",
+  "skill": null
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 1,
+  "defense": 0,
+  "element": "fire",
+  "hp": 0,
+  "name": "작은 불꽃",
+  "rarity": "common",
+  "skill": null
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 5,
+  "defense": 0,
+  "element": "fire",
+  "hp": 0,
+  "name": "종말의 메테오 스트라이크",
+  "rarity": "legendary",
+  "skill": {
+   "cost": 5,
+   "damage": 20,
+   "damageTarget": "any",
+   "description": "적 전체에게 20 피해 · 적 전체에게 화상 8 (2턴).",
+   "hpTarget": "body",
+   "isAoeSpell": true,
+   "name": "종말의 낙하",
+   "statusEffect": {
+    "duration": 2,
+    "type": "burn",
+    "value": 8
+   },
+   "targetCount": 0,
+   "targetScope": "all",
+   "targetSide": "foe"
+  }
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 2,
+  "defense": 0,
+  "element": "holy",
+  "hp": 0,
+  "name": "시공의 왜곡: 타임 리프",
+  "rarity": "epic",
+  "skill": null
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 1,
+  "defense": 0,
+  "element": "water",
+  "hp": 0,
+  "name": "욕망의 비전 항아리",
+  "rarity": "rare",
+  "skill": null
+ },
+ {
+  "attack": 0,
+  "cardType": "spell",
+  "cost": 3,
+  "defense": 0,
+  "element": "lightning",
+  "hp": 0,
+  "name": "결계 분쇄의 일격",
+  "rarity": "rare",
+  "skill": null
+ },
+ {
+  "attack": 0,
+  "cardType": "structure",
+  "cost": 2,
+  "defense": 4,
+  "element": "water",
+  "hp": 20,
+  "name": "신비의 마나 수정탑",
+  "rarity": "rare",
+  "skill": null
+ },
+ {
+  "attack": 0,
+  "cardType": "structure",
+  "cost": 2,
+  "defense": 10,
+  "element": "holy",
+  "hp": 34,
+  "name": "아이기스의 수호 철옹성",
+  "rarity": "legendary",
+  "skill": null
+ },
+ {
+  "attack": 0,
+  "cardType": "trap",
+  "cost": 1,
+  "defense": 0,
+  "element": "nature",
+  "hp": 0,
+  "name": "포자 살포의 덫",
+  "rarity": "rare",
+  "skill": null
+ }
+]
