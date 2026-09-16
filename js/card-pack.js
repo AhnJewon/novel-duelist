@@ -378,6 +378,8 @@ export async function openBoosterPack(fastMode = false) {
   let evolveBaseHint = null;
   //  🧬 밑재료 칸이 굴린 소속·속성 — 진화형 칸이 물려받는다 (DECISIONS #188)
   let evolveSlotPin = null;
+  //  🧬 밑재료 칸의 등급 — 진화형 칸의 **하한**이 된다 (DECISIONS #206)
+  let evolveBaseRarity = null;
 
 
   /**
@@ -389,7 +391,15 @@ export async function openBoosterPack(fastMode = false) {
     const loadingLabel = slot ? slot.querySelector('.slot-loading-label') : null;
 
     // 5번째 카드는 최소 RARE 이상 확정 룰 적용
-    const rarity = rollRandomRarity(i === 4 ? 'rare' : null);
+    let rarity = rollRandomRarity(i === 4 ? 'rare' : null);
+    // 🧬 진화형 칸은 **밑재료보다 낮은 등급이 될 수 없다** (DECISIONS #206).
+    //    밑재료 칸이 먼저 굴려지므로(연속한 두 칸, 기획은 한 칸만 앞선다) 그 등급을 기억해 둔다.
+    if (evolvePair && i === evolvePair.evolved && evolveBaseRarity) {
+      const 올림 = evolvedRarityFloor(evolveBaseRarity, rarity);
+      if (올림 !== rarity) console.info(`[카드팩] 🧬 진화형 등급을 밑재료에 맞춥니다: ${rarity} → ${올림}`);
+      rarity = 올림;
+    }
+    if (evolvePair && i === evolvePair.base) evolveBaseRarity = rarity;
     let element = theme.elements[Math.floor(Math.random() * theme.elements.length)];
 
     // ⚜️ 카드군을 **타입보다 먼저** 정한다 — 타입 배분이 그 카드군의 컨셉을 따라야 하기 때문이다
@@ -568,6 +578,26 @@ export const PACK_EVOLVE_PAIR_CHANCE = 0.35;
 export const EVOLVE_BASE_MAX_COST = 3;
 export const EVOLVE_EVOLVED_MIN_COST = 4;
 
+/** 등급의 세기 순서 — 진화형이 밑재료보다 낮으면 안 된다 (DECISIONS #206) */
+const RARITY_RANK = { common: 0, rare: 1, epic: 2, legendary: 3 };
+
+/**
+ * 🧬 진화형 칸의 등급 하한 = **밑재료의 등급** (DECISIONS #206).
+ *
+ * 🐛 유저 지적: *"진화체는 기존 것보다 성능이 좋아야 하는 거 아니야?"* — 맞다.
+ *    등급을 칸마다 **독립**으로 굴려서 레전더리 3마나가 커먼 4마나로 "진화"할 수 있었다.
+ *    실측: 진화체의 스탯 상한이 밑재료보다 **낮거나 같은 경우가 72%**였다.
+ *    진화는 몸을 **교체**한다(#176) — 약해지면 진화할 이유가 없다.
+ *
+ * ⚠️ 스탯을 직접 올리지 않는다. 등급을 올리면 `RARITY_BALANCE_CAPS`가 스탯 범위를 올리고,
+ *    예산 정산(`enforcePowerBudget`)이 그 안에서 값을 정한다 — 규칙 34·91이 정한 순서다.
+ *    스탯을 손으로 밀어 넣으면 정산이 다시 깎아 결국 어긋난다.
+ */
+export function evolvedRarityFloor(baseRarity, rolled) {
+  if (!baseRarity || RARITY_RANK[baseRarity] == null) return rolled;
+  return (RARITY_RANK[rolled] || 0) >= RARITY_RANK[baseRarity] ? rolled : baseRarity;
+}
+
 /**
  * 진화 짝이 들어갈 두 칸을 고른다. 없으면 null.
  * ⚠️ 창작 슬롯(#93)과 겹치지 않는다 — 그 칸의 일은 새 카드군을 만드는 것이라 둘을 겸할 수 없다.
@@ -613,6 +643,14 @@ export function linkEvolvePair(baseCard, evolvedCard, condition = null) {
   if (!baseCard || !evolvedCard) return false;
   if ((evolvedCard.cardType || 'unit') !== 'unit') return false;   // 진화형은 소환수여야 전장에 선다
   if (!evolvedCard.name || baseCard.name === evolvedCard.name) return false;
+  // 🚫 **중복으로 뽑힌 카드는 짝이 될 수 없다** (DECISIONS #206). 슬롯 추첨이 이미 막지만
+  //    관문에서도 막는다 — 규칙은 해결 지점에서 강제해야 다른 경로가 생겨도 안 뚫린다(규칙 49).
+  //    이미 가진 카드에 없던 링크를 박으면 그 카드가 조용히 달라진다.
+  if (baseCard.isDuplicatePull || evolvedCard.isDuplicatePull) {
+    console.info('[카드팩] 🧬 중복으로 뽑힌 카드라 진화 짝을 잇지 않습니다 '
+      + `([${baseCard.name}] → [${evolvedCard.name}])`);
+    return false;
+  }
   baseCard.evolvesTo = evolvedCard.name;
   // ⏳ 조건도 **여기서 함께** 박는다 (DECISIONS #179).
   //    🐛 조립 단계에서 박으면 안 된다: 그때는 `evolvesTo`가 아직 없어서 sanitize가
@@ -725,8 +763,15 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
-  // (새 카드군 창작 슬롯은 중복으로 대체하지 않는다 — 그러면 이 팩의 창작 기회가 사라진다)
-  if (!newArchetype && battleRng().chance(duplicateChance())) {
+  // 🚫 **일이 있는 슬롯은 중복으로 대체하지 않는다.**
+  //    · 창작 슬롯 — 중복으로 바꾸면 이 팩의 창작 기회가 사라진다.
+  //    · 진화 짝 슬롯 (DECISIONS #206) — 🐛 유저 신고: *"진화하는 게 기존에 있는 걸
+  //      진화체로 정하는 경우가 있는데 이러면 안 되는 거 아님? **중복 카드 뽑힐 때**
+  //      그렇게 되던데?"* 맞다. 짝의 한 칸이 중복이 되면 `linkEvolvePair`가 **이미 가진
+  //      카드**를 진화형으로 잇는다. 세계관이 안 맞고(#178은 앞칸 컨셉을 단서로 뒷칸을
+  //      만든다), 보유 카드에 없던 링크(`evolvesTo`/`evolvedFrom`)를 새로 박는 꼴이다.
+  //      짝은 **둘 다 이 자리에서 만들어져야** 뜻이 있다.
+  if (!newArchetype && !evolveRole && battleRng().chance(duplicateChance())) {
     const dup = pickExistingCardForDuplicate(battleRng(), duplicateFilter(element, packMode, pinnedArchetype, forceGeneric));
     if (dup) {
       if (loadingLabel) loadingLabel.innerText = `🔁 [${cardIndex + 1}/5] 중복 카드 발견 — 즉시 획득`;

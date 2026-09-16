@@ -7374,6 +7374,47 @@ async function suitePackRoll() {
     }
   }
 
+  // ⑧-d 🐛 **진화 짝 슬롯이 중복으로 대체될 수 있었다** (DECISIONS #206)
+  //    유저 신고: *"진화하는 게 기존에 있는 걸 진화체로 정하는 경우가 있는데 이러면 안 되는 거 아님?
+  //    **중복 카드 뽑힐 때** 그렇게 되던데?"* — 맞다.
+  //    중복 가드가 `!newArchetype`만 보고 있어서, 짝의 앞칸·뒷칸이 중복으로 바뀌면
+  //    `linkEvolvePair`가 **이미 가진 카드**를 진화형으로 잇는다. 세계관도 안 맞고
+  //    (#178은 앞칸 컨셉을 단서로 뒷칸을 만든다), 보유 카드에 링크를 새로 박는 꼴이다.
+  {
+    const src3 = packSourceNoComments();
+    const dupBlock = src3.slice(src3.indexOf('battleRng().chance(duplicateChance())') - 120, src3.indexOf('battleRng().chance(duplicateChance())') + 200);
+    check(S, '진화 짝 슬롯은 중복으로 대체하지 않는다',
+      /!evolveRole/.test(dupBlock), dupBlock.slice(0, 200));
+    // 규칙 49 — 관문에서도 막는다. 다른 경로가 생겨도 안 뚫리게.
+    const 앞 = { name: '밑재료', cardType: 'unit' };
+    const 뒤 = { name: '진화형', cardType: 'unit' };
+    check(S, '중복 카드는 진화형이 될 수 없다',
+      CP.linkEvolvePair({ ...앞 }, { ...뒤, isDuplicatePull: true }) === false);
+    check(S, '중복 카드는 밑재료도 될 수 없다',
+      CP.linkEvolvePair({ ...앞, isDuplicatePull: true }, { ...뒤 }) === false);
+    check(S, '둘 다 새 카드면 정상적으로 잇는다', CP.linkEvolvePair({ ...앞 }, { ...뒤 }) === true);
+    // 이미 가진 카드에 링크를 박지 않는다 — 그 카드가 조용히 달라진다
+    const 보유 = { name: '내 카드', cardType: 'unit', isDuplicatePull: true };
+    CP.linkEvolvePair({ ...앞 }, 보유);
+    check(S, '중복 카드에 evolvedFrom을 박지 않는다', !보유.evolvedFrom, JSON.stringify(보유));
+
+    // 🧬 **진화체는 밑재료보다 약하면 안 된다** (DECISIONS #206)
+    //    유저: *"진화체는 기존 것보다 성능이 좋아야 하는 거 아니야?"* — 등급을 칸마다 독립으로
+    //    굴려서 레전더리 3마나가 커먼 4마나로 "진화"할 수 있었다. 실측 72%가 더 약하거나 같았다.
+    check(S, '진화형 등급이 밑재료보다 낮아지지 않는다',
+      CP.evolvedRarityFloor('legendary', 'common') === 'legendary'
+      && CP.evolvedRarityFloor('epic', 'rare') === 'epic');
+    check(S, '더 높게 굴렸으면 그대로 둔다',
+      CP.evolvedRarityFloor('common', 'legendary') === 'legendary'
+      && CP.evolvedRarityFloor('rare', 'rare') === 'rare');
+    check(S, '밑재료 등급을 모르면 굴린 값을 쓴다',
+      CP.evolvedRarityFloor(null, 'rare') === 'rare' && CP.evolvedRarityFloor('없는등급', 'rare') === 'rare');
+    check(S, '팩이 진화형 칸에 그 하한을 건다', /evolvedRarityFloor\(evolveBaseRarity, rarity\)/.test(src3));
+    // ⚠️ 스탯을 직접 밀어 넣지 않는다 — 등급을 올리면 캡이 올라가고 예산이 값을 정한다(규칙 34·91)
+    check(S, '스탯을 손으로 올리지 않는다',
+      !/evolveRole === 'evolved'[^\n]*(atk|hp|def)\s*=/.test(src3), '스탯을 직접 건드리고 있다');
+  }
+
   // ⑧-c 🐛 **중복 경로가 소속:범용 비율을 망가뜨리고 있었다** (DECISIONS #205)
   //    유저: *"드롭다운을 골라도 잘 안 나온다고. 아무래도 기존 중복을 뽑는 거에
   //    신생 카드군보다 범용이 많아서 생기는 것 같은데"* — 정확했다.
