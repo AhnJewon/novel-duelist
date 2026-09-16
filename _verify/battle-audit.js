@@ -7350,6 +7350,30 @@ async function suitePackRoll() {
       CP.__test.archetypeBrief({ id: 't_y', name: '서리결사', keyword: '서리', description: '얼린다' }));
   }
 
+  // ⑧-b 🐛 **"카드군 집중 팩"의 기본값이 범용 전용이었다** (DECISIONS #204)
+  //    유저 신고: *"특정 카드군 지정해서 뽑는 거 있잖아, 거기선 계속 범용만 나와"*
+  //    추첨(`rollSlotArchetype`)은 65:35로 멀쩡했다. 문제는 **선택이 비어 있을 때**다:
+  //      `if (!selectedPackArchetypeId) return { mode: 'generic' }`
+  //    셀렉트 첫 항목이 "🌐 범용 전용"이고 초기값이 빈 문자열이라, 팩 카드를 고르기만 하고
+  //    드롭다운을 안 만지면 **이름은 "카드군 집중"인데 전부 범용**이 나왔다.
+  {
+    const arcs = state.archetypesList || [];
+    if (arcs.length > 0) {
+      CP.setPackArchetype('');
+      const mode = CP.getSelectedPackModeFor('archetype_focus');
+      check(S, '카드군 집중 팩은 고르지 않아도 카드군 팩이다',
+        mode.mode === 'archetype' && !!mode.theme,
+        JSON.stringify({ mode: mode.mode, theme: mode.theme && mode.theme.name }));
+      check(S, '기본값은 보유 카드가 가장 많은 카드군이다',
+        typeof CP.defaultPackArchetype === 'function' && !!CP.defaultPackArchetype(),
+        String(CP.defaultPackArchetype && (CP.defaultPackArchetype() || {}).name));
+      CP.setPackArchetype('__generic__');
+      check(S, '범용 전용을 명시적으로 고를 수 있다',
+        CP.getSelectedPackModeFor('archetype_focus').mode === 'generic');
+      CP.setPackArchetype('');
+    }
+  }
+
   // ⑨ 🎭 **카드군의 컨셉 디자인**이 실제로 카드를 만드는가 (DECISIONS #182)
   //    유저 질문: *"트릭키한 전략 · 고코스트 지속 운영 덱 · 저코스트 전개 덱 · 함정 위주 덱
   //    — 이런 컨셉이 저장되고 유지되냐"* / *"이건 LLM의 자유로 했으면 좋겠어"*

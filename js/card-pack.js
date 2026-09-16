@@ -1716,10 +1716,14 @@ function archetypePickerHtml() {
   const sorted = [...(state.archetypesList || [])]
     .sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0));
 
+  // 🐛 "범용 전용"을 **맨 위 기본값**으로 두면 팩 이름이 약속한 것과 반대가 된다 (DECISIONS #204).
+  //    카드군을 먼저 보이고(기본값 = 보유 카드가 가장 많은 것), 범용 전용은 **맨 아래 선택지**로.
+  const 기본 = defaultPackArchetype();
+  const 현재 = selectedPackArchetypeId || (기본 ? 기본.id : '');
   const opts = [
-    `<option value="">🌐 범용 전용 (카드군 없음)</option>`,
     ...sorted.map(a =>
-      `<option value="${a.id}"${a.id === selectedPackArchetypeId ? ' selected' : ''}>${a.icon || '⚜️'} ${escapeHtml(a.name)}</option>`)
+      `<option value="${a.id}"${a.id === 현재 ? ' selected' : ''}>${a.icon || '⚜️'} ${escapeHtml(a.name)}</option>`),
+    `<option value="${PACK_GENERIC_ONLY}"${selectedPackArchetypeId === PACK_GENERIC_ONLY ? ' selected' : ''}>🌐 범용 전용 (카드군 없음)</option>`
   ].join('');
 
   return `
@@ -1735,10 +1739,36 @@ export function setPackArchetype(id) {
 }
 
 /** 현재 팩 모드 */
+/** 🌐 "범용 전용"을 **명시적으로** 고른 값. 빈 문자열은 "아직 안 골랐다"는 뜻이라 구별해야 한다. */
+export const PACK_GENERIC_ONLY = '__generic__';
+
+/**
+ * 카드군 집중 팩의 **기본 카드군** — 보유 카드가 가장 많은 것 (DECISIONS #204).
+ *
+ * 🐛 예전엔 기본값이 없어서 `selectedPackArchetypeId`가 빈 채로 `mode:'generic'`이 됐다.
+ *    셀렉트 첫 항목이 "🌐 범용 전용"이었으므로, 유저가 **팩 카드만 고르고 드롭다운을
+ *    안 만지면** 이름은 "카드군 집중 부스터 팩"인데 **전부 범용**이 나왔다 (유저 신고).
+ *    "선택이 비면 아무것도 안 한다"가 아니라 **그 팩의 이름이 약속한 것**을 해야 한다.
+ */
+export function defaultPackArchetype() {
+  const counts = {};
+  (state.cardsCollection || []).forEach(c => { if (c.themeId) counts[c.themeId] = (counts[c.themeId] || 0) + 1; });
+  const list = state.archetypesList || [];
+  if (!list.length) return null;
+  return [...list].sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0))[0];
+}
+
 export function getSelectedPackMode() {
-  if (currentPackTheme !== 'archetype_focus') return { mode: 'random', theme: null };
-  if (!selectedPackArchetypeId) return { mode: 'generic', theme: null };
-  const theme = (state.archetypesList || []).find(a => a.id === selectedPackArchetypeId);
+  return getSelectedPackModeFor(currentPackTheme);
+}
+
+/** @param themeId 팩 종류. 하네스가 현재 선택과 무관하게 검사할 수 있게 인자로 뺐다. */
+export function getSelectedPackModeFor(themeId) {
+  if (themeId !== 'archetype_focus') return { mode: 'random', theme: null };
+  // 🌐 명시적으로 "범용 전용"을 골랐을 때만 범용 팩이다
+  if (selectedPackArchetypeId === PACK_GENERIC_ONLY) return { mode: 'generic', theme: null };
+  const theme = (state.archetypesList || []).find(a => a.id === selectedPackArchetypeId)
+    || defaultPackArchetype();        // 안 골랐거나 없는 id면 **기본 카드군**으로 (범용이 아니라)
   return theme ? { mode: 'archetype', theme } : { mode: 'generic', theme: null };
 }
 
