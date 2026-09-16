@@ -342,6 +342,19 @@ export function modelDiscretionDirective(large) {
 - ⛔ 바꿀 수 없는 것: 카드군 소속 · 속성 · 카드 타입 · 등급 · 코스트. 이건 규칙이다.`;
 }
 
+/**
+ * 🗒️ JSON 스키마에 넣는 `proposedEffects` 한 줄 (DECISIONS #189).
+ *
+ * 🐛 지시문에서 필드 이름을 부르기만 하고 **스키마에 안 넣었더니 15장 연속 0건**이었다.
+ *    모델은 스키마를 채운다 — 규칙 42("프롬프트가 요구하면 응답을 읽어라")의 반대편이다:
+ *    **응답에서 읽을 값이면 스키마에도 있어야 한다.**
+ * 작은 모델에는 빈 줄 — 쓸 줄도 모르는 칸이 스키마를 늘리면 다른 칸의 정확도만 떨어진다.
+ */
+export function proposeEffectSchemaLine(large) {
+  if (!large) return '';
+  return `"proposedEffects": [{"name": "없는 효과의 이름", "description": "무엇을 하는 효과인가"}],   // 선택 — 구현에 없는 효과가 필요할 때만`;
+}
+
 /** 아직 없는 효과를 **대놓고 제안**하게 한다 (장부에 쌓여 구현 후보가 된다) */
 export function proposeEffectDirective(large) {
   if (!large) return '';

@@ -27,7 +27,7 @@ import { cardTypeRules, cardTypeStatRule, cardTypeVisualRule } from './card-type
 import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides, refreshComboActionOptions } from './custom-overrides.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
-         modelDiscretionDirective, proposeEffectDirective } from './card-design-roll.js';
+         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
@@ -453,6 +453,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "themeKeyword": "카드군 **대표** 이름 키워드 (2~4글자 한국어). 이 카드군 카드 이름에 들어간다",
   "themeKeywords": ["대표를 포함한 이름 키워드 목록, 최대 3종. 여러 낱말을 아우르는 카드군이면 2~3개를 적는다 (예: 서리+뇌정). 한 낱말이면 대표만"],
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
+  ${proposeEffectSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel))}
   "themeConcept": "신규 카드군일 때만: 이 카드군이 무엇인지 자연어 2~4문장 (존재·덱의 역할·카드 간 시너지·그림의 공통 인상)",
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],

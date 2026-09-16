@@ -6800,6 +6800,13 @@ async function suiteEffectRequests() {
       /카드군|속성|타입|등급|코스트/.test(재량) && /⛔|없|불가/.test(재량), 재량.slice(0, 120));
     check(S, '제안 문단이 "카드에 적용되지 않는다"를 말한다',
       /적용되지 않/.test(DR.proposeEffectDirective(true)));
+    // 🐛 지시문만 있고 **스키마에 칸이 없어** 15장 연속 0건이었다 (DECISIONS #189).
+    //    모델은 스키마를 채운다 — 응답에서 읽을 값이면 스키마에도 있어야 한다(규칙 42의 반대편).
+    check(S, 'large 스키마에 proposedEffects 칸이 있다',
+      /"proposedEffects"/.test(DR.proposeEffectSchemaLine(true)), DR.proposeEffectSchemaLine(true));
+    check(S, 'small 스키마에는 그 칸을 넣지 않는다', DR.proposeEffectSchemaLine(false) === '');
+    check(S, '지시문이 부르는 필드와 스키마의 칸 이름이 같다',
+      /proposedEffects/.test(DR.proposeEffectDirective(true)) && /proposedEffects/.test(DR.proposeEffectSchemaLine(true)));
     // 🐛 로컬이냐 클라우드냐는 **크기와 다른 축**이다 (유저: "지금 쓰는 건 gemma 31b").
     //    이름에 적힌 파라미터 수가 제공자 추측보다 먼저다. 모델 목록은 두지 않는다(규칙 232).
     check(S, '모델 이름에서 파라미터 수를 읽는다',
@@ -7116,6 +7123,14 @@ async function suitePackRoll() {
         check(S, '고정이 없으면 자기 추첨을 쓴다',
           CP.__test.evolvePairPin(null, { archetype: { id: 't_b' }, element: 'dark', generic: false }).archetype.id === 't_b');
       }
+
+      // ⓒ 🐛 **소속이 못 박힌 슬롯이 유령 카드군을 만들었다** (DECISIONS #189).
+      //    실기에서 카드 0장짜리 [물방울 요정]이 DB에 남았다 — 아래에서 themeObj를 핀으로
+      //    덮는데 위에서 이미 등록해 버렸기 때문이다. 다음 슬롯이 그 유령을 소속으로 뽑는다.
+      //    ⚠️ 등록은 LLM이 끼는 자리라 하네스가 동작으로 못 본다(규칙 154) — 가드를 소스로 본다.
+      const 등록줄 = src.slice(src.indexOf('registerNewArchetype({') - 400, src.indexOf('registerNewArchetype({'));
+      check(S, '범용 슬롯은 카드군을 등록하지 않는다', /!forceGeneric/.test(등록줄), 등록줄.slice(-160));
+      check(S, '소속이 못 박힌 슬롯도 등록하지 않는다', /!pinnedArchetype/.test(등록줄), 등록줄.slice(-160));
     }
 
     // 소속 지시문이 그 자연어를 **그대로** 실어야 한다 — 요약하면 컨셉이 흐려진다

@@ -32,7 +32,7 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollEvolveCondition, evolveConditionDirective,
          rollThemeKeywordCount, themeKeywordCountDirective,
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
-         modelDiscretionDirective, proposeEffectDirective } from './card-design-roll.js';
+         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
@@ -894,6 +894,7 @@ Return ONLY JSON:
   "themeKeyword": "카드군 **대표** 이름 키워드 (2~4글자 한국어). 이 카드군 카드 이름에 들어간다",
   "themeKeywords": ["대표를 포함한 이름 키워드 목록, 최대 3종. 여러 낱말을 아우르는 카드군이면 2~3개를 적는다 (예: 서리+뇌정). 한 낱말이면 대표만"],
   "elementPolicy": "mono|dual|multi (신규 카드군일 때만)",
+  ${proposeEffectSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel))}
   "themeConcept": "신규 카드군일 때만: 이 카드군이 무엇인지 자연어 2~4문장 (존재·덱의 역할·카드 간 시너지·그림의 공통 인상)",
   "themePlaystyle": "신규 카드군일 때만: turtle|swarm|control|ace|burn|toolbox",
   "elements": ["허용 속성 배열, 예: fire 또는 fire,lightning"],
@@ -1155,7 +1156,15 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
 
       // 🌐 범용 슬롯이면 모델이 카드군 이름을 답해도 **등록하지 않는다** (DECISIONS #171).
       //    등록해 버리면 비우기 전에 카드군 DB가 먼저 늘어난다 — 지시를 어긴 값이 영구히 남는다.
-      if (cardJson.themeName && !forceGeneric) {
+      // ⚜️ **소속이 못 박힌 슬롯도 마찬가지다** (DECISIONS #189). 아래에서 `themeObj`를
+      //    핀으로 덮으므로, 여기서 등록하면 **카드가 하나도 없는 유령 카드군**이 남는다.
+      //    🐛 실기에서 [물방울 요정]이 그렇게 생겼다 — 카드 0장인데 DB에 있어서 다음 슬롯이
+      //       그걸 소속으로 뽑을 수 있다. 4B도 31B도 못 박은 이름을 가끔 바꿔 답한다.
+      if (cardJson.themeName && pinnedArchetype
+          && String(cardJson.themeName).trim() !== String(pinnedArchetype.name).trim()) {
+        console.warn(`[카드군] ⚜️ 못 박은 소속을 모델이 바꿨습니다: "${cardJson.themeName}" → [${pinnedArchetype.name}] (등록하지 않음)`);
+      }
+      if (cardJson.themeName && !forceGeneric && !pinnedArchetype) {
         themeObj = await registerNewArchetype({
           id: cardJson.themeId || null,
           name: cardJson.themeName,
