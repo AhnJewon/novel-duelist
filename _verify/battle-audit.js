@@ -6796,6 +6796,120 @@ async function suitePackRoll() {
     state.archetypesList = 원래목록;
   }
 
+  // ⑧ 🏷️ **멀티 키워드 카드군** + 카드군 컨셉 전달 (DECISIONS #181)
+  //    유저 신고: *"멀티 키워드 카드군이 나오나? 메테오 천체 이런 걸 듀얼 이상으로 쓰는 카드군…
+  //    지금은 아예 안 나오네"* / *"카드군의 컨셉을 llm이 만들고 이게 카드 생성할 때 넘어가나?"*
+  {
+    const src = packSourceNoComments();
+    // ① 창설 지시문이 **복수 키워드**를 요구하는가 — 단수만 요구하면 4B는 늘 하나만 준다(규칙 198)
+    const 창설 = src.slice(src.indexOf('NEW ARCHETYPE RULE'), src.indexOf('NEW ARCHETYPE RULE') + 900);
+    // 📏 **문구는 함수가 만든다** — 템플릿에 손으로 적으면 개수를 굴려 말할 수 없다(규칙 197).
+    //    그래서 검사도 둘로 나눈다: ⓐ 창설 지시문이 그 함수를 부르는가 ⓑ 그 함수의 출력이 옳은가.
+    check(S, '창설 지시문이 키워드 개수 지시문을 부른다',
+      /themeKeywordCountDirective\(/.test(창설), 창설.slice(0, 160));
+    check(S, '창설 지시문이 themeKeywords(복수)를 요구한다',
+      /themeKeywords/.test(DR.themeKeywordCountDirective(2)) && /themeKeywords/.test(DR.themeKeywordCountDirective(1)),
+      DR.themeKeywordCountDirective(2).slice(0, 160));
+    check(S, '개수를 사실로 말한다 (고르라고 하지 않는다)',
+      DR.themeKeywordCountDirective(3).includes('3') && !/골라라|고를|선택하/.test(DR.themeKeywordCountDirective(3).split('\n')[0]),
+      DR.themeKeywordCountDirective(3).split('\n')[0]);
+    // 개수는 **코드가 굴려 사실로 지시**한다 (규칙 197) — "여러 개도 좋다"는 안 통한다
+    check(S, '이름 키워드 개수를 코드가 굴린다', typeof DR.rollThemeKeywordCount === 'function');
+    if (typeof DR.rollThemeKeywordCount === 'function') {
+      const 분포 = {};
+      for (let i = 0; i < 3000; i++) { const n = DR.rollThemeKeywordCount(); 분포[n] = (분포[n] || 0) + 1; }
+      check(S, '가끔 2~3개가 나온다 (늘 1개가 아니다)',
+        (분포[2] || 0) + (분포[3] || 0) > 300, JSON.stringify(분포));
+      check(S, '대부분은 여전히 1개다 (단일 키워드가 기본)', (분포[1] || 0) > 1500, JSON.stringify(분포));
+      check(S, '상한을 넘지 않는다',
+        Object.keys(분포).every(k => Number(k) >= 1 && Number(k) <= AI.THEME_KEYWORD_CAP), JSON.stringify(분포));
+    }
+
+    // ② 소속 지시문이 그 카드군의 **컨셉**을 싣는가 (이름·키워드만으로는 "이 카드군답게"가 공허하다)
+    const 고정 = src.slice(src.indexOf('ARCHETYPE FIXED RULE'), src.indexOf('ARCHETYPE FIXED RULE') + 1200);
+    check(S, '소속 지시문이 카드군 설명을 싣는다',
+      /pinnedArchetype\.description|themeConceptBrief|archetypeBrief/.test(고정), 고정.slice(0, 160));
+    // 나머지는 그 함수의 **출력**으로 잰다 (문구를 템플릿에 손으로 적으면 카드군마다 달라질 수 없다)
+    const 다중 = { id: 't_x', name: '메테오 천체단', keyword: '메테오', keywords: ['메테오', '천체'],
+                   description: '하늘에서 떨어지는 것으로 판을 쓸어버린다', playstyle: 'burn',
+                   comboAction: 'overload', elements: ['fire', 'light'] };
+    const brief = CP.__test.archetypeBrief(다중);
+    check(S, '소속 지시문이 카드군 설명을 싣는다', brief.includes('하늘에서 떨어지는'), brief);
+    check(S, '소속 지시문이 플레이스타일·연계도 싣는다',
+      brief.includes('burn') && brief.includes('overload'), brief);
+    // 키워드가 여럿이면 **전부** 알려야 한다 — 대표만 주면 카드가 한 낱말로만 쏠린다
+    check(S, '소속 지시문이 키워드를 목록으로 싣는다',
+      brief.includes('메테오') && brief.includes('천체'), brief);
+    check(S, '키워드가 하나면 목록 줄을 만들지 않는다',
+      !/이름 키워드는/.test(CP.__test.archetypeBrief({ id: 't_y', name: '서리결사', keyword: '서리', description: '얼린다' })),
+      CP.__test.archetypeBrief({ id: 't_y', name: '서리결사', keyword: '서리', description: '얼린다' }));
+  }
+
+  // ⑨ 🎭 **카드군의 컨셉 디자인**이 실제로 카드를 만드는가 (DECISIONS #182)
+  //    유저 질문: *"트릭키한 전략 · 고코스트 지속 운영 덱 · 저코스트 전개 덱 · 함정 위주 덱
+  //    — 이런 컨셉이 저장되고 유지되냐"* / *"이건 LLM의 자유로 했으면 좋겠어"*
+  //    축은 이미 있었다(`ARCHETYPE_PLAYSTYLES`). 문제는 ⓐ 창작 슬롯에 **선택지를 안 줬고**
+  //    ⓑ 소속 슬롯에 **지침을 안 실었고** ⓒ 커브·타입을 굴리는 코드가 그 축을 **안 봤다**는 것이다
+  //    — 코드가 프롬프트를 이긴다(규칙 240). 그래서 "고코스트 운영 덱"에 1마나가 그대로 나왔다.
+  {
+    const src = packSourceNoComments();
+    const 창설 = src.slice(src.indexOf('NEW ARCHETYPE RULE'), src.indexOf('NEW ARCHETYPE RULE') + 900);
+    const 고정 = src.slice(src.indexOf('ARCHETYPE FIXED RULE'), src.indexOf('ARCHETYPE FIXED RULE') + 1200);
+    // ⓐ 창작은 **LLM의 자유** — 그러려면 고를 것을 보여 줘야 한다 (죽은 필드였다: 규칙 92)
+    check(S, '창설 지시문이 플레이스타일 선택지를 싣는다',
+      /playstyleOptionsForPrompt\(/.test(창설), 창설.slice(0, 200));
+    // ⓑ 소속은 **유지** — 라벨 한 낱말이 아니라 커브·즐겨 쓰는 효과까지 가야 한다
+    check(S, '소속 지시문이 플레이스타일 지침을 싣는다',
+      /playstyleGuide\(/.test(고정), 고정.slice(0, 200));
+
+    // ⓒ 코드가 굴리는 두 축(커브·타입)이 그 컨셉을 읽는가 — **읽어야 컨셉이 유지된다**
+    check(S, '플레이스타일마다 커브·타입 가중이 있다',
+      Object.values(AI.ARCHETYPE_PLAYSTYLES).every(p => p.costTilt && p.typeTilt));
+    check(S, '커브 추첨이 플레이스타일을 받는다', typeof DR.rollCostForPlaystyle === 'function');
+    check(S, '타입 추첨이 플레이스타일을 받는다', typeof DR.rollCardTypeForPlaystyle === 'function');
+
+    if (typeof DR.rollCostForPlaystyle === 'function') {
+      const 평균 = (ps) => { let s = 0; for (let i = 0; i < 4000; i++) s += DR.rollCostForPlaystyle(7, ps); return s / 4000; };
+      const swarm = 평균('swarm'), control = 평균('control');
+      check(S, '저코스트 전개 덱은 실제로 싸게 굴린다 (고코스트 장악보다 2마나 이상)',
+        control - swarm >= 2, `swarm ${swarm.toFixed(2)} vs control ${control.toFixed(2)}`);
+      // 📏 표의 **산문과 숫자가 어긋나지 않게** — "1~3 마나"라 적고 5마나를 굴리면 안 된다 (규칙 199)
+      for (const [key, p] of Object.entries(AI.ARCHETYPE_PLAYSTYLES)) {
+        const m = /^(\d)~(\d) 마나/.exec(p.costBias);
+        if (!m) continue;   // ace처럼 이중 커브를 산문으로 쓴 것은 건너뛴다
+        const mean = 평균(key);
+        check(S, `${key}의 커브가 산문("${m[0]}")과 맞는다`,
+          mean >= Number(m[1]) - 0.5 && mean <= Number(m[2]) + 0.7, `평균 ${mean.toFixed(2)}`);
+      }
+      // 등급 상한을 넘지 않는다 (싼 등급이 6마나를 받으면 정산이 통째로 흔들린다)
+      check(S, '커브 추첨이 상한을 지킨다',
+        Array.from({ length: 500 }, () => DR.rollCostForPlaystyle(3, 'control')).every(c => c >= 1 && c <= 3));
+    }
+
+    if (typeof DR.rollCardTypeForPlaystyle === 'function') {
+      const 분포 = (ps) => {
+        const d = { unit: 0, spell: 0, structure: 0, trap: 0 };
+        for (let i = 0; i < 4000; i++) d[DR.rollCardTypeForPlaystyle(ps)]++;
+        return d;
+      };
+      const tool = 분포('toolbox'), base = 분포(null);
+      check(S, '함정 위주 카드군은 함정을 더 낸다', tool.trap > base.trap * 1.8,
+        `toolbox ${tool.trap} vs 기본 ${base.trap}`);
+      check(S, '저코스트 전개 덱은 건축물을 거의 안 낸다', 분포('swarm').structure < base.structure * 0.6);
+      // 📏 typeGuide가 "주력·핵심"이라 적은 타입이 실제 최다여야 한다 (산문과 숫자의 정합)
+      for (const [key, p] of Object.entries(AI.ARCHETYPE_PLAYSTYLES)) {
+        const 주력 = Object.entries(p.typeGuide).filter(([, g]) => /주력|핵심/.test(g)).map(([t]) => t);
+        if (주력.length !== 1) continue;
+        const d = 분포(key);
+        const 최다 = Object.entries(d).sort((a, b) => b[1] - a[1])[0][0];
+        check(S, `${key}의 "주력"(${주력[0]})이 실제로 가장 많이 나온다`,
+          최다 === 주력[0] || d[주력[0]] > base[주력[0]] * 1.8, JSON.stringify(d));
+      }
+      check(S, '가중이 타입을 없애지는 않는다 (모든 타입이 나온다)',
+        Object.values(분포('burn')).every(v => v > 0), JSON.stringify(분포('burn')));
+    }
+  }
+
   // ⑦ 조립부가 그 결정을 **지키는가** — 범용 슬롯인데 이름으로 카드군을 찾아 붙이면 도로아미타불이다.
   //    주석은 걷어내고 본다 (규칙 236).
   const src = packSourceNoComments();

@@ -11,6 +11,10 @@
 
 import { TRAP_TRIGGERS } from './trap-system.js';
 import { RACE_CONFIG, canHaveRaces } from './races.js';   // 🧬 커스텀 종족 판별용 (races.js는 import 0이라 순환 없음)
+// 🎭 카드군의 컨셉 디자인(커브·타입 성향)은 표 하나에서 나온다 (DECISIONS #182).
+//    config는 archetype-identity를 import하지만 그 반대는 없어서 순환이 아니다.
+import { ARCHETYPE_PLAYSTYLES } from './archetype-identity.js';
+import { COST_CURVE_WEIGHTS } from './config.js';
 
 /** 효과 성향 — 타입별 가중치. 소환수는 바닐라·방어·유틸을 합쳐 70%로 "소환수 = 몸"이 되게 한다. */
 export const EFFECT_ROLE_WEIGHTS = {
@@ -236,6 +240,82 @@ const EVOLVE_CONDITION_WEIGHTS = {
   charged: 5,          // 카드군 충전이 쌓였을 때
   earlyGame: 5         // 초반에만 — 못 키우면 영영 못 키운다(도박)
 };
+
+/**
+ * 🏷️ 새 카드군이 가질 **이름 키워드 개수** (DECISIONS #181).
+ *
+ * 🐛 유저 신고: *"멀티 키워드 카드군이 나오나? … 지금은 아예 안 나오네"* — 실측으로
+ *    카드군 9개가 **전부 1개**였다. 정규화(`sanitizeThemeKeywords`)는 2~3개를 멀쩡히
+ *    살리는데, **창설 지시문이 단수 필드 하나만** 요구하고 있었다 (규칙 198).
+ *
+ * ⚠️ "여러 개도 좋다"라고 말해 봐야 소용없다 — 4B 모델은 메뉴를 주면 가장 익숙한 틀로
+ *    수렴한다(규칙 197). 개수를 **굴려서 사실로** 지시한다.
+ * ⚠️ 기본은 여전히 **1개**다. 다중 키워드가 흔해지면 카드군 정체성이 흐려지고,
+ *    속성 추첨 가중(규칙 239)과 달리 여기서는 "드물어서 특별한" 것이 맞다.
+ */
+const THEME_KEYWORD_COUNT_WEIGHTS = { 1: 72, 2: 21, 3: 7 };
+
+export function rollThemeKeywordCount(rng = Math.random) {
+  return Number(weightedPick(THEME_KEYWORD_COUNT_WEIGHTS, rng));
+}
+
+/** 키워드 개수를 LLM에게 **사실로** 알린다 (고르라고 하지 않는다) */
+export function themeKeywordCountDirective(n) {
+  if (!(n > 1)) {
+    return `- "themeKeyword"는 2~4글자 한국어 명사 하나. "themeKeywords"에는 그 하나만 넣는다.`;
+  }
+  return `- 이 카드군은 이름 키워드를 **${n}개** 가진다 (시스템이 정했다).\n`
+    + `  · "themeKeywords"에 ${n}개를 모두 적고, "themeKeyword"에는 그중 **대표 하나**를 적는다.\n`
+    + `  · 서로 **다른 축**의 낱말을 골라라 — 한 세계관을 이루되 같은 말의 변형이면 안 된다\n`
+    + `    (좋은 예: "메테오"+"천체" · "서리"+"뇌정" / 나쁜 예: "화염"+"불꽃").\n`
+    + `  · 카드 이름에는 ${n}개 중 **아무거나 하나**만 써도 된다 — 다 넣으면 이름이 길어진다.`;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🎭 카드군의 **컨셉 디자인**이 실제 추첨을 기울인다 (DECISIONS #182)
+//
+// 유저 질문: *"저코스트 전개 덱이다 · 고코스트 지속 운영 덱이다 · 함정 위주 덱이다 —
+//   이런 컨셉이 저장되고 유지되냐"*. 저장은 되고 있었다(`theme.playstyle`).
+//   🐛 유지가 안 됐다: 커브는 `COST_CURVE_WEIGHTS`, 타입은 22/13/10% 고정 상수로 굴러서
+//      **어느 카드군이든 같은 덱**이 나왔다. 프롬프트로는 말하고 있었지만 코드가 이긴다(규칙 240).
+//
+// ⚠️ 기울이되 **없애지는 않는다** — 곱셈 가중이라 어떤 타입·코스트도 확률이 0이 되지 않는다.
+//    "함정 위주 덱"도 소환수를 낸다. 축을 죽이면 카드군이 아니라 단일 타입 더미가 된다.
+// ⚠️ 컨셉 자체를 고르는 것은 **LLM의 자유**다(유저 요청). 코드는 고른 것을 **지킬** 뿐이다.
+// ═══════════════════════════════════════════════════════════════════
+
+/** 표의 가중치에 성향 배율을 곱해 하나 고른다 (배율이 없으면 표 그대로) */
+function tiltedPick(entries, tilt, rng) {
+  const pool = entries.map(([k, w]) => [k, w * (tilt && tilt[k] != null ? tilt[k] : 1)]);
+  const total = pool.reduce((s, e) => s + e[1], 0);
+  let roll = rng() * total;
+  for (const [k, w] of pool) { roll -= w; if (roll <= 0) return k; }
+  return pool[pool.length - 1][0];
+}
+
+function tiltOf(playstyle, field) {
+  const p = ARCHETYPE_PLAYSTYLES[playstyle];
+  return p ? p[field] : null;
+}
+
+/**
+ * 💎 카드군의 커브 성향을 반영해 코스트를 굴린다.
+ * @param maxCost 등급이 허용하는 상한 (그 위는 아예 후보가 아니다)
+ * @param playstyle 카드군의 플레이스타일 키 (없으면 기본 커브)
+ */
+export function rollCostForPlaystyle(maxCost = 6, playstyle = null, rng = Math.random) {
+  const entries = COST_CURVE_WEIGHTS.filter(e => e.cost <= maxCost).map(e => [e.cost, e.w]);
+  if (!entries.length) return 1;
+  return Number(tiltedPick(entries, tiltOf(playstyle, 'costTilt'), rng));
+}
+
+/** 기본 타입 배분 — 소환수 55 · 주문 22 · 건축물 13 · 함정 10 (카드팩에 박혀 있던 값) */
+export const CARD_TYPE_WEIGHTS = { unit: 55, spell: 22, structure: 13, trap: 10 };
+
+/** 🃏 카드군의 성향을 반영해 카드 타입을 굴린다 (함정 위주 카드군은 함정이 많이 나온다) */
+export function rollCardTypeForPlaystyle(playstyle = null, rng = Math.random) {
+  return tiltedPick(Object.entries(CARD_TYPE_WEIGHTS), tiltOf(playstyle, 'typeTilt'), rng);
+}
 
 export function rollEvolveCondition(rng = Math.random) {
   return weightedPick(EVOLVE_CONDITION_WEIGHTS, rng);

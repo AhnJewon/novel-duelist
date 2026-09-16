@@ -14,6 +14,7 @@ import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptions
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (DECISIONS #179)
+import { readThemeKeywords } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206)
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
@@ -28,7 +29,9 @@ import { applyLlmDescription } from './card-describe.js';
 import { cardTypeRules, cardTypeVisualRule } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
-         rollEvolveCondition, evolveConditionDirective } from './card-design-roll.js';
+         rollEvolveCondition, evolveConditionDirective,
+         rollThemeKeywordCount, themeKeywordCountDirective,
+         rollCostForPlaystyle, rollCardTypeForPlaystyle } from './card-design-roll.js';
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 
@@ -251,6 +254,34 @@ export function renderPackShop() {
   });
 }
 
+/**
+ * ⚜️ 그 카드군이 **무엇인가**를 지시문에 싣는다 (DECISIONS #181).
+ *
+ * 🐛 유저 질문: *"카드군의 컨셉을 llm이 만들고 이게 카드 생성할 때 넘어가나?"* — 절반만이었다.
+ *    소속 지시문에는 **이름·id·대표 키워드**뿐이라 "이 카드군답게 지어라"가 공허했다.
+ *    컨셉은 `description`에 저장돼 있었고 목록 줄에 60자로 잘려 섞여 있었을 뿐이다 —
+ *    모델이 아홉 줄 중에서 찾아 연결해야 했다 (규칙 198: 지시문에 있는 것이 이긴다).
+ *
+ * ⚠️ 키워드는 **목록 전부**를 싣는다. 대표만 주면 다중 키워드 카드군의 카드가
+ *    한 낱말로만 쏠린다 (규칙 206과 같은 사정).
+ */
+function archetypeBrief(a) {
+  if (!a) return '';
+  const kws = readThemeKeywords(a);
+  const lines = [];
+  if (kws.length > 1) lines.push(`- 이 카드군의 이름 키워드는 **${kws.join(' · ')}** 다 — 그중 아무 것이나 써도 된다.`);
+  const desc = String(a.description || (a.synergy && a.synergy.desc) || '').trim().slice(0, 120);
+  if (desc) lines.push(`- 이 카드군은 이런 것이다: "${desc}"`);
+  const tone = [];
+  if (a.playstyle) tone.push(`스타일 ${a.playstyle}`);
+  if (a.comboAction) tone.push(`연계 ${a.comboAction}`);
+  const els = Array.isArray(a.elements) && a.elements.length ? a.elements.join('/') : a.element;
+  if (els) tone.push(`속성 ${els}`);
+  if (tone.length) lines.push(`- 결: ${tone.join(' · ')} — 이 방향에 보탬이 되는 카드를 만들어라.`);
+  return lines.join('\n');
+}
+
+
 export async function openBoosterPack(fastMode = false) {
   if (isPackOpening) return;
   isPackOpening = true;
@@ -327,6 +358,7 @@ export async function openBoosterPack(fastMode = false) {
   //  ⚠️ 여기 이름은 교정 **전** 값이다. 세계관을 이어 주는 용도일 뿐, 규칙상의 링크가 아니다.
   let evolveBaseHint = null;
 
+
   /**
    * 🎲 슬롯 하나의 추첨을 굴려 기획에 넘길 인자를 만든다 (DECISIONS #177).
    * 기획을 **한 칸 앞서** 띄우려면 인자가 먼저 있어야 해서 따로 뺐다.
@@ -339,12 +371,17 @@ export async function openBoosterPack(fastMode = false) {
     const rarity = rollRandomRarity(i === 4 ? 'rare' : null);
     let element = theme.elements[Math.floor(Math.random() * theme.elements.length)];
 
-    // 카드 타입 배분 (소환수 55%, 주문 22%, 건축물 13%, 함정 10%)
-    const typeRoll = Math.random();
-    let cardType = 'unit';
-    if (typeRoll < 0.22) cardType = 'spell';
-    else if (typeRoll < 0.35) cardType = 'structure';
-    else if (typeRoll < 0.45) cardType = 'trap';
+    // ⚜️ 카드군을 **타입보다 먼저** 정한다 — 타입 배분이 그 카드군의 컨셉을 따라야 하기 때문이다
+    //    (DECISIONS #182). 이름보다 먼저 정하는 이유는 따로 있다 (DECISIONS #112).
+    //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
+    //    🌐 **범용도 후보다** (DECISIONS #171) — 예전엔 슬롯마다 무조건 카드군을 박아서
+    //       새로 만드는 카드의 범용 비율이 0%였다. 팩 모드(집중·범용 전용)도 여기서 따른다.
+    const slotPick = rollSlotArchetype(getSelectedPackMode(), element, { isNewArchetypeSlot: i === newArchetypeSlot });
+    const pinnedArchetype = slotPick.archetype;
+    element = slotPick.element;   // 고른 카드군이 안 받는 속성이면 여기서 이미 맞춰져 있다
+    // 🎭 카드 타입 배분도 카드군의 컨셉을 따른다 (DECISIONS #182) — 기본은 소환수 55·주문 22·건축물 13·함정 10.
+    //    🐛 예전엔 고정 상수라 "함정 위주 덱"이라 적어 둔 카드군도 함정이 10%였다.
+    let cardType = rollCardTypeForPlaystyle(pinnedArchetype ? inferPlaystyle(pinnedArchetype) : null);
     // 🧬 진화 짝의 두 칸은 **소환수 고정**이다 — 진화는 전장에 선 몸에만 일어난다 (DECISIONS #178).
     //    추첨에 맡기면 "함정이 진화한다"는 말이 안 되는 짝이 나온다.
     const evolveRole = evolvePair ? (i === evolvePair.base ? 'base' : (i === evolvePair.evolved ? 'evolved' : null)) : null;
@@ -364,13 +401,6 @@ export async function openBoosterPack(fastMode = false) {
         : `🏷️ [${i + 1}/5] DanTagGen 태그 생성 중...`;
     }
 
-    // ⚜️ 카드군을 **먼저** 정한다 — 이름이 처음부터 그 카드군답게 나오게 (DECISIONS #112).
-    //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
-    //    🌐 **범용도 후보다** (DECISIONS #171) — 예전엔 슬롯마다 무조건 카드군을 박아서
-    //       새로 만드는 카드의 범용 비율이 0%였다. 팩 모드(집중·범용 전용)도 여기서 따른다.
-    const slotPick = rollSlotArchetype(getSelectedPackMode(), element, { isNewArchetypeSlot: i === newArchetypeSlot });
-    const pinnedArchetype = slotPick.archetype;
-    element = slotPick.element;   // 고른 카드군이 안 받는 속성이면 여기서 이미 맞춰져 있다
     // 🐛 종족 추첨의 `allowed`는 **카드군**을 봐야 한다. 예전엔 팩 테마(`theme`)를 넘겼는데
     //    PACK_THEMES에는 `races`가 없어 항상 빈 배열이었다 — 즉 종족을 선언한 카드군
     //    (예: 종족 덱 카드군)이 무작위 종족을 받았다. 규칙 123이 약속한
@@ -630,7 +660,9 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
     }
   }
   const caps = RARITY_BALANCE_CAPS[rarity] || RARITY_BALANCE_CAPS.common;
-  let cost = rollCardCost(caps.costRange[1]);   // 💎 덱 커브 분포 (등급이 아니라 커브가 정한다)
+  // 💎 덱 커브 분포 (등급이 아니라 커브가 정한다). 소속 카드군이 있으면 **그 컨셉의 커브**로
+  //    기운다 (DECISIONS #182) — "고코스트 지속 운영 덱"에 1마나만 나오던 일을 막는다.
+  let cost = rollCostForPlaystyle(caps.costRange[1], pinnedArchetype ? inferPlaystyle(pinnedArchetype) : null);
   // 🧬 진화 짝은 **작은 것이 큰 것이 된다**가 보여야 한다 (DECISIONS #178).
   //    커브 추첨을 그대로 두면 밑재료가 6마나, 진화형이 1마나로 나오는 일이 생긴다.
   //    ⚠️ 등급 캡 안에서만 민다 — 캡을 넘기면 정산이 도로 끌어내린다(규칙 33·34).
@@ -674,13 +706,21 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
       const typeRules = `${cardTypeRules(cardType)}\n\n${cardTypeVisualRule(cardType)}`;
       // 🔴/🆕 카드군 규칙. 기본은 **재사용**(난립 방지)이고, 이 팩의 창작 슬롯만 뒤집는다.
       //    같은 프롬프트에 둘을 다 실으면 4B 모델은 늘 재사용을 고른다 — 하나만 보낸다.
+      // 🔑 이름 키워드를 **몇 개** 지을지는 코드가 굴려 사실로 지시한다 (규칙 197·240).
+      //    🐛 예전엔 단수 "themeKeyword(2~4글자 명사)"만 요구해서, 복수 필드가 스키마에
+      //       있는데도 카드군 9개가 전부 키워드 1개였다 — 멀티 키워드가 영영 안 나왔다.
+      const themeKeywordCount = newArchetype ? rollThemeKeywordCount() : 1;
       const archetypeRule = newArchetype
         ? `🆕 NEW ARCHETYPE RULE (이 카드만 — 가장 중요, 반드시 지킬 것):
 - 이 카드는 **새 카드군을 창설**한다. 위 목록의 어떤 카드군에도 편입시키지 말 것.
-- "themeId": null 로 두고, 새 "themeName"과 "themeKeyword"(2~4글자 한국어 명사)를 지을 것.
+- "themeId": null 로 두고, 새 "themeName"과 이름 키워드를 지을 것.
+${themeKeywordCountDirective(themeKeywordCount)}
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
-- "elementPolicy", "elements", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).`
+- "elementPolicy", "elements", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).
+- 🎭 **이 카드군을 어떤 덱으로 만들지는 네가 정한다.** "themePlaystyle"에 아래 중 하나를 골라라 —
+  이 선택이 앞으로 이 카드군의 카드가 나올 때마다 커브와 카드 타입 배분을 정한다.
+${playstyleOptionsForPrompt()}`
         // 🧬 진화 짝 (DECISIONS #178) — 소속 규칙보다 **먼저** 본다. 짝의 정체성이 우선이다.
         //    ⚠️ 이름을 맞추라고 하지 않는다 — 링크는 둘 다 만든 뒤 코드가 건다(이름은 교정된다).
         : evolveRole === 'base'
@@ -716,6 +756,8 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
 - 이 카드는 **[${pinnedArchetype.name}]** 소속이다. 고르는 것이 아니다.
 - "themeId": "${pinnedArchetype.id}" 를 그대로 복사하고 "themeName": "${pinnedArchetype.name}" 도 한 글자도 바꾸지 말 것.
 - "themeKeyword": "${pinnedArchetype.keyword || ''}"
+${archetypeBrief(pinnedArchetype)}
+${playstyleGuide(pinnedArchetype, cardType)}
 - ⭐ **카드 이름과 서사를 이 카드군답게** 지어라. 이 카드군의 세계관·분위기에서 나온 카드로 읽혀야 한다.
   · 키워드를 이름에 억지로 넣지는 마라. 대신 **같은 결**의 낱말을 쓴다.
   · ❌ [${pinnedArchetype.name}] 소속인데 다른 세계관의 낱말로 짓는 것 (속성·분위기가 어긋난다)
@@ -1641,6 +1683,7 @@ function resetPackActionButtons() {
 export const __test = {
   planPackCard,
   generateSinglePackCardWithAI,
+  archetypeBrief,   // ⚜️ 소속 지시문이 카드군의 **무엇을** 싣는지 (DECISIONS #181)
   /** 기획 → 조립을 한 번에. 진화 짝 역할(`role`)과 단서(`hint`)를 그대로 넘긴다. */
   async planAndBuild({ concept = '시험체', element = 'nature', rarity = 'rare', cardType = 'unit',
     role = null, hint = null, ollamaOnline = true } = {}) {

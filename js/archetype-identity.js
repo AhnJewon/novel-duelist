@@ -798,6 +798,8 @@ export const ARCHETYPE_PLAYSTYLES = {
     costBias: '2~4 마나 중심. 스탯은 공격력보다 **체력/방어력**에 몰아준다',
     favor: ['shield', 'damageReduction', 'heal', 'attackDown'],
     avoid: ['multiHit', 'executeThreshold', 'drawCards'],
+    costTilt: { 1: 0.7, 2: 1.4, 3: 1.4, 4: 1.3, 5: 0.8, 6: 0.5, 7: 0.3 },
+    typeTilt: { unit: 0.85, spell: 0.9, structure: 2.6, trap: 1.2 },
     typeGuide: {
       unit:      '공격력은 낮고 체력이 두껍다. 전장에 오래 남아 벽 노릇을 한다',
       spell:     '방어막을 두르거나 체력을 회복한다. 피해 주문은 드물다',
@@ -812,6 +814,8 @@ export const ARCHETYPE_PLAYSTYLES = {
     costBias: '1~3 마나가 대부분. **4 마나를 넘는 카드는 예외적**이어야 한다',
     favor: ['drawCards', 'manaGain', 'damage', 'multiHit'],
     avoid: ['invulnerableTurns', 'passiveEffect'],
+    costTilt: { 1: 2.2, 2: 2.0, 3: 1.3, 4: 0.5, 5: 0.25, 6: 0.15, 7: 0.08 },
+    typeTilt: { unit: 1.35, spell: 1.1, structure: 0.3, trap: 0.6 },
     typeGuide: {
       unit:      '싸고 가볍다. 한 장의 위력보다 여러 장을 까는 속도가 중요하다',
       spell:     '즉발이고 싸다. 드로우나 마나 수급을 겸하는 경우가 많다',
@@ -826,6 +830,8 @@ export const ARCHETYPE_PLAYSTYLES = {
     costBias: '4~6 마나 중심. **싼 카드는 시간을 버는 용도**로만 넣는다',
     favor: ['isAoeSpell', 'silence', 'heal', 'shield', 'damage'],
     avoid: ['manaGain'],
+    costTilt: { 1: 0.25, 2: 0.45, 3: 0.85, 4: 1.7, 5: 2.0, 6: 2.2, 7: 2.0 },
+    typeTilt: { unit: 0.8, spell: 1.5, structure: 1.25, trap: 1.15 },
     typeGuide: {
       unit:      '수가 적은 대신 스탯과 효과가 크다. 쉽게 죽지 않아야 한다',
       spell:     '광역 제거나 판을 뒤집는 큰 효과. 비싸도 된다',
@@ -840,6 +846,9 @@ export const ARCHETYPE_PLAYSTYLES = {
     costBias: '에이스는 5~6 마나, 서포트 카드는 1~3 마나로 가볍게',
     favor: ['shield', 'heal', 'damageReduction', 'attackDown'],
     avoid: ['isAoeSpell'],
+    // 🎯 에이스만 두 봉우리다 — 산문도 "5~6 / 1~3"이라 적혀 있다 (숫자와 산문이 같은 모양)
+    costTilt: { 1: 1.4, 2: 1.5, 3: 1.2, 4: 0.6, 5: 1.5, 6: 1.6, 7: 0.9 },
+    typeTilt: { unit: 1.15, spell: 1.15, structure: 1.0, trap: 0.95 },
     typeGuide: {
       unit:      '**소수의 에이스**는 크고 강하게. 나머지는 에이스를 지키는 호위다',
       spell:     '아군을 강화하거나 지킨다 (targetSide를 ally로). 적을 때리는 건 부차적',
@@ -854,6 +863,8 @@ export const ARCHETYPE_PLAYSTYLES = {
     costBias: '1~4 마나. 피해 효율이 최우선이다',
     favor: ['damage', 'multiHit', 'critChance', 'pierceShield', 'executeThreshold'],
     avoid: ['damageReduction', 'heal'],
+    costTilt: { 1: 1.4, 2: 1.5, 3: 1.3, 4: 1.1, 5: 0.6, 6: 0.35, 7: 0.2 },
+    typeTilt: { unit: 0.95, spell: 2.2, structure: 0.3, trap: 0.9 },
     typeGuide: {
       unit:      '체력은 얇아도 좋다. 공격력과 연타가 핵심이다',
       spell:     '이 카드군의 주력. 본체를 직접 노린다 (hpTarget: body)',
@@ -868,6 +879,8 @@ export const ARCHETYPE_PLAYSTYLES = {
     costBias: '2~4 마나. 상황 대응이라 극단적인 커브를 만들지 않는다',
     favor: ['trapTrigger', 'silence', 'drawCards', 'attackDown', 'damageReduction'],
     avoid: ['invulnerableTurns'],
+    costTilt: { 1: 0.7, 2: 1.3, 3: 1.5, 4: 1.4, 5: 0.8, 6: 0.45, 7: 0.25 },
+    typeTilt: { unit: 0.7, spell: 1.2, structure: 0.9, trap: 3.0 },
     typeGuide: {
       unit:      '평범한 스탯에 유틸리티 효과를 단다. 몸으로 이기지 않는다',
       spell:     '상대 효과를 지우거나 카드를 찾아온다',
