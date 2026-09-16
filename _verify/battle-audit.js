@@ -6785,7 +6785,9 @@ async function suiteEffectRequests() {
       !(정제.skills && 정제.skills[0] && 정제.skills[0].mindControl) && !(정제.skill && 정제.skill.봉인));
 
     // ── 🪜 모델 등급
-    state.settings = { ...원래설정, llmProvider: 'ollama', llmTier: undefined };
+    // 🐛 픽스처는 모델 이름을 **명시**해야 한다. `...원래설정`만 펴면 유저가 설정을 바꾼
+    //    순간(4B → gemma4:31b) 검사가 빨개진다 — 실제로 그렇게 됐다.
+    state.settings = { ...원래설정, llmProvider: 'ollama', llmModel: 'qwen3.5:4b', llmTier: undefined };
     check(S, '로컬 Ollama는 small', LP.modelTier(state.settings) === 'small');
     check(S, 'small에는 재량 문단이 안 붙는다 (제약 유지)', DR.modelDiscretionDirective(LP.isLargeModel(state.settings)) === '');
     check(S, 'small에는 효과 제안도 안 권한다', DR.proposeEffectDirective(LP.isLargeModel(state.settings)) === '');
@@ -7076,6 +7078,43 @@ async function suitePackRoll() {
         //    🐛 `{persist:false}`를 붙이기 **전**의 fail-first 실행이 실제로 유저 목록에
         //       "시험 천체단"을 남겼다 — fail-first도 코드를 돌린다는 걸 잊으면 안 된다(규칙 122).
         state.archetypesList = (원래목록 || []).filter(a => !/^시험 /.test(a.name || ''));
+      }
+    }
+
+    // ⑪ 🧬 실기에서 나온 두 결함 (DECISIONS #188) — 31B로 연 팩에서 실제로 보였다
+    {
+      // ⓐ 카드 앞면이 **두 가지 진화형**을 말했다:
+      //    "🧬 [물방울의 군주] 진화"(스킬의 evolveInto — 존재하지 않는 카드)
+      //    "🧬 5턴 이후 → 그림자를 걷는 밀탐자"(코드가 건 evolvesTo)
+      //    엔진은 evolvesTo로 떨어지므로 동작은 맞지만 **카드 텍스트가 거짓말**이다(규칙 82·43).
+      //    링크는 코드가 건다(규칙 251) — 그러면 스킬의 이름도 코드가 맞춰야 한다.
+      const 링크된 = sanitizeAndClampCardData({
+        name: '밑재료', cardType: 'unit', cost: 3, rarity: 'epic', attack: 8, hp: 20, defense: 3,
+        evolvesTo: '진짜 진화형',
+        skills: [{ name: '성장', description: '내 소환수 1체를 진화시킨다', evolve: 1, evolveInto: '없는 카드' }]
+      }, 'epic');
+      check(S, '스킬의 진화 대상이 실제 링크와 어긋나지 않는다',
+        !링크된.skill || !링크된.skill.evolve || 링크된.skill.evolveInto === '진짜 진화형',
+        JSON.stringify(링크된.skill));
+      check(S, '설명문이 없는 카드 이름을 약속하지 않는다',
+        !/없는 카드/.test((링크된.skill && 링크된.skill.description) || ''), (링크된.skill || {}).description);
+
+      // ⓑ 진화 짝이 **카드군을 건너뛰었다**: 밑재료는 [서리 마법결사], 진화형은 [심연의 그림자단].
+      //    "물방울 정찰병"이 "그림자를 걷는 밀탐자"로 자라는 것은 같은 존재의 다음 단계가 아니다.
+      //    진화형 슬롯은 밑재료의 소속·속성을 **물려받아야** 한다.
+      check(S, '진화 짝 고정을 읽는 자리가 있다', typeof CP.__test.evolvePairPin === 'function');
+      if (typeof CP.__test.evolvePairPin === 'function') {
+        const 기준 = { archetype: { id: 't_a', name: '서리 마법결사' }, element: 'water', generic: false };
+        const 물려받음 = CP.__test.evolvePairPin(기준, { archetype: { id: 't_b', name: '심연의 그림자단' }, element: 'dark', generic: false });
+        check(S, '진화형은 밑재료의 소속을 물려받는다',
+          물려받음.archetype && 물려받음.archetype.id === 't_a', JSON.stringify(물려받음.archetype));
+        check(S, '진화형은 밑재료의 속성도 물려받는다', 물려받음.element === 'water', 물려받음.element);
+        // 밑재료가 범용이면 진화형도 범용이다 (한쪽만 소속이면 짝이 갈린다)
+        const 범용짝 = CP.__test.evolvePairPin({ archetype: null, element: 'fire', generic: true },
+                                                { archetype: { id: 't_b' }, element: 'dark', generic: false });
+        check(S, '밑재료가 범용이면 진화형도 범용', 범용짝.generic === true && !범용짝.archetype, JSON.stringify(범용짝));
+        check(S, '고정이 없으면 자기 추첨을 쓴다',
+          CP.__test.evolvePairPin(null, { archetype: { id: 't_b' }, element: 'dark', generic: false }).archetype.id === 't_b');
       }
     }
 

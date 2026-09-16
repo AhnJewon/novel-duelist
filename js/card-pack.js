@@ -365,6 +365,8 @@ export async function openBoosterPack(fastMode = false) {
   //  뒷칸 **기획**에 줄 단서 — 앞칸 기획이 끝난 직후 채운다(그래야 파이프라인이 안 멈춘다).
   //  ⚠️ 여기 이름은 교정 **전** 값이다. 세계관을 이어 주는 용도일 뿐, 규칙상의 링크가 아니다.
   let evolveBaseHint = null;
+  //  🧬 밑재료 칸이 굴린 소속·속성 — 진화형 칸이 물려받는다 (DECISIONS #188)
+  let evolveSlotPin = null;
 
 
   /**
@@ -384,7 +386,11 @@ export async function openBoosterPack(fastMode = false) {
     //    창작 슬롯은 제외한다 (그 슬롯의 일은 새 카드군을 만드는 것이다).
     //    🌐 **범용도 후보다** (DECISIONS #171) — 예전엔 슬롯마다 무조건 카드군을 박아서
     //       새로 만드는 카드의 범용 비율이 0%였다. 팩 모드(집중·범용 전용)도 여기서 따른다.
-    const slotPick = rollSlotArchetype(getSelectedPackMode(), element, { isNewArchetypeSlot: i === newArchetypeSlot });
+    const 굴림 = rollSlotArchetype(getSelectedPackMode(), element, { isNewArchetypeSlot: i === newArchetypeSlot });
+    // 🧬 진화형 칸은 밑재료의 소속·속성을 물려받는다 (DECISIONS #188) — 같은 존재의 다음 단계다.
+    const 앞칸역할 = evolvePair ? (i === evolvePair.base ? 'base' : (i === evolvePair.evolved ? 'evolved' : null)) : null;
+    const slotPick = (앞칸역할 === 'evolved') ? evolvePairPin(evolveSlotPin, 굴림) : 굴림;
+    if (앞칸역할 === 'base') evolveSlotPin = { archetype: 굴림.archetype, element: 굴림.element, generic: 굴림.generic };
     const pinnedArchetype = slotPick.archetype;
     element = slotPick.element;   // 고른 카드군이 안 받는 속성이면 여기서 이미 맞춰져 있다
     // 🎭 카드 타입 배분도 카드군의 컨셉을 따른다 (DECISIONS #182) — 기본은 소환수 55·주문 22·건축물 13·함정 10.
@@ -392,7 +398,7 @@ export async function openBoosterPack(fastMode = false) {
     let cardType = rollCardTypeForPlaystyle(pinnedArchetype ? inferPlaystyle(pinnedArchetype) : null);
     // 🧬 진화 짝의 두 칸은 **소환수 고정**이다 — 진화는 전장에 선 몸에만 일어난다 (DECISIONS #178).
     //    추첨에 맡기면 "함정이 진화한다"는 말이 안 되는 짝이 나온다.
-    const evolveRole = evolvePair ? (i === evolvePair.base ? 'base' : (i === evolvePair.evolved ? 'evolved' : null)) : null;
+    const evolveRole = 앞칸역할;   // 위에서 이미 정했다 (소속 물려받기에 필요했다)
     if (evolveRole) cardType = 'unit';
 
     // 🐛 수정: 예전에는 컨셉을 cardType과 **무관하게** 골랐다.
@@ -563,6 +569,21 @@ export function rollEvolvePairSlots(newArchetypeSlot, { rand = Math.random, slot
  *    교정이 끝난 이름으로 잇는다. 이게 "짝이 안 맞아 진화가 死효과"를 막는 유일한 방법이다.
  * @returns 이었으면 true
  */
+/**
+ * 🧬 진화형 슬롯은 **밑재료의 소속·속성을 물려받는다** (DECISIONS #188).
+ *
+ * 🐛 실기에서 짝이 카드군을 건너뛰었다: 밑재료 "물방울 정찰병"은 [서리 마법결사],
+ *    진화형 "그림자를 걷는 밀탐자"는 [심연의 그림자단]이었다. 같은 존재의 다음 단계인데
+ *    소속도 속성도 세계관도 갈라졌다 — 슬롯마다 소속을 따로 굴렸기 때문이다(#112·#171).
+ *
+ * ⚠️ 범용도 물려받는다. 한쪽만 소속이 있으면 그것도 갈라진 짝이다.
+ * @param pin 밑재료 슬롯이 굴린 결과 (없으면 진화형이 자기 추첨을 쓴다)
+ */
+export function evolvePairPin(pin, own) {
+  if (!pin) return own;
+  return { archetype: pin.archetype || null, element: pin.element || own.element, generic: !!pin.generic };
+}
+
 export function linkEvolvePair(baseCard, evolvedCard, condition = null) {
   if (!baseCard || !evolvedCard) return false;
   if ((evolvedCard.cardType || 'unit') !== 'unit') return false;   // 진화형은 소환수여야 전장에 선다
@@ -1703,6 +1724,7 @@ export const __test = {
   planPackCard,
   generateSinglePackCardWithAI,
   archetypeBrief,   // ⚜️ 소속 지시문이 카드군의 **무엇을** 싣는지 (DECISIONS #181)
+  evolvePairPin,    // 🧬 진화형은 밑재료의 소속을 물려받는다 (DECISIONS #188)
   /** 기획 → 조립을 한 번에. 진화 짝 역할(`role`)과 단서(`hint`)를 그대로 넘긴다. */
   async planAndBuild({ concept = '시험체', element = 'nature', rarity = 'rare', cardType = 'unit',
     role = null, hint = null, ollamaOnline = true } = {}) {

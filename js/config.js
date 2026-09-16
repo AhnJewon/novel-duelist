@@ -1887,6 +1887,7 @@ export function sanitizeAndClampCardData(cardData) {
   //       저장·예산·다음 정산이 모르는 값을 들고 다니게 된다.
   //    ⚠️ 여기가 마지막 관문이다(3단 보장). 아이디어는 이미 장부에 적혔으니 잃는 것은 없다.
   const finalSkill = stripUnknownSkillFields(budgeted.skill);
+
   cost = budgeted.cost;
   atk = budgeted.attack;
   hp = budgeted.hp;
@@ -1970,6 +1971,22 @@ export function sanitizeAndClampCardData(cardData) {
   const evolvesTo = (typeof cardData.evolvesTo === 'string' && cardData.evolvesTo.trim())
     ? cardData.evolvesTo.trim().slice(0, MAX_CARD_NAME_LEN) : undefined;
   const evolveCondition = evolvesTo ? normalizeTrigger(cardData.evolveCondition) : undefined;
+
+  // 🧬 스킬이 말하는 진화 대상과 **코드가 건 링크**가 어긋나면 링크가 이긴다 (DECISIONS #188).
+  //    🐛 실기에서 카드 앞면이 두 가지를 동시에 말했다 — "[물방울의 군주] 진화"(LLM이 지어낸,
+  //       존재하지 않는 이름)와 "5턴 이후 → 그림자를 걷는 밀탐자"(코드가 건 짝). 엔진은
+  //       `evolvesTo`로 떨어져 동작은 맞지만 **카드 텍스트가 거짓말**이 된다(규칙 82·43).
+  //    ⚠️ 이름 링크는 코드의 몫이다(규칙 251). LLM에게 맞추라고 하지 말고 여기서 맞춘다.
+  //    ⚠️ `evolvesTo`가 없는 카드(마법의 자유 진화)는 건드리지 않는다 — 그건 시전 시점에
+  //       덱에서 찾는 것이라 설계 시 검증할 방법이 없다.
+  if (finalSkill && finalSkill.evolve && evolvesTo && finalSkill.evolveInto !== evolvesTo) {
+    if (finalSkill.evolveInto) {
+      console.info(`[카드] 🧬 진화 대상을 링크에 맞춥니다: "${finalSkill.evolveInto}" → "${evolvesTo}"`);
+    }
+    finalSkill.evolveInto = evolvesTo;
+    // 설명문은 이름을 담고 있으므로 **다시 쓴다** — 안 그러면 옛 이름이 남는다(규칙 24)
+    finalSkill.description = describeSkillFromData(finalSkill, cardType);
+  }
 
   // 🏞️ 종족을 못 갖는 타입(건축물 = 필드·배경)은 여기서 **뗀다** (DECISIONS #172).
   //    설계 시 관문이라 이미 종족이 붙어 저장된 카드도 부팅 정산에서 정리된다 (규칙 119).
