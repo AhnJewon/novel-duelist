@@ -61,6 +61,33 @@ def _room(code, create=False):
     return r
 
 
+def _merge_ledger(old, new):
+    """장부 두 벌을 합친다 (DECISIONS #195). 항목은 잃지 않고, 실례는 3건까지 모은다."""
+    out = dict(old)
+    for key, e in new.items():
+        if not isinstance(e, dict):
+            continue
+        prev = out.get(key)
+        if not isinstance(prev, dict):
+            out[key] = e
+            continue
+        merged = dict(prev)
+        merged['count'] = max(prev.get('count', 0), e.get('count', 0))
+        merged['lastSeen'] = max(str(prev.get('lastSeen') or ''), str(e.get('lastSeen') or ''))
+        merged['firstSeen'] = min(str(prev.get('firstSeen') or '9'), str(e.get('firstSeen') or '9'))
+        merged['sources'] = sorted(set(prev.get('sources') or []) | set(e.get('sources') or []))
+        seen, samples = set(), []
+        for s in (prev.get('samples') or []) + (e.get('samples') or []):
+            sig = json.dumps(s, sort_keys=True, ensure_ascii=False)
+            if sig in seen:
+                continue
+            seen.add(sig)
+            samples.append(s)
+        merged['samples'] = samples[:3]
+        out[key] = merged
+    return out
+
+
 class Handler(SimpleHTTPRequestHandler):
     # 기본 로그가 너무 시끄러워서 시그널링만 남긴다
     def log_message(self, fmt, *args):
@@ -140,6 +167,24 @@ class Handler(SimpleHTTPRequestHandler):
             return
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), target)
         os.makedirs(os.path.dirname(path), exist_ok=True)
+
+        # 🗒️ **장부는 덮어쓰지 않고 합친다** (DECISIONS #195).
+        #    🐛 유저가 크롬에서 쌓은 3건을 내 브라우저의 내보내기가 통째로 지웠다.
+        #       장부는 "무엇을 만들고 싶어 했는가"의 누적이라 브라우저마다 따로 쌓이고,
+        #       덮어쓰면 마지막에 내보낸 브라우저의 사본만 남는다.
+        #    ⚠️ 횟수는 **더 큰 쪽**을 쓴다. 더하면 같은 브라우저가 다시 내보낼 때마다
+        #       불어난다 — 브라우저별 집계를 따로 두기 전까지는 과소집계가 과대집계보다 낫다.
+        #    ⚠️ 카드군·카드는 합치지 않는다. 그건 **한 브라우저의 현재 모습**이 맞고,
+        #       합치면 지운 것이 되살아난다.
+        if kind == 'ledger' and isinstance(data, dict) and os.path.exists(path):
+            try:
+                with open(path, encoding='utf-8') as f:
+                    old = json.load(f)
+                if isinstance(old, dict):
+                    data = _merge_ledger(old, data)
+            except Exception as e:
+                print('[ledger] 기존 파일을 읽지 못해 덮어씁니다: %s' % e)
+
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
         self._json({'ok': True, 'file': target, 'count': len(data)})

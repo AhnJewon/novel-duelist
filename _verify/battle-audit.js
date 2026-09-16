@@ -6938,6 +6938,11 @@ async function suiteEffectRequests() {
       check(S, '서버가 경로를 인자로 받지 않는다',
         !/os\.path\.join\([^)]*data\.get|data\[['"]path/.test(svSrc), '본문에서 경로를 읽는 곳이 있다');
       check(S, '서버가 크기 상한을 둔다', /LEDGER_MAX_BYTES/.test(svSrc));
+      // 🗒️ 장부는 **덮어쓰지 않고 합친다** (DECISIONS #195) — 브라우저마다 따로 쌓이므로
+      //    덮어쓰면 마지막에 내보낸 쪽만 남는다 (실제로 유저의 3건을 내 내보내기가 지웠다).
+      check(S, '서버가 장부를 합친다 (덮어쓰지 않는다)', /_merge_ledger/.test(svSrc));
+      check(S, '카드군·카드는 합치지 않는다 (지운 것이 되살아난다)',
+        /kind == 'ledger'/.test(svSrc), '합치기가 장부에만 걸려 있지 않다');
     }
     // 🐛 로컬이냐 클라우드냐는 **크기와 다른 축**이다 (유저: "지금 쓰는 건 gemma 31b").
     //    이름에 적힌 파라미터 수가 제공자 추측보다 먼저다. 모델 목록은 두지 않는다(규칙 232).

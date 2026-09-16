@@ -1,0 +1,70 @@
+{
+ "costreductionnext": {
+  "count": 1,
+  "firstSeen": "2026-09-16T04:59:31.657Z",
+  "key": "costreductionnext",
+  "label": "costReductionNext",
+  "lastSeen": "2026-09-16T04:59:31.657Z",
+  "samples": [
+   {
+    "card": "심연의 보옥 파쇄술",
+    "note": "다음으로 시전하는 보옥수 카드의 마나 비용을 1 감소시킵니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "damagereflection": {
+  "count": 1,
+  "firstSeen": "2026-09-16T04:36:46.759Z",
+  "key": "damagereflection",
+  "label": "damageReflection",
+  "lastSeen": "2026-09-16T04:36:46.759Z",
+  "samples": [
+   {
+    "card": "발밑에서 솟구치는 불길",
+    "note": "공격자가 가하려던 피해의 일부를 그대로 반사하여 되돌려줌",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "manabank": {
+  "count": 1,
+  "firstSeen": "2026-09-16T05:32:01.279Z",
+  "key": "manabank",
+  "label": "manaBank",
+  "lastSeen": "2026-09-16T05:32:01.279Z",
+  "samples": [
+   {
+    "card": "잿더미 속의 인도자",
+    "note": "이번 턴에 사용하지 않은 마나 1점을 다음 턴으로 이월하여 저장한다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "spelldamageboost": {
+  "count": 1,
+  "firstSeen": "2026-09-16T05:07:23.019Z",
+  "key": "spelldamageboost",
+  "label": "spellDamageBoost",
+  "lastSeen": "2026-09-16T05:07:23.019Z",
+  "samples": [
+   {
+    "card": "여섯 개의 불꽃 신호",
+    "note": "이번 턴에 다음에 사용하는 주문의 피해량을 일정 수치만큼 증가시킨다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ }
+}
