@@ -13,6 +13,7 @@ import { escapeHtml } from './dom-utils.js';
 import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
+import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (DECISIONS #179)
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
@@ -26,7 +27,8 @@ import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD
 import { applyLlmDescription } from './card-describe.js';
 import { cardTypeRules, cardTypeVisualRule } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
-         rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective } from './card-design-roll.js';
+         rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
+         rollEvolveCondition, evolveConditionDirective } from './card-design-roll.js';
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 
@@ -318,6 +320,8 @@ export async function openBoosterPack(fastMode = false) {
   // 🧬 진화 짝 — 연속한 두 칸을 밑재료/진화형으로 잡는다 (DECISIONS #178).
   //    유저 제안: *"진화형은 그 효과를 가지면 한번에 같이 만들면 되지 않을까?"*
   const evolvePair = rollEvolvePairSlots(newArchetypeSlot);
+  // ⏳ 조건도 코드가 굴린다 (DECISIONS #179) — 프롬프트엔 사실로 알리고, 카드엔 링크와 함께 박는다
+  const evolveCond = evolvePair ? rollEvolveCondition() : null;
   let evolveBaseCard = null;   // 앞칸이 만들어지면 여기에 담아 두고, 뒷칸이 나오면 잇는다
   //  뒷칸 **기획**에 줄 단서 — 앞칸 기획이 끝난 직후 채운다(그래야 파이프라인이 안 멈춘다).
   //  ⚠️ 여기 이름은 교정 **전** 값이다. 세계관을 이어 주는 용도일 뿐, 규칙상의 링크가 아니다.
@@ -390,7 +394,8 @@ export async function openBoosterPack(fastMode = false) {
         // 🧬 진화 짝에서 이 칸이 맡은 역할 (DECISIONS #178). 밑재료는 작고, 진화형은 크다.
         //    ⚠️ 이름을 LLM에게 맞추게 하지 않는다 — 링크는 둘 다 만든 뒤 코드가 건다.
         evolveRole,
-        evolveBaseHint: (evolveRole === 'evolved' && evolveBaseHint) ? evolveBaseHint : null
+        evolveBaseHint: (evolveRole === "evolved" && evolveBaseHint) ? evolveBaseHint : null,
+        evolveCondition: evolveRole === "base" ? evolveCond : null
       }];
   };
 
@@ -435,7 +440,7 @@ export async function openBoosterPack(fastMode = false) {
     // 🔗 진화 짝을 **코드가** 잇는다 — 이름 교정이 끝난 뒤라야 링크가 실제로 맞는다 (DECISIONS #178)
     if (evolvePair && i === evolvePair.base) evolveBaseCard = cardData;
     if (evolvePair && i === evolvePair.evolved && evolveBaseCard) {
-      if (linkEvolvePair(evolveBaseCard, cardData)) {
+      if (linkEvolvePair(evolveBaseCard, cardData, evolveCond)) {
         console.info(`[카드팩] 🧬 진화 짝: [${evolveBaseCard.name}] → [${cardData.name}]`);
         // 앞칸은 이미 공개됐다 — **카드 그림만** 다시 그린다.
         //    ⚠️ `revealSingleCardSlot`을 다시 부르면 안 된다: 효과음·색종이가 또 터지고
@@ -520,11 +525,15 @@ export function rollEvolvePairSlots(newArchetypeSlot, { rand = Math.random, slot
  *    교정이 끝난 이름으로 잇는다. 이게 "짝이 안 맞아 진화가 死효과"를 막는 유일한 방법이다.
  * @returns 이었으면 true
  */
-export function linkEvolvePair(baseCard, evolvedCard) {
+export function linkEvolvePair(baseCard, evolvedCard, condition = null) {
   if (!baseCard || !evolvedCard) return false;
   if ((evolvedCard.cardType || 'unit') !== 'unit') return false;   // 진화형은 소환수여야 전장에 선다
   if (!evolvedCard.name || baseCard.name === evolvedCard.name) return false;
   baseCard.evolvesTo = evolvedCard.name;
+  // ⏳ 조건도 **여기서 함께** 박는다 (DECISIONS #179).
+  //    🐛 조립 단계에서 박으면 안 된다: 그때는 `evolvesTo`가 아직 없어서 sanitize가
+  //       "죽은 값"으로 보고 조건을 지운다. 링크와 조건은 한 쌍이다.
+  if (condition) baseCard.evolveCondition = condition;
   // 되짚어 볼 수 있게 진화형에도 출신을 적어 둔다 (표시 전용 — 규칙은 `evolvesTo` 한 방향만 읽는다)
   evolvedCard.evolvedFrom = baseCard.name;
   return true;
@@ -608,7 +617,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
  * ⚠️ 중복 뽑기도 여기서 판정한다(LLM을 아예 안 부른다).
  */
 async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -680,7 +689,7 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
 - 작고 어린 것으로 설계하라: 유충·묘목·견습·알·조각 같은 **아직 덜 자란** 모습.
 - ⭐ 스탯은 작게, 효과는 **하나 이하**로. 값은 성장한 뒤에 나온다.
 - ⭐ "visualSeeds"에 **자라날 여지**를 담아라 (고치·새싹·금이 간 알처럼).
-- "cardType": "unit" 이어야 한다. 진화는 전장에 선 몸에만 일어난다.`
+- "cardType": "unit" 이어야 한다. 진화는 전장에 선 몸에만 일어난다.${evolveConditionDirective(evolveCondition, COMBO_TRIGGERS[evolveCondition] && COMBO_TRIGGERS[evolveCondition].label)}`
         : evolveRole === 'evolved'
         ? `🧬 EVOLVED FORM RULE (시스템이 정했다 — 가장 중요, 반드시 지킬 것):
 - 이 카드는 **[${(evolveBaseHint && evolveBaseHint.name) || '앞 카드'}]가 자란 모습**이다.
@@ -927,11 +936,11 @@ ${activationCostGuide()}
  * 카드군·종족 등록처럼 **공유 상태를 쓰는 일은 전부 여기**에 있다(순차 실행이 보장된다).
  */
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null } = {}, planned = null) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null } = {}, planned = null) {
 
   const plan = planned || await planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline,
     loadingLabel, progressText, cardIndex, packThemeName,
-    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint });
+    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint, evolveCondition });
   if (plan.dup) return plan.dup;
   const { caps, cost, atk: rolledAtk, def: rolledDef, hp: rolledHp, spellDmg } = plan.nums;
   let atk = rolledAtk, def = rolledDef, hp = rolledHp;

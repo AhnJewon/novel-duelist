@@ -7,6 +7,7 @@ import { gateFor } from './cycle-roles.js';   // 🔄 표시 문구는 사이클
 import { cardImage, cardCrop } from './card-art.js';   // 🖼️ 모드별 일러스트 (DECISIONS #143)
 import { escapeHtml, escapeJsString } from './dom-utils.js';
 import { STATUS_EFFECTS } from './status-effects.js';
+import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (표에서 읽는다 — DECISIONS #179)
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // ============================================================
@@ -121,6 +122,15 @@ const STATUS_BADGE_LABEL = {
   symbiosis: st => `${stIcon('symbiosis')} ${stName('symbiosis')} ${stValue('symbiosis', st)}`,
   fruition: st => `${stIcon('fruition')} ${stName('fruition')} ${stValue('fruition', st)}`
 };
+
+/**
+ * ⏳ 진화 조건의 한국어 라벨 — **표에서 읽는다** (DECISIONS #179).
+ * ⚠️ 여기에 한국어를 다시 적지 마세요 — 표가 바뀌면 카드와 규칙이 갈립니다 (규칙 47·147).
+ */
+function evolveConditionLabel(cond) {
+  const spec = COMBO_TRIGGERS[cond];
+  return spec ? escapeHtml(spec.label) : '';
+}
 
 function badgeHtml(keywordKey, toneCls, text) {
   // 🎭 뱃지 문구도 플레이버 팩을 지난다 (팩이 없으면 원문 그대로)
@@ -318,7 +328,8 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
         ${/* 🧬 진화형은 **카드 자신의 필드**라 스킬 뱃지와 따로 그린다 (DECISIONS #178).
               덱을 짤 때 "이 카드를 넣어야 진화한다"를 알려면 앞면에 보여야 한다 (규칙 71). */''}
         ${card.evolvesTo
-          ? badgeHtml('evolve', BADGE_TONES.cyan, `🧬 → ${escapeHtml(card.evolvesTo)}`)
+          ? badgeHtml('evolve', BADGE_TONES.cyan,
+              `🧬 ${card.evolveCondition ? evolveConditionLabel(card.evolveCondition) + ' ' : ''}→ ${escapeHtml(card.evolvesTo)}`)
           : ''}
         ${card.evolvedFrom
           ? badgeHtml('evolve', BADGE_TONES.blue, `🧬 ${escapeHtml(card.evolvedFrom)}의 진화형`)

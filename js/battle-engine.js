@@ -11,6 +11,7 @@ import {
   evaluateFieldSynergy, findSynergyForEntity,
   triggerArchetypeCombo
 } from './archetype-service.js';
+import { checkTrigger } from './archetype-identity.js';   // ⏳ 진화 조건 판정 (연계 발동조건 표 재사용 — DECISIONS #179)
 import {
   STATUS_EFFECTS, createStatusState, applyStatus, consumeBlockingStatus, isEntityOnly, isBodyMeaningless,
   collectDamageOverTime, decayStatuses,
@@ -1291,6 +1292,35 @@ export function evolveMinion(side, base, { name = null } = {}) {
 }
 
 /**
+ * ⏳ **조건부 자동 진화** — 턴 시작에 조건을 만족한 소환수 하나가 스스로 자란다 (DECISIONS #179).
+ *
+ * 유저 지적: *"진화는 조건이 있어야 하지 않을까?"* — 조건이 없으면 진화는 "주문을 써야만 되는 것"
+ * 이거나 "그냥 되는 것"이라 긴장이 없다. 조건 표는 **연계 발동조건을 그대로** 쓴다(규칙 199).
+ *
+ * ⚠️ **한 턴에 한 기만.** 전장 넷이 동시에 자라면 상대가 대응할 수가 없다 —
+ *    "매 턴 하나씩 커진다"가 읽히는 속도다 (규칙 102·212와 같은 사정).
+ * ⚠️ 여기서도 진화체는 새로 소환된 것이다(#176) — 자란 턴에는 못 때린다.
+ */
+function tryAutoEvolve(side) {
+  const ctx = { game: viewFor(side), helpers: helpersFor(side) };
+  for (const m of [...(side.minions || [])]) {
+    if (!m || m.currentHp <= 0 || isStructureEntity(m)) continue;
+    if (!m.evolvesTo || !m.evolveCondition) continue;
+    let passed = false;
+    try { passed = checkTrigger({ comboTrigger: m.evolveCondition }, ctx).passed; }
+    catch (e) { passed = false; }   // 조건이 못 읽는 값이어도 판을 멈추지 않는다
+    if (!passed) continue;
+    const r = evolveMinion(side, m);
+    if (!r) continue;               // 덱에 진화형이 없으면 다음 후보로
+    addBattleLog(`<span class="text-emerald-300 font-black">🧬 [${escapeHtml(r.from.name)}]이(가) 조건을 채워 `
+      + `<b>[${escapeHtml(r.to.name)}]</b>(으)로 진화했습니다!</span>`);
+    audio.playSummon();
+    return r;                       // ⚠️ 한 턴에 하나
+  }
+  return null;
+}
+
+/**
  * 🐑 **변신** — 소환수를 약한 몸으로 바꿔친다. **자리는 그대로 남는다** (DECISIONS #176).
  *
  * `destroy`와 다른 축이다: 치우면 전장이 비어 본체가 열리지만(#84), 변신은 벽을 남긴다.
@@ -2237,6 +2267,10 @@ export function startTurn(side) {
 
   // 🏛️ 건축물 턴 시작 패시브 (마나 공급 등) — 상대 건축물도 일한다
   triggerStructureStartTurnPassives(side);
+
+  // ⏳ 조건을 채운 소환수 하나가 스스로 자란다 (DECISIONS #179).
+  //    ⚠️ `refreshMinions` **뒤에** 와야 한다 — 진화체는 새로 소환된 몸이라 여기서 풀리면 안 된다(#176).
+  tryAutoEvolve(side);
 
   // 📥 드로우 1장 — 원격 상대도 뽑는다. 좌석 덱은 양 클라이언트에서 순서가 같으므로
   //    내 화면의 거울이 뽑는 카드가 곧 상대가 실제로 뽑은 카드다 (손패 내용은 UI가 숨긴다).

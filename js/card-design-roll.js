@@ -213,6 +213,42 @@ const RACE_ROLL_WEIGHTS = {
 /** LLM이 만든 종족에도 추첨 기회를 준다 — 안 그러면 한 번 만들고 다시는 안 쓰인다 */
 const CUSTOM_RACE_WEIGHT = 6;
 
+/**
+ * ⏳ 진화 조건 추첨 (DECISIONS #179).
+ *
+ * 유저 지적: *"진화는 조건이 있어야 하지 않을까?"* — 맞다. 조건이 없으면 진화는
+ * "주문을 쓸 때만 되는 것"이거나 "그냥 되는 것" 둘 중 하나라 긴장이 없다.
+ *
+ * ⚠️ **표를 새로 만들지 않는다** — 연계 발동조건(`COMBO_TRIGGERS`)을 그대로 쓴다.
+ *    두 벌이 되면 표에 조건을 더해도 진화가 못 고르는 죽은 선택지가 된다 (규칙 199).
+ * 🚫 `boardEmpty`만 뺀다 — "내 전장이 비었을 때"는 전장에 서 있는 그 몸에게 **영원히 거짓**이다.
+ *    나머지는 전부 진화 조건으로 말이 된다.
+ * 🎲 코드가 굴려 **사실로 지시**한다 (규칙 108·123) — 4B 모델에게 고르라고 하면 늘 같은 것을 고른다.
+ */
+const EVOLVE_CONDITION_WEIGHTS = {
+  always: 22,          // 다음 턴에 자란다 — 가장 순한 조건
+  lateGame: 20,        // 5턴 이후
+  lowHp: 12,           // 몰렸을 때 각성한다
+  foeBoardFull: 10,    // 상대 전장이 꽉 찼을 때
+  handRich: 10,        // 손패가 넉넉할 때
+  deckLow: 8,          // 덱이 얇아졌을 때
+  statusOnBoard: 8,    // 상대에게 상태이상이 깔렸을 때
+  charged: 5,          // 카드군 충전이 쌓였을 때
+  earlyGame: 5         // 초반에만 — 못 키우면 영영 못 키운다(도박)
+};
+
+export function rollEvolveCondition(rng = Math.random) {
+  return weightedPick(EVOLVE_CONDITION_WEIGHTS, rng);
+}
+
+/** 진화 조건을 LLM에게 **사실로** 알린다 (고르라고 하지 않는다 — 규칙 197) */
+export function evolveConditionDirective(cond, label) {
+  if (!cond) return '';
+  return `\n\n⏳ 이 카드의 **진화 조건**은 "${cond}"(${label || cond})다 (시스템이 정했다).\n`
+    + `- "evolveCondition": "${cond}" 를 그대로 쓴다.\n`
+    + `- 플레이버와 그림에 **그 조건이 읽히게** 하라 — 무엇을 기다리는 존재인지가 카드에 보여야 한다.`;
+}
+
 // 🐛 여기에 **기본 종족**을 넘기면 안 된다. 타입 표가 일부러 뺀 종족(주문에 용족 같은)이
 //    가중치 6으로 되살아나 "주문은 대개 종족이 없다"가 무너진다 (실측: 종족 없음 85% → 68%).
 //    그래서 인자 이름이 customKeys다 — custom:true인 것만 넘기세요.

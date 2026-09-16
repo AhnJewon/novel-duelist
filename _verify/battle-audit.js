@@ -6289,6 +6289,67 @@ async function suiteEvolve() {
     const src = _rendererSrc;
     check(S, '카드 앞면이 진화형을 보여 준다', /evolvesTo/.test(src), '없음');
   }
+
+  // ⑨ ⏳ **진화 조건** — 조건을 만족하면 턴 시작에 스스로 진화한다 (DECISIONS #179)
+  //    유저 지적: *"진화는 조건이 있어야 하지 않을까?"* — 조건 표는 **연계 발동조건을 재사용**한다.
+  //    새 표를 만들면 두 벌이 되고, 표에 조건을 더해도 진화가 못 쓰는 죽은 선택지가 된다 (규칙 199).
+  {
+    check(S, '진화 조건은 연계 발동조건 표에서 나온다',
+      typeof DR.rollEvolveCondition === 'function'
+      && !!AI.COMBO_TRIGGERS[DR.rollEvolveCondition()], DR.rollEvolveCondition && DR.rollEvolveCondition());
+    // 🚫 `boardEmpty`(내 전장이 비었을 때)는 진화에 못 쓴다 — 진화할 그 몸이 전장에 서 있다
+    let 비었을때 = 0;
+    for (let i = 0; i < 300; i++) if (DR.rollEvolveCondition() === 'boardEmpty') 비었을때++;
+    check(S, '스스로 모순인 조건(boardEmpty)은 굴리지 않는다', 비었을때 === 0, `${비었을때}회`);
+
+    // sanitize: 조건은 정규화되고, 진화형이 없으면 **지운다**(죽은 값이 남지 않게)
+    const 정제 = CFG.sanitizeAndClampCardData({
+      name: '애벌레', cardType: 'unit', rarity: 'common', cost: 1, attack: 3, defense: 0, hp: 9,
+      evolvesTo: '나비', evolveCondition: '이상한값', skill: { name: 'x', isVanilla: true }
+    });
+    check(S, '이상한 조건은 표의 값으로 정규화된다',
+      !!AI.COMBO_TRIGGERS[정제.evolveCondition], 정제.evolveCondition);
+    const 진화형없음 = CFG.sanitizeAndClampCardData({
+      name: '그냥병사', cardType: 'unit', rarity: 'common', cost: 1, attack: 3, defense: 0, hp: 9,
+      evolveCondition: 'lateGame', skill: { name: 'x', isVanilla: true }
+    });
+    check(S, '진화형이 없으면 조건도 지운다 (죽은 값)', !진화형없음.evolveCondition, 진화형없음.evolveCondition);
+
+    // 🔁 턴 시작에 스스로 진화한다
+    const 판 = (cond, turn) => {
+      BE.__test.reset();
+      const me = BE.__test.sides().player;
+      me.minions = []; me.deck = [];
+      state.turnCount = turn;
+      const 밑 = { name: '애벌레', cardType: 'unit', cost: 1, attack: 2, defense: 0, currentHp: 8, maxHp: 8,
+        statuses: {}, canAttack: true, summonedTurn: -99, evolvesTo: '나비', evolveCondition: cond };
+      me.minions.push(밑);
+      me.deck.push({ id: 'n', name: '나비', cardType: 'unit', cost: 4, attack: 9, defense: 0, hp: 20 });
+      BE.__test.startTurn('player');
+      return me.minions.map(m => m.name).join(',');
+    };
+    check(S, '조건을 만족하면 턴 시작에 스스로 진화한다 (lateGame, 6턴)', 판('lateGame', 6) === '나비', 판('lateGame', 6));
+    check(S, '조건을 못 만족하면 그대로다 (lateGame, 2턴)', 판('lateGame', 2) === '애벌레');
+
+    // ⚠️ 한 턴에 **한 기만** 진화한다 — 판이 통째로 뒤집히면 대응할 수가 없다
+    {
+      BE.__test.reset();
+      const me = BE.__test.sides().player;
+      me.minions = []; me.deck = [];
+      state.turnCount = 6;
+      for (const n of ['애벌레A', '애벌레B']) {
+        me.minions.push({ name: n, cardType: 'unit', cost: 1, attack: 2, defense: 0, currentHp: 8, maxHp: 8,
+          statuses: {}, canAttack: true, summonedTurn: -99, evolvesTo: '나비', evolveCondition: 'lateGame' });
+      }
+      me.deck.push({ id: 'n1', name: '나비', cardType: 'unit', cost: 4, attack: 9, defense: 0, hp: 20 });
+      me.deck.push({ id: 'n2', name: '나비', cardType: 'unit', cost: 4, attack: 9, defense: 0, hp: 20 });
+      BE.__test.startTurn('player');
+      check(S, '한 턴에 한 기만 진화한다',
+        me.minions.filter(m => m.name === '나비').length === 1, me.minions.map(m => m.name).join(','));
+    }
+    check(S, '카드 앞면이 진화 조건도 보여 준다', /evolveCondition/.test(_rendererSrc), '없음');
+    BE.__test.reset();
+  }
   BE.__test.reset();
 }
 

@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1239항목):
+전투 로직은 **하네스가 있습니다** (1247항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1406,3 +1406,12 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     fetch 실패로 죽자 `state.archetypesList`가 **스텁 한 개만 남은 채** 다음 스위트로 넘어가
 무관한 검사가 빨개졌습니다(규칙 134가 경고한 그것). 스위트마다 try/finally를 다는 대신
     `runAllSuites`의 **한 자리**에서 되돌립니다. → [DECISIONS #178](docs/DECISIONS.md)
+
+254. **진화 조건은 `COMBO_TRIGGERS`를 재사용합니다 — 새 표를 만들지 마세요** (규칙 199).
+    🚫 `boardEmpty`만 진화에 못 씁니다(진화할 몸이 전장에 서 있으니 영원히 거짓). 판정은
+    `startTurn`의 `refreshMinions` **뒤**이고 **한 턴에 한 기**만 자랍니다 — 넷이 동시에 크면
+    대응할 수가 없습니다. → [DECISIONS #179](docs/DECISIONS.md)
+
+255. **`evolvesTo`와 `evolveCondition`은 한 쌍입니다.** 🐛 조건을 조립 때 박으면 그 시점엔
+    `evolvesTo`가 없어 **sanitize가 죽은 값으로 보고 지웁니다.** 링크와 조건은 같은 자리에서
+    (`linkEvolvePair`) 함께 박으세요. → [DECISIONS #179](docs/DECISIONS.md)

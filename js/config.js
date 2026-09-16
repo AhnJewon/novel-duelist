@@ -1,6 +1,7 @@
 // config.js - 게임 상수 및 설정
 import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
 import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
+import { normalizeTrigger } from './archetype-identity.js';   // ⏳ 진화 조건은 연계 발동조건 표를 쓴다 (DECISIONS #179)
 import { MAX_CARD_NAME_LEN } from './card-naming.js';   // 🧬 진화 대상 이름 길이 (card-naming은 import 0)
 import { STRUCTURE_CAP } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
 import { canHaveRaces } from './races.js';   // 🏞️ 건축물은 필드라 종족이 없다 (DECISIONS #172 — races.js는 import 0)
@@ -1907,6 +1908,12 @@ export function sanitizeAndClampCardData(cardData) {
 
   const power = evaluateCardPower({ ...cardData, rarity, cost, attack: atk, hp, defense: def, cardType, skill: finalSkill });
 
+  // ⏳ 진화 조건 — 표의 값으로 정규화하고, **진화형이 없으면 지운다** (DECISIONS #179).
+  //    죽은 값을 남기면 카드에는 조건이 적혀 있는데 아무 일도 안 일어난다 (규칙 92·163).
+  const evolvesTo = (typeof cardData.evolvesTo === 'string' && cardData.evolvesTo.trim())
+    ? cardData.evolvesTo.trim().slice(0, MAX_CARD_NAME_LEN) : undefined;
+  const evolveCondition = evolvesTo ? normalizeTrigger(cardData.evolveCondition) : undefined;
+
   // 🏞️ 종족을 못 갖는 타입(건축물 = 필드·배경)은 여기서 **뗀다** (DECISIONS #172).
   //    설계 시 관문이라 이미 종족이 붙어 저장된 카드도 부팅 정산에서 정리된다 (규칙 119).
   const races = canHaveRaces(cardType) ? cardData.races : [];
@@ -1921,6 +1928,8 @@ export function sanitizeAndClampCardData(cardData) {
     hp,
     races,
     race,
+    evolvesTo,
+    evolveCondition,
     skill: finalSkill,
     // ⚠️ `skills` 배열도 **반드시 함께** 갱신한다.
     //    🐛 예전에는 `...cardData`가 원본 `skills`를 그대로 흘려보내서
