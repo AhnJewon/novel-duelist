@@ -88,6 +88,39 @@ export function readEffectRequests() {
 export async function saveEffectRequests() {
   await dbSave(STORAGE_KEY, store());
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store())); } catch (e) { /* IndexedDB로 충분 */ }
+  exportEffectRequests();   // 🗒️ 저장소 파일로도 흘려보낸다 (DECISIONS #192)
+}
+
+// ── 🗒️ 저장소 파일로 내보내기 ──────────────────────────────
+//
+// 유저 신고: *"내가 크롬에서 카드를 만들면 너가 못 보잖아? … 브라우저 데이터로 저장되니
+//   이걸 어떻게 확인할 수가 없네"*
+//
+// 맞는 지적이다. 장부는 IndexedDB에 쌓이므로 **그 브라우저 안에만** 있다. 함께 보려면
+// 저장소 안의 파일이어야 한다 — 개발 서버에 던지면 `_verify/effect-requests.json`이 된다.
+//
+// ⚠️ **실패해도 조용히 넘어간다.** 개발 서버가 아닌 곳(정적 호스팅·file://)에서도 게임은
+//    돌아야 한다. 내보내기는 편의지 기능이 아니다.
+// ⚠️ 몰아서 보낸다 — 카드 한 장이 여러 건을 적으면 그때마다 POST가 나간다.
+let _exportTimer = null;
+let _lastExport = null;
+
+export function exportEffectRequests({ now = false } = {}) {
+  const send = async () => {
+    _exportTimer = null;
+    const body = JSON.stringify(store());
+    if (body === _lastExport) return;      // 바뀐 게 없으면 건너뛴다
+    try {
+      const res = await fetch('/_verify/ledger', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+      });
+      if (res.ok) { _lastExport = body; }
+    } catch (e) { /* 개발 서버가 아니면 여기로 온다 — 정상이다 */ }
+  };
+  if (now) return send();
+  clearTimeout(_exportTimer);
+  _exportTimer = setTimeout(send, 1500);
+  return Promise.resolve();
 }
 
 export async function loadEffectRequests() {

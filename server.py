@@ -100,8 +100,44 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Headers', 'Content-Type')
         self.end_headers()
 
+    # ── 🗒️ 장부 내보내기 (DECISIONS #192) ──
+    #
+    # 왜 필요한가: 미구현 효과 장부(#186)는 브라우저 저장소(IndexedDB)에 쌓인다.
+    # 유저가 크롬에서 카드를 만들면 그 기록은 **유저의 크롬 안에만** 있어서
+    # 같이 보며 구현 후보를 고를 수가 없다 (유저 신고).
+    # 그래서 저장소 안의 파일로 흘려보낸다 — 파일이면 git에도 남고 함께 볼 수 있다.
+    #
+    # ⚠️ 쓰기 경로를 **한 파일로 못 박는다.** 경로를 인자로 받으면 그 순간 임의 파일
+    #    쓰기 구멍이 된다 (이 서버는 0.0.0.0에 바인드되어 있다).
+    # ⚠️ 크기 상한을 둔다 — 장부가 커져도 저장소를 채우지 않게.
+    LEDGER_FILE = '_verify/effect-requests.json'
+    LEDGER_MAX_BYTES = 1_000_000
+
+    def _save_ledger(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        if n <= 0 or n > self.LEDGER_MAX_BYTES:
+            self._json({'ok': False, 'error': '본문 크기가 0이거나 상한(1MB)을 넘습니다'}, 413)
+            return
+        raw = self.rfile.read(n)
+        try:
+            data = json.loads(raw.decode('utf-8'))
+        except Exception as e:
+            self._json({'ok': False, 'error': 'JSON 이 아닙니다: %s' % e}, 400)
+            return
+        if not isinstance(data, dict):
+            self._json({'ok': False, 'error': '객체여야 합니다'}, 400)
+            return
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), self.LEDGER_FILE)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+        self._json({'ok': True, 'file': self.LEDGER_FILE, 'count': len(data)})
+
     # ── 시그널링 ──
     def do_POST(self):
+        if self.path.split('?')[0] == '/_verify/ledger':
+            self._save_ledger()
+            return
         if not self.path.startswith('/signal/'):
             self.send_error(404)
             return

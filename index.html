@@ -671,6 +671,79 @@
                   <input type="text" id="custom-theme-keyword" placeholder="예: 홍련 (카드군을 고르면 기본값이 채워집니다)"
                          class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
                 </div>
+                <!-- 🏷️ 이름 키워드는 **여러 개**일 수 있다 (DECISIONS #152·#181).
+                     쉼표로 나눠 적으면 대표는 첫째가 된다 — `sanitizeThemeKeywords`가 그렇게 정규화한다. -->
+                <div class="col-span-2">
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">🏷️ 추가 키워드 <span class="font-normal text-slate-500">— 쉼표로 구분, 최대 3개 (예: 메테오, 천체)</span></label>
+                  <input type="text" id="custom-theme-keywords" placeholder="비우면 위 키워드 하나만 씁니다"
+                         class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                </div>
+                <!-- 📝 카드군의 정체성은 자연어다 (DECISIONS #183). 새 카드군을 만들 때만 의미가 있다. -->
+                <div class="col-span-2">
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">📝 카드군 컨셉 <span class="font-normal text-slate-500">— 새 카드군일 때. 앞으로 이 카드군의 모든 카드가 읽습니다</span></label>
+                  <textarea id="custom-theme-concept" rows="2" placeholder="예: 다양한 속성의 히어로들이 합체해 싸운다. 마법·함정으로 카드 사이의 시너지를 잇는 것이 정체성이다."
+                            class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none"></textarea>
+                </div>
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">🎨 속성 정책 <span class="font-normal text-slate-500">— 새 카드군</span></label>
+                  <select id="custom-element-policy" class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                    <option value="">AI 결정</option>
+                    <option value="mono">단일 속성</option>
+                    <option value="dual">이중 속성</option>
+                    <option value="multi">다속성 (6속성)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">🎭 덱 성격 <span class="font-normal text-slate-500">— 새 카드군</span></label>
+                  <select id="custom-playstyle" class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                    <option value="">AI 결정</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">⚔️ 효과 성향</label>
+                  <select id="custom-effect-role" class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                    <option value="">추첨</option>
+                    <option value="vanilla">바닐라 (효과 없음, 스탯 높음)</option>
+                    <option value="defensive">방어·회복</option>
+                    <option value="utility">자원·전개</option>
+                    <option value="offensive">공격</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">👥 인원 수 <span class="font-normal text-slate-500">— 그림</span></label>
+                  <input type="number" id="custom-subject-count" min="0" max="4" placeholder="추첨"
+                         class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                </div>
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">⚥ 성별 <span class="font-normal text-slate-500">— 숙주 가능 여부를 정합니다</span></label>
+                  <select id="custom-sex" class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                    <option value="">AI 결정</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">🧬 새 종족 만들기</label>
+                  <input type="text" id="custom-new-race" placeholder="예: 수정족 (비우면 기존 종족)"
+                         class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                </div>
+                <!-- 🧬 진화 (DECISIONS #176·#179) — 대상은 **보유 카드 이름**이어야 링크가 산다 -->
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">🧬 진화형</label>
+                  <input type="text" id="custom-evolves-to" list="owned-card-names" placeholder="보유 카드 이름"
+                         class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                </div>
+                <div>
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">⏳ 진화 조건</label>
+                  <select id="custom-evolve-condition" class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                    <option value="">없음</option>
+                  </select>
+                </div>
+                <!-- 🔩 합체 (DECISIONS #180) — 재료는 **살아 있는 소환수 이름**이다 -->
+                <div class="col-span-2">
+                  <label class="block text-[10.5px] font-bold text-slate-400 mb-1">🔩 합체 재료 <span class="font-normal text-slate-500">— 쉼표로 구분, 최대 3장. 소환수만</span></label>
+                  <input type="text" id="custom-fusion-materials" placeholder="예: 화염 사자, 독사 (전장에 이 카드들이 있어야 낼 수 있습니다)"
+                         class="w-full bg-[#191d33] border border-brand-border rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none">
+                </div>
+                <datalist id="owned-card-names"></datalist>
 
                 <div>
                   <label class="block text-[10.5px] font-bold text-slate-400 mb-1">💎 마나 코스트</label>

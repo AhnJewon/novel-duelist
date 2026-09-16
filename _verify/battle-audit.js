@@ -5688,13 +5688,22 @@ function suiteNegativeControl() {
 }
 
 // ============================================================
-export async function runAll() {
+/**
+ * @param opts.only 돌릴 스위트 이름 (문자열 하나 또는 배열). 부분 일치 — `'카드팩'`이면
+ *   `'카드팩 추첨'`이 걸린다. 반복 수정 중에 쓰고, **커밋 전에는 인자 없이 전체**를 돌린다.
+ *
+ * ⚠️ 이 파일 이름은 `battle-audit`이지만 **전투 전용이 아니다.** 43개 스위트 중 절반 이상이
+ *    카드 생성·이름·프롬프트·제공자·종족·모듈 계약이다 — 이 저장소의 **유일한 테스트 스위트**다.
+ * ⚠️ `only`로 통과했다고 안전하지 않다. 특히 `모듈 계약`(import 이름 대조)과 `음성 통제`는
+ *    무관해 보이는 수정에도 걸린다 — 부팅이 죽는 종류의 사고를 그 둘만 본다(규칙 245).
+ */
+export async function runAll(opts = {}) {
   // 🎭 로컬 플레이버 팩이 켜져 있으면 **끄고** 돌린다 — 이 하네스는 표시 문구("적 1체에게 12 피해")를 단언하고,
   //    규칙·수치는 팩과 무관하다. 팩이 없으면 아무 일도 하지 않는다 (DECISIONS #103).
-  return withFlavorDisabled(runAllSuites);
+  return withFlavorDisabled(() => runAllSuites(opts));
 }
 
-async function runAllSuites() {
+async function runAllSuites({ only = null } = {}) {
   results = [];
   const suites = [
     ['공격 규칙', suiteAttack], ['효과 대상', suiteTargets], ['카드 효과', suiteEffects],
@@ -5712,8 +5721,18 @@ async function runAllSuites() {
   //       복구 줄(`state.archetypesList = _arcSnap`)이 `finally`에 없어 **스텁 한 개만 남았고**,
   //       그 뒤 스위트들이 "카드군 없음"으로 빨개졌다 — 원인을 코드 쪽으로 오판하기 딱 좋다.
   //    스위트마다 try/finally를 다는 대신 **여기 한 곳**에서 지킨다 (규칙 134·122).
+  // 🎯 `only`로 고른 것만 돌린다 (부분 일치). 없는 이름을 주면 **조용히 0개를 돌리지 않고** 알린다 —
+  //    "전부 통과"로 보이는 빈 실행이 가장 위험하다 (규칙 56: 초록은 그 자체로 아무것도 증명하지 않는다).
+  const wanted = only == null ? null : (Array.isArray(only) ? only : [only]).map(s => String(s));
+  const picked = wanted ? suites.filter(([n]) => wanted.some(w => n.includes(w))) : suites;
+  if (wanted && picked.length === 0) {
+    return { 총계: '0/0 — 이름이 맞는 스위트가 없습니다',
+             고를_수_있는_이름: suites.map(([n]) => n), 실패: [] };
+  }
+  if (wanted) console.info(`[하네스] 🎯 부분 실행: ${picked.map(([n]) => n).join(', ')} — 커밋 전에는 runAll()로 전체를 돌리세요`);
+
   const _arcGuard = state.archetypesList;
-  for (const [name, fn] of suites) {
+  for (const [name, fn] of picked) {
     try { await fn(); }
     catch (e) { check(name, '스위트 실행', false, `예외: ${e.message}\n${e.stack}`); }
     finally { state.archetypesList = _arcGuard; }
@@ -6807,6 +6826,101 @@ async function suiteEffectRequests() {
     check(S, 'small 스키마에는 그 칸을 넣지 않는다', DR.proposeEffectSchemaLine(false) === '');
     check(S, '지시문이 부르는 필드와 스키마의 칸 이름이 같다',
       /proposedEffects/.test(DR.proposeEffectDirective(true)) && /proposedEffects/.test(DR.proposeEffectSchemaLine(true)));
+    // 🐛 "쓰고 싶으면 적어라"는 **선택**이라 20장 연속 0건이었다 (DECISIONS #190).
+    //    코드가 굴려 "이 슬롯은 제안 슬롯이다"라고 사실로 말해야 한다 (규칙 197).
+    const 요구 = DR.proposeEffectDirective(true, 'require');
+    check(S, '제안 슬롯은 반드시 하나를 적으라고 말한다',
+      /반드시|정확히 하나/.test(요구) && !/쓰고 싶으면|원하면/.test(요구), 요구.slice(0, 120));
+    check(S, '제안 슬롯도 카드 자체는 기존 효과로 완성시킨다',
+      /기존 효과로 완성/.test(요구), 요구.slice(-160));
+    check(S, '제안 슬롯도 그 효과를 카드에 넣지 말라고 말한다', /적용되지 않/.test(요구));
+    check(S, "'allow'는 여전히 선택이다", /쓰고 싶으면/.test(DR.proposeEffectDirective(true, 'allow')));
+    check(S, "'off'는 아무것도 안 싣는다", DR.proposeEffectDirective(true, 'off') === '');
+    check(S, '작은 모델에는 제안 슬롯도 안 붙는다', DR.proposeEffectDirective(false, 'require') === '');
+    // 팩당 한 칸만 — 다섯 칸 전부 시키면 장부가 한 팩의 잡음으로 덮인다 (창작 슬롯 #93과 같은 처방)
+    const packSrc = await fetch('/js/card-pack.js', { cache: 'reload' }).then(r => r.text());
+    const 슬롯줄 = packSrc.slice(packSrc.indexOf('const proposeSlot'), packSrc.indexOf('const proposeSlot') + 240);
+    check(S, '팩의 제안 슬롯은 한 칸이다', /Math\.floor\(Math\.random\(\) \* 5\) : -1/.test(슬롯줄), 슬롯줄);
+    check(S, '제안 슬롯은 큰 모델에서만 뜬다', /isLargeModel/.test(슬롯줄), 슬롯줄);
+
+    // 🎨 **속성 정책도 코드가 굴린다** (DECISIONS #190)
+    //    유저: *"멀티 속성 카드군 같은 것도 좀 생각해야 하는 거 아니야? 전에 만들라고 했던 것 같은데?"*
+    //    🐛 기능은 있었는데(ELEMENT_POLICIES + #171의 가중) LLM이 만든 카드군 **넷이 전부 mono**였다.
+    //       메뉴로 주면 가장 단순한 것을 고른다 — 그 결과 물 둘·번개 둘로 속성이 몰렸다.
+    check(S, '속성 정책을 코드가 굴린다', typeof DR.rollElementPolicy === 'function' && typeof DR.rollElementSet === 'function');
+    if (typeof DR.rollElementPolicy === 'function') {
+      const 분포 = {};
+      for (let i = 0; i < 3000; i++) { const p = DR.rollElementPolicy(); 분포[p] = (분포[p] || 0) + 1; }
+      check(S, '다속성·이중속성이 실제로 나온다', (분포.dual || 0) > 500 && (분포.multi || 0) > 100, JSON.stringify(분포));
+      check(S, '단일이 여전히 다수다', (분포.mono || 0) > 1200, JSON.stringify(분포));
+      check(S, '표에 없는 정책은 안 나온다',
+        Object.keys(분포).every(k => !!AI.ELEMENT_POLICIES[k]), JSON.stringify(분포));
+
+      const pool = ['fire','water','lightning','nature','holy','dark'];
+      check(S, 'mono는 대표 속성 하나', JSON.stringify(DR.rollElementSet('mono', 'fire', pool)) === '["fire"]');
+      check(S, 'multi는 여섯 속성 전부', DR.rollElementSet('multi', 'fire', pool).length === 6);
+      // ⚠️ dual이 상극을 뽑으면 sanitizeElementPolicy가 떼어 내 조용히 mono가 된다 — 굴릴 때 피한다
+      const duals = Array.from({ length: 300 }, () => DR.rollElementSet('dual', 'fire', pool));
+      check(S, 'dual은 두 속성이다', duals.every(d => d.length === 2), JSON.stringify(duals[0]));
+      check(S, 'dual은 대표 속성을 첫째로 둔다', duals.every(d => d[0] === 'fire'));
+      check(S, 'dual은 상극을 피한다 (버릴 값을 굴리지 않는다)',
+        duals.every(d => d[1] !== AI.ELEMENT_OPPOSITES.fire), JSON.stringify(duals.find(d => d[1] === 'water')));
+      // 굴린 값이 실제로 살아남는가 — 정제기를 통과시켜 본다 (규칙 138과 같은 사정)
+      const 살아남음 = AI.sanitizeElementPolicy({ elementPolicy: 'dual', elements: DR.rollElementSet('dual', 'fire', pool), element: 'fire' });
+      check(S, '굴린 dual이 정제기를 통과한다', 살아남음.elements.length === 2 && 살아남음.elementPolicy === 'dual',
+        JSON.stringify(살아남음));
+
+      const 지시 = DR.elementPolicyDirective('dual', ['lightning','nature']);
+      check(S, '지시문이 정책을 사실로 말한다', /시스템이 정했다/.test(지시) && /lightning/.test(지시) && /nature/.test(지시), 지시.slice(0,120));
+      check(S, '이중 속성은 "둘이 만나는 지점"을 요구한다', /만나는|함께 다루는/.test(지시), 지시);
+      check(S, '다속성 지시문은 속성 전환이 컨셉이라고 말한다', /전환|아우르는/.test(DR.elementPolicyDirective('multi', pool)));
+    }
+    // 규칙 108 — 굴렸으면 응답을 **덮어써야** 한다. 안 그러면 프롬프트만 말하고 코드가 진다(규칙 240).
+    check(S, '조립부가 굴린 속성 정책으로 덮어쓴다',
+      /elementPolicy:\s*elementPolicy\s*\|\|/.test(packSrc) && /elements:\s*\(elementSet/.test(packSrc));
+
+    // 🐛 **카드팩 경로가 장부에 아무것도 안 적고 있었다** (DECISIONS #191).
+    //    장부에 적는 자리(`validateCardPlan`)는 **연성소에서만** 불린다 — 팩에는 아예 없었다.
+    //    실험실에서 모델이 실제로 proposedEffects를 보낸 것을 보고서야 드러났다.
+    //    ⚠️ 규칙 42를 한 겹 더 들어간 형태다: 프롬프트가 요구했으면 **그 경로에서** 읽어야 한다.
+    check(S, '카드팩도 제안된 효과를 장부에 적는다',
+      /readProposedEffects\(cardJson\)/.test(packSrc) && /recordEffectRequest\(p\.name/.test(packSrc),
+      packSrc.includes('readProposedEffects') ? '읽기는 있는데 기록이 없다' : '읽는 자리가 없다');
+    // 실험실이 프롬프트·응답을 볼 수 있어야 한다 — 이게 없으면 또 추측하게 된다
+    check(S, '기획이 보낸 프롬프트와 받은 응답을 남긴다', typeof CP.__test.lastPlan === 'function');
+    check(S, '실험실이 모든 축을 넘길 수 있다',
+      /planAndBuild\(\{[^)]*\.\.\.axes/.test(packSrc.replace(/\n/g, ' ')), '축 전달 통로(...axes)가 없다');
+
+    // 🎛️ **연성소 확장** — 규칙 105: 읽기·지시·강제 **셋이 한 쌍**이다 (DECISIONS #193).
+    //    🐛 한 곳만 만들면 조용히 무시된다 — 칸은 보이는데 아무 일도 안 일어나는 죽은 UI(규칙 92).
+    const CO = await import('/js/custom-overrides.js');
+    const coSrc = (await fetch('/js/custom-overrides.js', { cache: 'reload' }).then(r => r.text()))
+      .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    const 읽기 = coSrc.slice(coSrc.indexOf('export function readCustomOverrides'), coSrc.indexOf('customOverridesToPrompt'));
+    const 지시 = coSrc.slice(coSrc.indexOf('customOverridesToPrompt'), coSrc.indexOf('applyCustomOverrides'));
+    const 강제 = coSrc.slice(coSrc.indexOf('export function applyCustomOverrides'));
+    for (const axis of ['themeKeywords', 'themeConcept', 'elementPolicy', 'playstyle', 'subjectCount',
+                        'sex', 'newRace', 'evolvesTo', 'evolveCondition', 'fusionMaterials']) {
+      check(S, `연성소 "${axis}" — 읽기·지시·강제 셋이 있다`,
+        읽기.includes(axis) && 지시.includes(`o.${axis}`) && 강제.includes(`o.${axis}`),
+        `읽기 ${읽기.includes(axis)} · 지시 ${지시.includes('o.' + axis)} · 강제 ${강제.includes('o.' + axis)}`);
+    }
+    // 목록 칸은 **빈 칸과 빈 배열을 구별**해야 한다 — 빈 배열은 "없음을 지정했다"로 읽혀 값을 지운다
+    check(S, '빈 목록 칸은 null이다 (AI가 정한다)', /return arr\.length \? arr : null/.test(coSrc));
+    // 🧬 진화 조건은 진화형과 한 쌍이다 (규칙 255) — 짝 없이 박으면 sanitize가 지운다
+    check(S, '진화 조건은 진화형이 있을 때만 박는다',
+      /if \(o\.evolvesTo\) \{[\s\S]{0,200}?if \(o\.evolveCondition\)/.test(강제), 강제.slice(강제.indexOf('o.evolvesTo'), 강제.indexOf('o.evolvesTo') + 200));
+    // 셀렉트는 **표에서** 채운다 — 손으로 적으면 표에 항목을 더해도 못 고른다 (규칙 92·168·199)
+    check(S, '확장 셀렉트를 표에서 채운다', typeof CO.refreshExtendedForgeOptions === 'function');
+    check(S, '덱 성격·성별·진화 조건 목록을 손으로 적지 않았다',
+      /ARCHETYPE_PLAYSTYLES/.test(coSrc) && /CARD_SEXES/.test(coSrc) && /COMBO_TRIGGERS/.test(coSrc));
+
+    // 🗒️ 장부를 저장소 파일로 내보낸다 (DECISIONS #192) — 유저의 크롬 안에만 있으면 함께 볼 수 없다
+    const erSrc = await fetch('/js/effect-requests.js', { cache: 'reload' }).then(r => r.text());
+    check(S, '장부를 저장소 파일로 내보낸다', /'\/_verify\/ledger'/.test(erSrc));
+    check(S, '내보내기 실패는 조용히 넘어간다 (개발 서버가 아닐 수도 있다)',
+      /catch \(e\) \{ \/\* 개발 서버가 아니면/.test(erSrc));
+    check(S, '저장할 때마다 내보낸다', /exportEffectRequests\(\);/.test(erSrc.slice(erSrc.indexOf('export async function saveEffectRequests'), erSrc.indexOf('export async function saveEffectRequests') + 400)));
     // 🐛 로컬이냐 클라우드냐는 **크기와 다른 축**이다 (유저: "지금 쓰는 건 gemma 31b").
     //    이름에 적힌 파라미터 수가 제공자 추측보다 먼저다. 모델 목록은 두지 않는다(규칙 232).
     check(S, '모델 이름에서 파라미터 수를 읽는다',

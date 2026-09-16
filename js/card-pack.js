@@ -32,9 +32,12 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollEvolveCondition, evolveConditionDirective,
          rollThemeKeywordCount, themeKeywordCountDirective,
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
-         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine } from './card-design-roll.js';
+         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, PACK_PROPOSE_SLOT_CHANCE,
+         rollElementPolicy, rollElementSet, elementPolicyDirective } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
+import { readProposedEffects } from './card-validator.js';   // 🗒️ 제안된 효과 읽기 (DECISIONS #191)
+import { recordEffectRequest } from './effect-requests.js';   // 🗒️ 미구현 효과 장부 (DECISIONS #186)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 
 export const PACK_THEMES = {
@@ -352,6 +355,13 @@ export async function openBoosterPack(fastMode = false) {
   //       (둘 다 "새 카드군 금지"가 팩의 정의다) → DECISIONS #93
   const newArchetypeSlot = (getSelectedPackMode().mode === 'random' && Math.random() < PACK_NEW_ARCHETYPE_CHANCE)
     ? Math.floor(Math.random() * 5) : -1;
+  // 🗒️ 🆕 **제안 슬롯** — 팩당 한 칸만 "없는 효과를 하나 제안하라"고 시킨다 (DECISIONS #190).
+  //    🐛 선택으로 두자 20장 연속 0건이었다. 모델은 선택 칸을 비운다 — 창작 슬롯(#93)·
+  //       성향(#102)·키워드 개수(#181)와 **같은 처방**이다: 코드가 굴려 사실로 지시한다(규칙 197).
+  //    ⚠️ 큰 모델에만. 작은 모델은 제안 대신 카드 자체를 망가뜨린다(규칙 44·157).
+  //    ⚠️ 한 칸만. 다섯 칸 전부 시키면 장부가 한 팩의 잡음으로 덮인다.
+  const proposeSlot = isLargeModel(state.settings, state._effectiveLlmModel)
+    && Math.random() < PACK_PROPOSE_SLOT_CHANCE ? Math.floor(Math.random() * 5) : -1;
   // 🏷️ 팩 이름은 카드군의 소재가 아니다. 범용·카드군 집중 팩의 이름("차원의 마스터 올라운더 팩")을 Pack Theme로 넘기자
   //    4B 모델이 새 카드군을 전부 "차원…"으로 지었다 (유저 실측). 속성 팩만 이름을 테마 단서로 준다 (DECISIONS #102)
   const packThemeCue = (theme.id === 'allround' || theme.id === 'archetype_focus') ? '' : theme.name;
@@ -399,6 +409,10 @@ export async function openBoosterPack(fastMode = false) {
     // 🧬 진화 짝의 두 칸은 **소환수 고정**이다 — 진화는 전장에 선 몸에만 일어난다 (DECISIONS #178).
     //    추첨에 맡기면 "함정이 진화한다"는 말이 안 되는 짝이 나온다.
     const evolveRole = 앞칸역할;   // 위에서 이미 정했다 (소속 물려받기에 필요했다)
+    // 🎨 창작 슬롯의 속성 정책 — 메뉴로 두면 LLM이 전부 mono를 고른다 (DECISIONS #190)
+    const 창작 = i === newArchetypeSlot;
+    const 정책 = 창작 ? rollElementPolicy() : null;
+    const 정책속성 = 창작 ? rollElementSet(정책, element, theme.elements) : [];
     if (evolveRole) cardType = 'unit';
 
     // 🐛 수정: 예전에는 컨셉을 cardType과 **무관하게** 골랐다.
@@ -439,7 +453,12 @@ export async function openBoosterPack(fastMode = false) {
         //    ⚠️ 이름을 LLM에게 맞추게 하지 않는다 — 링크는 둘 다 만든 뒤 코드가 건다.
         evolveRole,
         evolveBaseHint: (evolveRole === "evolved" && evolveBaseHint) ? evolveBaseHint : null,
-        evolveCondition: evolveRole === "base" ? evolveCond : null
+        evolveCondition: evolveRole === "base" ? evolveCond : null,
+        // 🗒️ 이 칸이 제안 슬롯인가 (DECISIONS #190)
+        proposeMode: i === proposeSlot ? 'require' : 'allow',
+        // 🎨 새 카드군의 속성 정책·속성 집합도 코드가 굴린다 (DECISIONS #190)
+        elementPolicy: 창작 ? 정책 : null,
+        elementSet: 창작 ? 정책속성 : []
       }];
   };
 
@@ -519,6 +538,9 @@ export async function openBoosterPack(fastMode = false) {
  * 난립(DECISIONS #1)과 정체 사이의 다이얼이다 — 카드군이 충분히 쌓였으면 내리면 된다.
  */
 const PACK_NEW_ARCHETYPE_CHANCE = 0.35;
+
+// 🧪 마지막 기획의 프롬프트·응답 (실험실 전용, DECISIONS #191). 저장에 새지 않는 모듈 지역 변수다.
+let lastPlanDebug = null;
 
 /**
  * 🌐 새로 만드는 카드가 **범용**(소속 없음)일 확률 (DECISIONS #171).
@@ -676,7 +698,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
  * ⚠️ 중복 뽑기도 여기서 판정한다(LLM을 아예 안 부른다).
  */
 async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [] } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -746,7 +768,8 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
 ${themeKeywordCountDirective(themeKeywordCount)}
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
-- "elementPolicy", "elements", "themeConcept", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).
+- "themeConcept", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).
+${elementPolicyDirective(elementPolicy, elementSet)}
 - 📝 **"themeConcept"에 이 카드군이 무엇인지 자연어 2~4문장으로 써라.** 이 글이 카드군의 정체성이고,
   앞으로 이 카드군의 카드를 만들 때마다 그대로 다시 읽힌다 — 여기 적은 것이 곧 다음 카드들이다.
   담을 것: ① 어떤 존재들인가 ② 덱으로서 무엇을 하는가 ③ 카드끼리 **어떻게 시너지를 내는가**
@@ -994,10 +1017,13 @@ ${activationCostGuide()}
 
 🎯 대상 규칙: 범위가 넓을수록 카드가 강해지고 마나도 비싸진다.
    single(1배) < 2체(1.5배) < 3체(2배) < 전체(2.2배), random은 0.8배.
-   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}${proposeEffectDirective(isLargeModel(state.settings, state._effectiveLlmModel))}${modelDiscretionDirective(isLargeModel(state.settings, state._effectiveLlmModel))}`;
+   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}${proposeEffectDirective(isLargeModel(state.settings, state._effectiveLlmModel), proposeMode)}${modelDiscretionDirective(isLargeModel(state.settings, state._effectiveLlmModel))}`;
 
       const packReasoningSelect = document.getElementById('pack-reasoning-select');
       const packReasoningMode = packReasoningSelect ? packReasoningSelect.value : (state.settings.reasoningMode || 'fast');
+      // 🧪 실험실이 볼 수 있게 **보낸 것과 받은 것**을 남긴다 (DECISIONS #191).
+      //    모듈 지역 변수라 저장에 새지 않고, 마지막 한 건만 들고 있는다.
+      lastPlanDebug = { prompt: promptMsg, response: null, at: new Date().toISOString() };
       cardJson = await callOllamaChat({
         messages: [
           { role: 'system', content: 'You are an authentic TCG card designer. Return ONLY a single valid raw JSON object.' },
@@ -1006,6 +1032,16 @@ ${activationCostGuide()}
         timeoutMs: 300000, // 5분 타임아웃
         reasoningMode: packReasoningMode
       });
+      lastPlanDebug.response = cardJson;
+      // 🗒️ **제안된 효과를 장부에 적는다** (DECISIONS #191).
+      //    🐛 여기가 빠져 있었다. `validateCardPlan`(장부에 적는 자리)은 **연성소에서만**
+      //       불리고 카드팩 경로에는 아예 없다 — 그래서 20장 넘게 0건이었고, 실험실에서
+      //       모델이 실제로 `proposedEffects`를 보낸 것을 확인하고서야 드러났다.
+      //       규칙 42를 한 겹 더 들어간 형태다: 프롬프트가 요구했으면 **그 경로에서** 읽어야 한다.
+      for (const p of readProposedEffects(cardJson)) {
+        recordEffectRequest(p.name, { note: p.description, cardName: cardJson.name, source: 'proposed' })
+          .catch(err => console.warn('[효과 요청] 기록 실패:', err.message));
+      }
     } catch (e) {
       console.warn('카드팩 Ollama 응답 지연 -> DanTagGen 스마트 시드로 안전하게 완성:', e.message);
     }
@@ -1018,11 +1054,11 @@ ${activationCostGuide()}
  * 카드군·종족 등록처럼 **공유 상태를 쓰는 일은 전부 여기**에 있다(순차 실행이 보장된다).
  */
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null } = {}, planned = null) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [] } = {}, planned = null) {
 
   const plan = planned || await planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline,
     loadingLabel, progressText, cardIndex, packThemeName,
-    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint, evolveCondition });
+    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint, evolveCondition, proposeMode, elementPolicy, elementSet });
   if (plan.dup) return plan.dup;
   const { caps, cost, atk: rolledAtk, def: rolledDef, hp: rolledHp, spellDmg } = plan.nums;
   let atk = rolledAtk, def = rolledDef, hp = rolledHp;
@@ -1179,8 +1215,10 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
           comboScaling: cardJson.comboScaling,
           comboScope: cardJson.comboScope,
           comboScopeValue: cardJson.comboScopeValue,
-          elementPolicy: cardJson.elementPolicy,
-          elements: cardJson.elements,
+          // 🎨 속성 정책은 **코드가 굴린 값이 이긴다** (DECISIONS #190 · 규칙 108).
+          //    LLM 응답은 정책이 비었을 때만 쓴다 — 창작 슬롯이 아니면 굴린 값이 없다.
+          elementPolicy: elementPolicy || cardJson.elementPolicy,
+          elements: (elementSet && elementSet.length) ? elementSet : cardJson.elements,
           themeComboDesc: cardJson.themeComboDesc,
           synergy: { desc: cardJson.themeComboDesc || `[${cardJson.themeName}] 테마 상호 연계` }
         });
@@ -1734,11 +1772,20 @@ export const __test = {
   generateSinglePackCardWithAI,
   archetypeBrief,   // ⚜️ 소속 지시문이 카드군의 **무엇을** 싣는지 (DECISIONS #181)
   evolvePairPin,    // 🧬 진화형은 밑재료의 소속을 물려받는다 (DECISIONS #188)
-  /** 기획 → 조립을 한 번에. 진화 짝 역할(`role`)과 단서(`hint`)를 그대로 넘긴다. */
+  /** 🧪 마지막 기획이 **보낸 프롬프트와 받은 응답** (실험실이 읽는다 — DECISIONS #191) */
+  lastPlan: () => lastPlanDebug,
+  /**
+   * 기획 → 조립을 한 번에. **모든 추첨 축을 인자로 열어 둔다** (DECISIONS #191).
+   *
+   * 🧪 카드 실험실(`_verify/card-lab.html`)이 쓰는 입구다 — 팩을 열면 5장·이미지·연출까지
+   *    딸려 와서 한 번에 9분이 걸린다. 한 장만, 그림 없이, 축 하나만 바꿔 보려고 만들었다.
+   * ⚠️ 여기서 축을 추가하면 `planPackCard`의 opts와 **이름이 같아야** 한다 — 다르면
+   *    조용히 기본값으로 떨어진다(규칙 92의 죽은 UI와 같은 사정).
+   */
   async planAndBuild({ concept = '시험체', element = 'nature', rarity = 'rare', cardType = 'unit',
-    role = null, hint = null, ollamaOnline = true } = {}) {
-    const opts = { evolveRole: role, evolveBaseHint: hint, subjectCount: 1 };
-    const args = [concept, element, rarity, cardType, false, ollamaOnline, null, null, 0, '', opts];
+    role = null, hint = null, ollamaOnline = true, packThemeCue = '', ...axes } = {}) {
+    const opts = { evolveRole: role, evolveBaseHint: hint, subjectCount: 1, ...axes };
+    const args = [concept, element, rarity, cardType, false, ollamaOnline, null, null, 0, packThemeCue, opts];
     const plan = await planPackCard(...args);
     return generateSinglePackCardWithAI(...args, plan);
   }

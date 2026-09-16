@@ -13,7 +13,7 @@ import { TRAP_TRIGGERS } from './trap-system.js';
 import { RACE_CONFIG, canHaveRaces } from './races.js';   // 🧬 커스텀 종족 판별용 (races.js는 import 0이라 순환 없음)
 // 🎭 카드군의 컨셉 디자인(커브·타입 성향)은 표 하나에서 나온다 (DECISIONS #182).
 //    config는 archetype-identity를 import하지만 그 반대는 없어서 순환이 아니다.
-import { ARCHETYPE_PLAYSTYLES } from './archetype-identity.js';
+import { ARCHETYPE_PLAYSTYLES, ELEMENT_POLICIES, ELEMENT_OPPOSITES } from './archetype-identity.js';
 import { COST_CURVE_WEIGHTS } from './config.js';
 
 /** 효과 성향 — 타입별 가중치. 소환수는 바닐라·방어·유틸을 합쳐 70%로 "소환수 = 몸"이 되게 한다. */
@@ -355,12 +355,87 @@ export function proposeEffectSchemaLine(large) {
   return `"proposedEffects": [{"name": "없는 효과의 이름", "description": "무엇을 하는 효과인가"}],   // 선택 — 구현에 없는 효과가 필요할 때만`;
 }
 
-/** 아직 없는 효과를 **대놓고 제안**하게 한다 (장부에 쌓여 구현 후보가 된다) */
-export function proposeEffectDirective(large) {
-  if (!large) return '';
+/**
+ * 아직 없는 효과를 **대놓고 제안**하게 한다 (장부에 쌓여 구현 후보가 된다).
+ *
+ * 🐛 처음엔 "쓰고 싶으면 적어라"는 **선택**이었다 — 20장 연속 0건이었다(실측).
+ *    지시문도 스키마 칸도 갖췄는데 모델은 선택 칸을 그냥 비운다. 규칙 197과 같은 사정:
+ *    **고르라고 하면 안 고른다. 코드가 굴려 "이 슬롯은 제안 슬롯이다"라고 말해야 한다.**
+ * @param mode 'off' | 'allow'(선택) | 'require'(이 슬롯은 반드시 하나)
+ */
+export function proposeEffectDirective(large, mode = 'allow') {
+  if (!large || mode === 'off') return '';
+  if (mode === 'require') {
+    return `\n- 🆕 **이 카드는 "제안 슬롯"이다 (시스템이 정했다).** "proposedEffects"에 지금 엔진에 없는
+  효과를 **정확히 하나** 적어라: [{"name":"영문_키_또는_짧은_이름","description":"무엇을 하는가"}].
+  이 카드의 컨셉에서 자연스럽게 나오는 것으로, **기존 효과 목록으로는 표현할 수 없는** 것을 골라라.
+  ⚠️ 그 효과는 **이번 카드에 적용되지 않는다**(엔진이 아직 모른다). 실제 효과 필드나 설명문에
+     넣지 마라 — 카드에 적힌 것과 동작이 달라진다. 카드 자체는 기존 효과로 완성해라.`;
+  }
   return `\n- 🆕 구현에 없는 효과를 쓰고 싶으면 "proposedEffects"에 [{"name":"…","description":"…"}] 로 적어라.
   그 효과는 **이번 카드에 적용되지 않지만**(엔진이 아직 모른다) 기록되어 다음 구현 후보가 된다.
   ⚠️ 실제 효과 필드나 설명문에는 넣지 마라 — 카드에 적힌 것과 동작이 달라진다.`;
+}
+
+/** 팩당 제안 슬롯은 **한 칸**이다 (창작 슬롯 #93과 같은 처방 — 도배하면 장부가 쓰레기가 된다) */
+export const PACK_PROPOSE_SLOT_CHANCE = 1.0;
+
+// ═══════════════════════════════════════════════════════════════════
+// 🎨 새 카드군의 **속성 정책**도 코드가 굴린다 (DECISIONS #190)
+//
+// 유저 지적: *"그러면 멀티 속성 카드군 같은 것도 좀 생각해야 하는 거 아니야?
+//   내가 전에 만들라고 했던 것 같은데?"*
+//
+// 기능은 있었다 — `ELEMENT_POLICIES`(mono·dual·multi)와 `elements[]`, 그리고 다속성
+// 카드군에 맞춘 추첨 가중(#171)까지. 🐛 그런데 **LLM이 만든 카드군 4개가 전부 mono**였다.
+// 기본 카드군 8개 중 둘(보옥수·엘리멘틀 히어로)만 multi인데 그건 손으로 쓴 것이다.
+// 원인은 늘 같다: `elementPolicy`가 **메뉴**라서 모델이 가장 단순한 것을 고른다(규칙 197).
+//
+// 부작용도 실측됐다 — 새 카드군 넷 중 물 둘·번개 둘로 **속성이 몰렸다.** 단일 속성만
+// 나오면 카드군이 늘어도 속성 칸은 여섯 개뿐이라 컨셉이 겹칠 수밖에 없다.
+// ═══════════════════════════════════════════════════════════════════
+
+/** 단일이 여전히 다수다 — 정체성이 가장 뚜렷하고 연계도 설계하기 쉽다 */
+const ELEMENT_POLICY_WEIGHTS = { mono: 60, dual: 30, multi: 10 };
+
+export function rollElementPolicy(rng = Math.random) {
+  return weightedPick(ELEMENT_POLICY_WEIGHTS, rng);
+}
+
+/**
+ * 🎨 그 정책에 맞는 **실제 속성 집합**을 굴린다.
+ *
+ * @param primary 이 슬롯이 이미 뽑은 대표 속성 (이름·일러스트가 여기 맞춰져 있다)
+ * @param pool    고를 수 있는 속성 전부
+ * ⚠️ dual은 **상극을 피한다**(`ELEMENT_OPPOSITES`) — 넣어 봐야 `sanitizeElementPolicy`가
+ *    떼어 내서 조용히 mono가 된다. 버릴 값을 굴리면 분포가 거짓말이 된다.
+ */
+export function rollElementSet(policy, primary, pool = [], rng = Math.random) {
+  const all = (pool && pool.length) ? pool.slice() : Object.keys(ELEMENT_OPPOSITES);
+  if (policy === 'multi') return all;
+  if (policy !== 'dual') return [primary];
+  const 상극 = ELEMENT_OPPOSITES[primary];
+  const 후보 = all.filter(e => e !== primary && e !== 상극);
+  if (!후보.length) return [primary];
+  return [primary, 후보[Math.floor(rng() * 후보.length)]];
+}
+
+/** 속성 정책을 LLM에게 **사실로** 알린다 (고르라고 하지 않는다 — 규칙 197) */
+export function elementPolicyDirective(policy, elements = []) {
+  const spec = ELEMENT_POLICIES[policy] || ELEMENT_POLICIES.mono;
+  const 목록 = elements.join(', ');
+  const base = `- 🎨 이 카드군의 속성 정책은 **${spec.label}**이다 (시스템이 정했다).\n`
+    + `  · "elementPolicy": "${policy}", "elements": [${elements.map(e => `"${e}"`).join(', ')}]\n`;
+  if (policy === 'mono') return base + `  · 한 속성(${목록})으로만 구성된다.`;
+  if (policy === 'dual') {
+    return base
+      + `  · **두 속성(${목록})을 함께 다루는 카드군**이다 — 둘 중 하나만 있는 것이 아니라\n`
+      + `    두 힘이 만나는 지점이 이 카드군의 정체성이다. 컨셉과 이름에 그 만남이 보여야 한다.\n`
+      + `    (예: 번개+자연 = 폭풍우 숲, 어둠+불 = 지옥불 / ❌ "번개 기사단"처럼 한쪽만 말하는 이름)`;
+  }
+  return base
+    + `  · **여섯 속성을 모두 아우르는 카드군**이다 (엘리멘틀 히어로 같은 구성).\n`
+    + `    속성마다 다른 얼굴을 가진 한 집단이고, **속성 전환·조합 자체가 컨셉**이어야 한다.`;
 }
 
 export function rollEvolveCondition(rng = Math.random) {

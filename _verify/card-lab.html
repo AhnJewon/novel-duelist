@@ -1,0 +1,237 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>카드 실험실 — Novel Duelist</title>
+<!--
+  🧪 카드 생성 **실험실** (DECISIONS #191)
+
+  왜 만들었나. 카드 생성 쪽을 고칠 때마다 카드팩을 열어 확인했는데, 팩은 5장 + 이미지 +
+  연출까지 한 세트라 **31B 기준 한 번에 9~10분**이 걸린다. 축 하나(속성 정책·키워드 개수·
+  제안 슬롯…)를 바꿔 보려고 그걸 다 기다렸다.
+
+  여기서는 **한 장만, 그림 없이, 축을 직접 지정해서** 만든다. 그리고 실제로 나간
+  프롬프트와 LLM 원문 응답을 그대로 보여 준다 — 지금까지 못 보던 것이 그 둘이다.
+
+  ⚠️ 이 페이지는 **저장하지 않는다.** 만든 카드는 화면에만 있고 보관함·카드군 DB에
+     남지 않는다 (카드군 등록만은 생성 경로가 하므로 "정리" 버튼을 둔다).
+  ⚠️ `_verify/`는 게임에 로드되지 않는다. 여기에 규칙을 새로 쓰지 말고 `js/`를 부를 것.
+-->
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#0b1020; color:#e6ebff; font:13px/1.6 system-ui, sans-serif; }
+  header { padding:12px 16px; background:#141b33; border-bottom:1px solid #26304f; }
+  h1 { margin:0; font-size:15px; } h1 small { color:#8f9ac0; font-weight:400; }
+  main { display:grid; grid-template-columns: 320px 1fr; gap:16px; padding:16px; align-items:start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  fieldset { border:1px solid #26304f; border-radius:8px; margin:0 0 12px; padding:10px 12px; }
+  legend { color:#9fb0ff; font-weight:600; padding:0 6px; }
+  label { display:block; margin:6px 0 2px; color:#aab4d8; }
+  input, select, textarea { width:100%; box-sizing:border-box; background:#0f1730; color:#e6ebff;
+    border:1px solid #2d3860; border-radius:6px; padding:5px 7px; font:inherit; }
+  button { background:#3b5bdb; color:#fff; border:0; border-radius:6px; padding:9px 14px;
+    font:600 13px system-ui; cursor:pointer; }
+  button.ghost { background:#26304f; }
+  button:disabled { opacity:.5; cursor:progress; }
+  pre { background:#0f1730; border:1px solid #26304f; border-radius:8px; padding:10px;
+    overflow:auto; max-height:46vh; white-space:pre-wrap; word-break:break-word; margin:0 0 12px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row > * { flex:1; }
+  .status { color:#ffd479; margin:8px 0; min-height:1.4em; }
+  .card-box { background:#0f1730; border:1px solid #26304f; border-radius:8px; padding:12px; margin-bottom:12px; }
+  .k { color:#8f9ac0; } .v { color:#e6ebff; }
+  h3 { margin:14px 0 6px; font-size:13px; color:#9fb0ff; }
+</style>
+
+<header>
+  <h1>🧪 카드 실험실 <small>— 한 장만, 그림 없이, 축을 지정해서. 저장하지 않습니다.</small></h1>
+</header>
+
+<main>
+  <div>
+    <fieldset>
+      <legend>기본</legend>
+      <label>컨셉 (프롬프트 소재)</label><input id="concept" value="시험체">
+      <div class="row">
+        <div><label>속성</label><select id="element"></select></div>
+        <div><label>등급</label><select id="rarity"></select></div>
+      </div>
+      <div class="row">
+        <div><label>카드 타입</label><select id="cardType"></select></div>
+        <div><label>개체 수</label><input id="subjectCount" type="number" min="0" max="4" value="1"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>소속</legend>
+      <label>모드</label>
+      <select id="archMode">
+        <option value="pin">기존 카드군에 소속</option>
+        <option value="new">새 카드군 창설</option>
+        <option value="generic">범용 (소속 없음)</option>
+      </select>
+      <div id="pinWrap"><label>카드군</label><select id="pinned"></select></div>
+      <div id="newWrap" style="display:none">
+        <label>이름 키워드 개수</label>
+        <select id="kwCount"><option value="">추첨</option><option>1</option><option>2</option><option>3</option></select>
+        <label>속성 정책</label>
+        <select id="elemPolicy"><option value="">추첨</option><option value="mono">mono 단일</option><option value="dual">dual 이중</option><option value="multi">multi 다속성</option></select>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>설계 축</legend>
+      <label>효과 성향</label>
+      <select id="effectRole"><option value="">추첨</option><option>vanilla</option><option>defensive</option><option>utility</option><option>offensive</option></select>
+      <label>종족</label><select id="race"></select>
+      <label>진화 조건 (소환수만)</label><select id="evolveCond"></select>
+      <label>효과 제안 슬롯</label>
+      <select id="proposeMode"><option value="allow">선택 (기본)</option><option value="require">반드시 하나 제안</option><option value="off">끔</option></select>
+    </fieldset>
+
+    <div class="row">
+      <button id="go">카드 생성</button>
+      <button id="clean" class="ghost">카드군 정리</button>
+    </div>
+    <div class="status" id="status"></div>
+    <div style="color:#8f9ac0">모델: <span id="model">?</span> · 등급: <span id="tier">?</span></div>
+  </div>
+
+  <div>
+    <div class="card-box" id="card">아직 만든 카드가 없습니다.</div>
+    <h3>📤 실제로 보낸 프롬프트</h3><pre id="prompt">—</pre>
+    <h3>📥 LLM 원문 응답</h3><pre id="resp">—</pre>
+    <h3>🗒️ 효과 요청 장부</h3><pre id="ledger">—</pre>
+  </div>
+</main>
+
+<script type="module">
+// ⚠️ `?v=`를 붙이지 않는다 — 붙이면 모듈이 두 벌이 되어 state가 갈라진다 (규칙 245).
+import { state } from '/js/storage.js';
+import { loadInitialData } from '/js/storage.js';
+import * as CP from '/js/card-pack.js';
+import * as AI from '/js/archetype-identity.js';
+import * as DR from '/js/card-design-roll.js';
+import * as LP from '/js/llm-providers.js';
+import * as ER from '/js/effect-requests.js';
+import { RACE_CONFIG } from '/js/races.js';
+import { ELEMENT_CONFIG, RARITY_BALANCE_CAPS } from '/js/config.js';
+import { checkOllamaOnline } from '/js/ai-service.js';
+
+const $ = (id) => document.getElementById(id);
+const say = (t) => { $('status').textContent = t; };
+const opt = (sel, list, blank) => {
+  sel.innerHTML = (blank ? `<option value="">${blank}</option>` : '')
+    + list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+};
+
+// ⚠️ 부팅 순서는 `main.js`와 같아야 한다 — 카드군·종족·장부는 각자 자기 로더가 있다.
+//    🐛 `loadInitialData()`만 부르면 카드군 목록이 **빈 채**로 뜬다 (실측: 소속 셀렉트 0개).
+const { loadArchetypes } = await import('/js/archetype-service.js');
+const { loadCustomRaces } = await import('/js/race-service.js');
+await loadInitialData();
+await loadArchetypes();
+await loadCustomRaces();
+await ER.loadEffectRequests();
+
+opt($('element'), Object.entries(ELEMENT_CONFIG).map(([k, v]) => [k, `${v.icon || ''} ${v.name || k}`]));
+opt($('rarity'), Object.keys(RARITY_BALANCE_CAPS).map(k => [k, k]));
+opt($('cardType'), [['unit','소환수'],['spell','마법'],['trap','함정'],['structure','건축물/필드']]);
+opt($('race'), Object.entries(RACE_CONFIG).map(([k, v]) => [k, `${v.icon || ''} ${v.name}`]), '추첨');
+// ⏳ 진화 조건은 연계 발동조건 표에서 파생한다 — 손으로 적지 않는다 (규칙 199·254)
+opt($('evolveCond'), Object.entries(AI.COMBO_TRIGGERS).filter(([k]) => k !== 'boardEmpty')
+  .map(([k, v]) => [k, `${k} — ${v.label || ''}`]), '없음');
+const arcs = () => (state.archetypesList || []);
+const fillArcs = () => opt($('pinned'), arcs().map(a => [a.id, `${a.name} (${(a.elements||[a.element]).join('/')})`]));
+fillArcs();
+
+$('archMode').onchange = () => {
+  const m = $('archMode').value;
+  $('pinWrap').style.display = m === 'pin' ? '' : 'none';
+  $('newWrap').style.display = m === 'new' ? '' : 'none';
+};
+
+const tier = () => LP.modelTier(state.settings, state._effectiveLlmModel);
+$('model').textContent = state._effectiveLlmModel || state.settings.llmModel || '?';
+$('tier').textContent = tier();
+
+const showLedger = () => {
+  const rows = ER.readEffectRequests();
+  $('ledger').textContent = rows.length
+    ? rows.map(e => `${e.count}회  ${e.label}  [${e.sources.join(',')}]\n      ${(e.samples[0] && (e.samples[0].note || e.samples[0].value)) || ''}`).join('\n')
+    : '(비어 있음)';
+};
+showLedger();
+
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  const t0 = Date.now();
+  say('🤖 기획 중…');
+  const before = arcs().length;
+  try {
+    const online = await checkOllamaOnline(4000);
+    if (!online) { say('⚠️ 메인 LLM에 닿지 않습니다 (목업으로 떨어집니다)'); }
+
+    const mode = $('archMode').value;
+    const pinned = mode === 'pin' ? arcs().find(a => a.id === $('pinned').value) : null;
+    const policy = $('elemPolicy').value || (mode === 'new' ? DR.rollElementPolicy() : null);
+    const element = $('element').value;
+
+    const card = await CP.__test.planAndBuild({
+      concept: $('concept').value || '시험체',
+      element, rarity: $('rarity').value, cardType: $('cardType').value,
+      ollamaOnline: online,
+      newArchetype: mode === 'new',
+      forceGeneric: mode === 'generic',
+      pinnedArchetype: pinned || null,
+      subjectCount: Number($('subjectCount').value) || 1,
+      effectRole: $('effectRole').value || DR.rollEffectRole($('cardType').value),
+      packRolledRace: $('race').value || null,
+      evolveCondition: $('evolveCond').value || null,
+      proposeMode: $('proposeMode').value,
+      elementPolicy: mode === 'new' ? policy : null,
+      elementSet: mode === 'new' ? DR.rollElementSet(policy, element, Object.keys(ELEMENT_CONFIG)) : []
+    });
+
+    const dbg = CP.__test.lastPlan() || {};
+    $('prompt').textContent = dbg.prompt || '(프롬프트를 못 받았습니다 — 중복 카드나 오프라인 경로일 수 있습니다)';
+    $('resp').textContent = dbg.response ? JSON.stringify(dbg.response, null, 1) : '(없음)';
+
+    const sk = (card && card.skill) || {};
+    $('card').innerHTML = card ? `
+      <div><span class="k">이름</span> <b class="v">${card.name || '?'}</b>
+        · <span class="k">${card.cardType}</span> · <span class="k">${card.rarity}</span>
+        · <span class="k">${card.cost}마나</span> ${card.attack != null ? `· <span class="k">${card.attack}/${card.defense}/${card.hp}</span>` : ''}</div>
+      <div><span class="k">소속</span> ${card.themeName || '범용'} ${card.themeKeyword ? `[${card.themeKeyword}]` : ''}</div>
+      <div><span class="k">종족</span> ${(card.races || []).join(', ') || '—'} · <span class="k">속성</span> ${card.element}</div>
+      <div><span class="k">효과</span> ${sk.description || '(바닐라)'}</div>
+      ${card.evolvesTo ? `<div><span class="k">진화</span> ${card.evolveCondition || ''} → ${card.evolvesTo}</div>` : ''}
+      <div><span class="k">플레이버</span> ${card.flavorText || sk.flavorText || '—'}</div>
+    ` : '(생성 실패)';
+
+    const 늘어남 = arcs().length - before;
+    if (늘어남 > 0) fillArcs();
+    say(`✅ ${((Date.now() - t0) / 1000).toFixed(1)}초${늘어남 > 0 ? ` · 카드군 ${늘어남}개 새로 등록됨 (정리 버튼으로 지울 수 있습니다)` : ''}`);
+    showLedger();
+  } catch (e) {
+    say('❌ ' + (e.message || e));
+    console.error(e);
+  } finally {
+    $('go').disabled = false;
+  }
+};
+
+// 🧹 실험실이 만든 카드군을 지운다. 기본 카드군(createdAt 없음)은 건드리지 않는다.
+//    ⚠️ 어느 것이 실험실 것인지 **확실히 알 수 없다** — 만든 시각으로만 고른다.
+$('clean').onclick = async () => {
+  const cutoff = Date.now() - 60 * 60 * 1000;   // 최근 1시간
+  const 지울것 = arcs().filter(a => a.createdAt && Date.parse(a.createdAt) > cutoff);
+  if (!지울것.length) { say('지울 것이 없습니다 (최근 1시간 내 생성된 카드군만 대상)'); return; }
+  if (!confirm(`최근 1시간 내 만들어진 카드군 ${지울것.length}개를 지웁니다:\n\n`
+    + 지울것.map(a => '· ' + a.name).join('\n')
+    + '\n\n⚠️ 팩에서 정상적으로 만든 것도 섞여 있을 수 있습니다.')) return;
+  const { saveArchetypesToStorage } = await import('/js/archetype-service.js');
+  state.archetypesList = arcs().filter(a => !지울것.includes(a));
+  await saveArchetypesToStorage();
+  fillArcs();
+  say(`🧹 ${지울것.length}개 지웠습니다.`);
+};
+</script>

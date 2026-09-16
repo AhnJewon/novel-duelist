@@ -4,9 +4,12 @@
 // 비워둔 항목만 LLM이 정한다. 지정한 값도 파워 예산 검증은 그대로 거친다.
 
 import { ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
-import { comboStatusList, describeStatusAxis, readThemeKeywords } from './archetype-identity.js';
+import { comboStatusList, describeStatusAxis, readThemeKeywords,
+         ARCHETYPE_PLAYSTYLES, COMBO_TRIGGERS } from './archetype-identity.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
+import { CARD_SEXES } from './card-sex.js';   // ⚥ 성별 표 (DECISIONS #140)
+import { state } from './storage.js';         // 🧬 진화형·합체 재료 후보 = 보유 카드
 
 /**
  * 🎛️ 연성소 세부 커스터마이즈 값 수집.
@@ -23,6 +26,14 @@ export function readCustomOverrides() {
     if (s === null) return null;
     const num = parseInt(s, 10);
     return Number.isFinite(num) ? num : null;
+  };
+  // 🔤 쉼표로 나눈 목록 칸. 빈 칸은 null(= AI가 정한다)이고 빈 배열이 아니다 —
+  //    빈 배열은 "아무것도 없음을 지정했다"로 읽혀 강제 단계에서 값을 지운다.
+  const list = (id, cap = 3) => {
+    const s = v(id);
+    if (s === null) return null;
+    const arr = s.split(',').map(x => x.trim()).filter(Boolean).slice(0, cap);
+    return arr.length ? arr : null;
   };
 
   return {
@@ -57,6 +68,21 @@ export function readCustomOverrides() {
     trapTrigger: v('custom-trap-trigger'),
     trapCondition: v('custom-trap-condition'),
     effectDesc: v('custom-effect-desc'),
+    // ── 🆕 연성소 확장 (DECISIONS #193) — 팩이 굴리는 축을 유저도 지정할 수 있게 열었다.
+    //    규칙 105: 읽기(여기) · 지시(customOverridesToPrompt) · 강제(applyCustomOverrides) 셋이 한 쌍이다.
+    //    비운 칸은 전부 null → "AI/추첨이 정한다"는 뜻이다 (DECISIONS #98).
+    themeKeywords: list('custom-theme-keywords'),      // 🏷️ 이름 키워드 여러 개 (#152·#181)
+    themeConcept: v('custom-theme-concept'),           // 📝 카드군 자연어 컨셉 (#183)
+    elementPolicy: v('custom-element-policy'),         // 🎨 속성 정책 (#190)
+    playstyle: v('custom-playstyle'),                  // 🎭 덱 성격 (기계용 요약)
+    effectRole: v('custom-effect-role'),               // ⚔️ 효과 성향 (#102)
+    subjectCount: n('custom-subject-count'),           // 👥 그림의 인원 수 (#113)
+    sex: v('custom-sex'),                              // ⚥ 성별 = 숙주 가능 여부 (#140)
+    newRace: v('custom-new-race'),                     // 🧬 새 종족 창설 (#108)
+    evolvesTo: v('custom-evolves-to'),                 // 🧬 진화형 (#176)
+    evolveCondition: v('custom-evolve-condition'),     // ⏳ 진화 조건 (#179)
+    fusionMaterials: list('custom-fusion-materials')   // 🔩 합체 재료 (#180)
+    ,
     // ⚖️ 예산 초과 허용 — 요구한 효과를 깎지 않고, 마나 상한을 넘는 초과분은 가루로 결제 (DECISIONS #100)
     allowOverBudget: !!(document.getElementById('custom-allow-over') && document.getElementById('custom-allow-over').checked)
   };
@@ -99,6 +125,30 @@ export function customOverridesToPrompt(o) {
   if (o.effectDesc) lines.push(`- 카드 효과는 이 요구를 **반드시 구현**할 것 (설명문이 아니라 skill의 효과 필드에 수치로): "${o.effectDesc}". 여러 효과를 적었으면 전부 넣는다 — 예산은 시스템이 마나로 정산한다.`);
   if (o.allowOverBudget) lines.push(`- 예산 초과가 허용된 카드다: 효과 개수·크기를 "1~2개로 절제"하지 말고 요구를 그대로 담을 것. 마나·가루 정산은 시스템이 한다.`);
 
+  // ── 🆕 연성소 확장 (DECISIONS #193). 지시는 여기, 강제는 `applyCustomOverrides`다.
+  if (o.themeKeywords) {
+    lines.push(`- 이 카드군의 이름 키워드는 **${o.themeKeywords.join(' · ')}** 다 — "themeKeywords"에 그대로 넣고 "themeKeyword"에는 첫째를 쓸 것.`);
+  }
+  if (o.themeConcept) lines.push(`- 카드군 컨셉("themeConcept")은 이것이다: "${o.themeConcept}" — 카드를 이 컨셉 안의 한 장으로 설계할 것.`);
+  if (o.elementPolicy) lines.push(`- 카드군 속성 정책("elementPolicy")은 "${o.elementPolicy}"로 할 것.`);
+  if (o.playstyle) lines.push(`- 카드군 덱 성격("themePlaystyle")은 "${o.playstyle}"로 할 것.`);
+  if (o.subjectCount != null) lines.push(`- 그림에 등장하는 인원은 **${o.subjectCount}명**이다 — "visualSeeds"를 그 인원에 맞춰 쓸 것.`);
+  if (o.sex) lines.push(`- 이 카드의 성별("sex")은 "${o.sex}"다.`);
+  if (o.newRace) lines.push(`- 이 카드는 **새 종족 "${o.newRace}"**를 창설한다. "newRace"에 이름·특징을 적고 "races"에도 넣을 것.`);
+  // 🧬 진화·합체는 **이름으로 가리키는 링크**다 (규칙 251·#180). 이름을 지어내지 말라고 못 박는다.
+  if (o.evolvesTo) {
+    lines.push(`- 이 카드는 **[${o.evolvesTo}]로 진화**한다. "evolvesTo": "${o.evolvesTo}" 를 그대로 쓰고, 이름을 바꾸거나 새로 짓지 말 것.`);
+  }
+  if (o.evolveCondition) lines.push(`- 진화 조건("evolveCondition")은 "${o.evolveCondition}"이다.`);
+  if (o.fusionMaterials) {
+    lines.push(`- 이 카드는 **합체체**다. 전장에 [${o.fusionMaterials.join('], [')}]가 있어야 낼 수 있다 — "fusionMaterials"에 그 이름들을 그대로 쓸 것 (새 이름을 짓지 말 것).`);
+  }
+  if (o.effectRole) {
+    // ⚠️ 성향 문구는 `card-design-roll`이 소유한다 — 여기서 다시 쓰면 갈라진다(규칙 26).
+    //    여기서는 "유저가 정했다"는 사실만 알리고, 실제 지시문은 호출부가 붙인다.
+    lines.push(`- 효과 성향은 **${o.effectRole}**로 유저가 지정했다 (아래 성향 지시문을 따를 것).`);
+  }
+
   if (lines.length === 0) return '';
   return `\n🎛️ 사용자 지정 (반드시 지킬 것):\n${lines.join('\n')}\n`;
 }
@@ -133,6 +183,25 @@ export function applyCustomOverrides(data, o) {
   }
   if (o.themeName) out.themeName = o.themeName;
   if (o.themeKeyword) out.themeKeyword = o.themeKeyword;
+  // ── 🆕 연성소 확장 강제 (DECISIONS #193). 프롬프트로만 말하면 모델이 흘린다(규칙 105).
+  if (o.themeKeywords) {
+    // 🏷️ 대표는 목록의 **첫째**다 — `sanitizeThemeKeywords`와 같은 약속이어야 화면과 규칙이 안 갈린다(규칙 206).
+    out.themeKeywords = o.themeKeywords;
+    if (!o.themeKeyword) out.themeKeyword = o.themeKeywords[0];
+  }
+  if (o.themeConcept) out.themeConcept = o.themeConcept;
+  if (o.elementPolicy) out.elementPolicy = o.elementPolicy;
+  if (o.playstyle) out.themePlaystyle = o.playstyle;
+  if (o.subjectCount !== null) out.subjectCount = o.subjectCount;
+  if (o.sex) out.sex = o.sex;
+  if (o.newRace) out.newRace = o.newRace;
+  // 🧬 진화·합체 링크는 **코드가 박는다** (규칙 251) — 이름 교정 세 곳을 지나도 살아남아야 한다.
+  //    ⚠️ `evolveCondition`은 `evolvesTo`와 **한 쌍**이다 (규칙 255) — 짝 없이 넣으면 sanitize가 지운다.
+  if (o.evolvesTo) {
+    out.evolvesTo = o.evolvesTo;
+    if (o.evolveCondition) out.evolveCondition = o.evolveCondition;
+  }
+  if (o.fusionMaterials) out.fusionMaterials = o.fusionMaterials;
   if (o.rarity) out.rarity = o.rarity;
   if (o.cost !== null) out.cost = o.cost;
   if (o.attack !== null) out.attack = o.attack;
@@ -199,6 +268,45 @@ export function refreshComboActionOptions() {
       return `<option value="${t}">${s.icon} ${escapeHtml(s.name)} — ${escapeHtml(describeStatusAxis(t))}</option>`;
     }).join('');
   if (keepSt && [...stSel.options].some(o => o.value === keepSt)) stSel.value = keepSt;
+
+  refreshExtendedForgeOptions();
+}
+
+/**
+ * 🎛️ 확장 칸들도 **표에서** 채운다 (DECISIONS #193).
+ *
+ * ⚠️ option을 index.html에 손으로 적지 마세요 — 표에 항목을 더해도 연성소에서는 못 고르는
+ *    죽은 UI가 됩니다 (규칙 92·168·199, 연계 액션에서 이미 한 번 겪었습니다).
+ */
+export function refreshExtendedForgeOptions() {
+  const fill = (id, entries, blank) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const keep = sel.value;
+    sel.innerHTML = `<option value="">${blank}</option>`
+      + entries.map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join('');
+    if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+  };
+
+  fill('custom-playstyle',
+    Object.entries(ARCHETYPE_PLAYSTYLES).map(([k, p]) => [k, `${p.label} — ${p.short}`]),
+    '덱 성격: AI 결정');
+  // ⚥ 화면에는 4분류를 그대로 보인다 — 연성소는 유저가 정확히 지정하는 곳이다 (#140).
+  fill('custom-sex',
+    Object.entries(CARD_SEXES).map(([k, s]) => [k, `${s.icon} ${s.name} — ${String(s.desc).split('**').join('')}`]),
+    '성별: AI 결정');
+  // ⏳ 진화 조건은 연계 발동조건 표를 재사용한다. `boardEmpty`만 못 쓴다 (규칙 254).
+  fill('custom-evolve-condition',
+    Object.entries(COMBO_TRIGGERS).filter(([k]) => k !== 'boardEmpty').map(([k, t]) => [k, t.label || k]),
+    '진화 조건: 없음');
+
+  // 🧬🔩 진화형·합체 재료는 **보유 카드 이름**이어야 링크가 산다 (#180: id는 팩마다 새로 생긴다)
+  const dl = document.getElementById('owned-card-names');
+  if (dl) {
+    dl.innerHTML = (state.cardsCollection || [])
+      .filter(c => (c.cardType || 'unit') === 'unit')
+      .map(c => `<option value="${escapeHtml(c.name)}">`).join('');
+  }
 }
 
 export function refreshCustomThemeOptions(archetypes = []) {
