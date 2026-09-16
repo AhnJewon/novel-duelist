@@ -364,7 +364,11 @@ export async function callOllamaChat({ messages, model = null, temperature = 0.7
         // 🧠 생각(think:true)은 **제한 없음**(-1) — 심층 추론의 설계다. 상한은 timeoutMs(기본 300초)만.
         //    🐛 예전엔 1500이었다 — Qwen3.5-4B는 생각만 3천 토큰을 넘겨 본문을 쓰기 전에 잘렸다 (DECISIONS #96).
         //    JSON은 생각을 끄므로 예산 전부가 본문이다. 보스 연성(콤보 3패턴)처럼 긴 JSON도 1024를 넘길 수 있어 2048.
-        num_predict: (think === true) ? -1 : 2048,
+        //    🐛 2048도 모자랐다 (DECISIONS #200): 새 카드군 응답에 컨셉 2~4문장(#183) ·
+        //       갈래 6개(#199) · 연계 설명 · visualSeeds · flavorText가 함께 들어가면서 넘겼다.
+        //       잘린 JSON은 조용히 폴백 카드가 됐다. **상한이지 목표가 아니므로** 올려도
+        //       평소 비용은 그대로다 — 모델이 실제로 더 쓸 때만 시간이 는다.
+        num_predict: (think === true) ? -1 : 4096,
         stop: STOP_TOKENS
       }
     };
@@ -416,6 +420,18 @@ export async function callOllamaChat({ messages, model = null, temperature = 0.7
 
     let raw = (data.message && data.message.content) ? data.message.content.trim() : '';
     if (!raw && data.response) raw = data.response.trim();
+
+    // ✂️ **예산에서 잘렸으면 반드시 말한다** (DECISIONS #200).
+    //    🐛 실기에서 새 카드군 응답이 2048 토큰에서 잘렸는데 **아무 말 없이** 넘어갔다.
+    //       잘린 JSON에서 추출기가 중첩된 `statusEffect` 조각(`{type,duration,value}`)을 건져
+    //       "카드"로 돌려줬고, 조립부는 그걸 받아 **컨셉 이름 그대로의 폴백 카드**를 만들었다.
+    //       모델은 멀쩡한 기획을 세웠는데(추론 로그에 다 있다) 결과만 쓰레기였고 조용했다.
+    //    ⚠️ 조용한 실패는 원인을 추측하게 만든다 (규칙 193·196).
+    if (data.done_reason === 'length') {
+      console.warn(`[LLM] ✂️ 응답이 토큰 예산에서 잘렸습니다 (num_predict). `
+        + `본문 ${raw.length}자 · 생각 ${thinkingText.length}자 — JSON이 불완전할 수 있습니다.`);
+      window.__lastTruncated = { at: new Date().toISOString(), rawLen: raw.length, thinkLen: thinkingText.length };
+    }
 
     // format이 없으면 자유 텍스트를 그대로 반환 (추론 1단계 등).
     // 🐛 예전엔 thinking을 **우선** 돌려줬다 — 모델이 생각을 끝내고 정리해 쓴 본문(진짜 기획안)을 버리고

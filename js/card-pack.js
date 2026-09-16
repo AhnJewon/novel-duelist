@@ -34,7 +34,7 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, PACK_PROPOSE_SLOT_CHANCE,
          rollElementPolicy, rollElementSet, elementPolicyDirective,
-         rollKeywordInName, keywordInNameDirective, rollKeywordVariantAxis, keywordVariantDirective } from './card-design-roll.js';
+         rollKeywordInName, keywordInNameDirective, rollKeywordVariantAxis, keywordVariantDirective, newArchetypeNameDirective } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { readProposedEffects } from './card-validator.js';   // 🗒️ 제안된 효과 읽기 (DECISIONS #191)
@@ -776,7 +776,7 @@ ${themeKeywordCountDirective(themeKeywordCount)}
 - 새 이름·키워드는 위 목록의 이름·키워드와 **겹치거나 변형이면 안 된다** (예: "홍련"이 있으면 "홍련 기사단"·"붉은 연꽃" 금지).
 - 컨셉은 위 목록과 뚜렷이 구별되는 새 세계관(종족·조직·현상·유물)으로 잡을 것.
 - "themeConcept", "themePlaystyle", "themeComboAction", "themeComboDesc"를 모두 채울 것 (신규 카드군 필수 항목).
-${elementPolicyDirective(elementPolicy, elementSet)}${keywordVariantDirective(keywordVariantAxis, elementSet)}
+${elementPolicyDirective(elementPolicy, elementSet)}${keywordVariantDirective(keywordVariantAxis, elementSet)}${newArchetypeNameDirective(keywordVariantAxis === 'element' && elementSet.length >= 2, element)}
 - 📝 **"themeConcept"에 이 카드군이 무엇인지 자연어 2~4문장으로 써라.** 이 글이 카드군의 정체성이고,
   앞으로 이 카드군의 카드를 만들 때마다 그대로 다시 읽힌다 — 여기 적은 것이 곧 다음 카드들이다.
   담을 것: ① 어떤 존재들인가 ② 덱으로서 무엇을 하는가 ③ 카드끼리 **어떻게 시너지를 내는가**
@@ -1112,6 +1112,16 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
   // 📖 기획 결과 읽기 — **여기부터가 조립**이다 (공유 상태를 쓴다).
   if (cardJson) {
     try {
+      // 🚨 **기획이 쓸 만한가**를 먼저 본다 (DECISIONS #200).
+      //    🐛 응답이 토큰 예산에서 잘리면 추출기가 중첩 조각(`{type,duration,value}`)을 건져
+      //       "카드"로 돌려준다. 그대로 조립하면 **컨셉 이름 그대로의 폴백 카드**가 나오는데
+      //       아무도 아무 말을 안 했다 — 모델은 멀쩡한 기획을 세웠는데 결과만 쓰레기였다.
+      //    ⚠️ 여기서 되살릴 방법은 없다(정보가 잘려 나갔다). 할 수 있는 것은 **말하는 것**뿐이다.
+      if (!cardJson.name) {
+        console.warn(`[카드팩] 🚨 LLM 기획에 카드 이름이 없다 — 응답이 잘렸거나 조각만 건졌다. `
+          + `폴백으로 진행한다 (컨셉: "${baseConcept}", 받은 키: ${Object.keys(cardJson).join(',') || '없음'}).`
+          + (window.__lastTruncated ? ' ✂️ 직전 응답이 토큰 예산에서 잘렸다 — num_predict를 의심하라.' : ''));
+      }
       if (cardJson.name) cardName = cardJson.name;
       // 🏷️ 시각 프롬프트: LLM이 준 영어 핵심 키워드를 태그 제네레이터가 확장
       visualPrompt = buildVisualPromptFromCard({

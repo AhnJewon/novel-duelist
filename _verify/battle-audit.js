@@ -7057,6 +7057,37 @@ async function suiteEffectRequests() {
       check(S, '창설 프롬프트가 그 지시문을 부른다', /keywordVariantDirective\(/.test(packSrc));
       check(S, '스키마에 keywordVariants 칸이 있다', /"keywordVariants"/.test(packSrc), '칸이 없으면 모델이 안 준다(#189)');
       check(S, '조립부가 응답의 keywordVariants를 읽는다', /keywordVariants:\s*cardJson\.keywordVariants/.test(packSrc));
+
+      // ✂️ **잘린 응답은 조용히 넘어가면 안 된다** (DECISIONS #200)
+      //    🐛 실기에서 새 카드군 응답이 num_predict 2048에서 잘렸고, 추출기가 중첩
+      //       `statusEffect` 조각을 "카드"로 건져 컨셉 이름 그대로의 폴백 카드가 나왔다.
+      //       모델은 멀쩡한 기획을 세웠는데(추론 로그에 다 있다) 결과만 쓰레기였고 **조용했다**.
+      const aiSrc = await fetch('/js/ai-service.js', { cache: 'reload' }).then(r => r.text());
+      check(S, '토큰 예산에서 잘리면 알린다', /done_reason === 'length'/.test(aiSrc), '잘림을 감지하지 않는다');
+      check(S, 'JSON 예산이 2048보다 크다',
+        (Number((/num_predict: \(think === true\) \? -1 : (\d+)/.exec(aiSrc) || [])[1]) || 0) > 2048,
+        (/num_predict:[^\n]*/.exec(aiSrc) || [])[0]);
+      check(S, '이름 없는 기획을 조용히 넘기지 않는다',
+        /if \(!cardJson\.name\) \{[\s\S]{0,400}?console\.warn/.test(packSrc), '폴백이 조용하다');
+
+      // 🆕 **창설 슬롯에도 작명 지시가 있어야 한다** (DECISIONS #200)
+      //    🐛 `keywordInNameDirective`는 소속이 못 박힌 슬롯에만 붙어 있었다 — 창설 슬롯은
+      //       키워드를 그 응답에서 짓느라 지시할 값이 없었기 때문이다. 그래서 **카드군을 만든
+      //       첫 카드가 자기 키워드를 안 다는** 일이 생겼다(실측: [천공의 기록서]의 첫 카드).
+      //       값이 없으면 **값을 가리키는 말**로 지시하면 된다.
+      check(S, '창설 슬롯에도 작명 지시가 있다', typeof DR.newArchetypeNameDirective === 'function');
+      if (typeof DR.newArchetypeNameDirective === 'function') {
+        const 갈래있음 = DR.newArchetypeNameDirective(true, 'dark');
+        const 갈래없음 = DR.newArchetypeNameDirective(false, 'dark');
+        check(S, '갈래가 있으면 그 속성의 갈래를 담으라고 한다',
+          /dark/.test(갈래있음) && /갈래/.test(갈래있음), 갈래있음.slice(0, 120));
+        check(S, '갈래가 없으면 themeKeyword를 담으라고 한다',
+          /themeKeyword/.test(갈래없음), 갈래없음.slice(0, 120));
+        // 창설 슬롯은 **늘 담는다** — 첫 카드가 본보기라 확률을 굴리면 뒤따르는 카드가 흉내 낼 것이 없다
+        check(S, '창설 슬롯은 확률을 굴리지 않는다',
+          갈래없음.length > 20 && !/담지 않는다/.test(갈래없음), 갈래없음);
+        check(S, '창설 프롬프트가 그 지시문을 부른다', /newArchetypeNameDirective\(/.test(packSrc));
+      }
       check(S, '비례도 파생형 종류를 센다',
         AI.COMBO_SCALINGS.perKeywordKind.value(8, 판([vs[0].label + '의 A', vs[1].label + '의 B']))
         > AI.COMBO_SCALINGS.perKeywordKind.value(8, 판([vs[0].label + '의 A'])));
