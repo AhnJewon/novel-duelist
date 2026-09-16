@@ -33,13 +33,13 @@ import { battleRng, seedBattleRng, currentBattleSeed } from './rng.js';
 import { TRAP_ZONE_SIZE, checkTraps, canSetTrap, describeTrap, renderTrapZone } from './trap-system.js';
 import {
   createSides, createBuffs, opponentOf, SIDE_PLAYER, SIDE_BOSS,
-  canPlayCard, drawTo, discardRandom, growMana, refreshMinions, describeSide
+  canPlayCard, drawTo, discardRandom, growMana, refreshMinions, describeSide, missingFusionMaterials
 } from './combat-side.js';
 import {
   isPvpActive, sendPvpAction, endMyPvpTurn, getFoeName,
   registerPvpHandlers, slimCardForWire
 } from './pvp-battle.js';
-import { readDirectAttack } from './card-keywords.js';
+import { readDirectAttack, readFusionMaterials } from './card-keywords.js';
 import { SLOT_CAP, THORNS_TURNS, countUnits, countStructures, isStructureEntity, TRANSFORM_TOKEN } from './battle-rules.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
@@ -255,6 +255,8 @@ function helpersFor(side) {
      */
     evolve: (base, opts) => evolveMinion(side, base, opts),
     transformFoe: (target) => transformMinion(other, target),
+    // 🔩 융합 소환 — 내 손패의 합체체를 내 재료로 부른다 (DECISIONS #180)
+    fusionSummon: () => fusionSummonFromHand(side),
     // ⚡ 카드군 연계 충전 — 이 진영의 것만 읽고 쓴다 (overload 연계).
     //    버프에 사는 이유: 전투 전용 상태이므로 저장에 새지 않고, initBattle이 함께 비운다.
     charge: {
@@ -1292,6 +1294,65 @@ export function evolveMinion(side, base, { name = null } = {}) {
 }
 
 /**
+ * 🔩 합체 재료를 **전장에서** 치운다 (DECISIONS #180).
+ * 재료가 없으면 아무 일도 안 한다 — 관문은 `canPlayCard`가 이미 봤다(규칙 49).
+ * ⚠️ 같은 이름이 둘 필요하면 두 장을 치운다(한 장을 두 번 쓰지 않는다).
+ * @returns 치운 이름들
+ */
+function consumeFusionMaterials(side, card) {
+  const 재료 = readFusionMaterials(card);
+  if (재료.length === 0) return [];
+  const 치운것 = [];
+  for (const want of 재료) {
+    const idx = side.minions.findIndex(m => m && (m.cardType || 'unit') === 'unit'
+      && m.currentHp > 0 && String(m.name || '').trim() === want);
+    if (idx < 0) continue;
+    치운것.push(side.minions[idx].name);
+    side.minions.splice(idx, 1);
+  }
+  if (치운것.length > 0) {
+    addBattleLog(`<span class="text-fuchsia-300 font-bold">🔩 [${escapeHtml(치운것.join(' + '))}]을(를) 바쳐 `
+      + `<b>[${escapeHtml(card.name)}]</b> 합체 소환!</span>`);
+  }
+  return 치운것;
+}
+
+/**
+ * 🔩 **융합 소환** — 손패의 합체체를, **전장+손패**의 재료로 부른다 (DECISIONS #180).
+ *
+ * 유저 안의 두 번째 입구다: *"마법이나 함정으로 패나 필드에 있는 특정 카드를 조건으로"*.
+ * 카드 자신의 관문(전장 재료만)보다 **넓다** — 그게 이 주문이 값을 하는 이유다.
+ * ⚠️ 재료 판정은 `missingFusionMaterials` 한 곳을 쓴다(입구는 둘, 판정은 하나).
+ * @returns 소환한 카드, 못 하면 null
+ */
+export function fusionSummonFromHand(side) {
+  const hand = side.hand || [];
+  for (let i = 0; i < hand.length; i++) {
+    const cand = hand[i];
+    const 재료 = readFusionMaterials(cand);
+    if (재료.length === 0) continue;
+    if (countUnits(side.minions) >= side.maxMinions) continue;   // 자리가 없으면 다음 후보
+    const pool = [...side.minions, ...hand.filter((_, j) => j !== i)];
+    if (missingFusionMaterials(pool, 재료).length > 0) continue;
+
+    // 전장에서 먼저 치우고, 모자란 것만 손패에서 치운다 (전장 재료가 더 비싼 자원이다)
+    const 치운것 = consumeFusionMaterials(side, cand);
+    for (const want of 재료) {
+      if (치운것.includes(want)) continue;
+      const hIdx = side.hand.findIndex(c => c !== cand && String(c.name || '').trim() === want);
+      if (hIdx >= 0) { 치운것.push(side.hand[hIdx].name); side.hand.splice(hIdx, 1); }
+    }
+    side.hand = side.hand.filter(c => c !== cand);
+    side.minions.push(makeFieldEntity(side, cand));
+    addBattleLog(`<span class="text-fuchsia-300 font-black">🔩 융합 — [${escapeHtml(치운것.join(' + '))}] ➔ `
+      + `<b>[${escapeHtml(cand.name)}]</b> (이번 턴에는 공격하지 못합니다)</span>`);
+    audio.playSummon();
+    return cand;
+  }
+  return null;
+}
+
+/**
  * ⏳ **조건부 자동 진화** — 턴 시작에 조건을 만족한 소환수 하나가 스스로 자란다 (DECISIONS #179).
  *
  * 유저 지적: *"진화는 조건이 있어야 하지 않을까?"* — 조건이 없으면 진화는 "주문을 써야만 되는 것"
@@ -1429,6 +1490,10 @@ export function playCardFor(side, card, { slot = null, picked = null, trusted = 
     checkBattleStatus();
     return true;
   }
+
+  // 🔩 합체 — 재료를 **먼저 치운다** (DECISIONS #180). 관문(`canPlayCard`)은 이미 통과했다.
+  //    ⚠️ 치우고 나서 세워야 자리 계산이 맞는다: 재료 둘이 빠지고 합체체 하나가 들어온다.
+  consumeFusionMaterials(side, card);
 
   // 2. 소환수 / 건축물 — 전장 점유. **카드를 그대로** 엔티티로 만든다 (스탯 하한·재작성 없음).
   audio.playSummon();

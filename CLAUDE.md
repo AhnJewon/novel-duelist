@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1247항목):
+전투 로직은 **하네스가 있습니다** (1261항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1415,3 +1415,15 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
 255. **`evolvesTo`와 `evolveCondition`은 한 쌍입니다.** 🐛 조건을 조립 때 박으면 그 시점엔
     `evolvesTo`가 없어 **sanitize가 죽은 값으로 보고 지웁니다.** 링크와 조건은 같은 자리에서
     (`linkEvolvePair`) 함께 박으세요. → [DECISIONS #179](docs/DECISIONS.md)
+
+256. **합체는 입구가 둘, 재료 판정은 하나입니다** (`missingFusionMaterials`).
+    카드 자신(`fusionMaterials`)은 **전장 재료만**, 융합 마법(`fuseSummon`)은 **전장+손패**를 씁니다 —
+    넓은 쪽이 그 주문의 값입니다. 재료는 **이름**으로 가리키고(`id`는 팩마다 새로 생겨 못 맞춥니다)
+    읽는 자리는 `readFusionMaterials()` 하나입니다. 재료는 **살아 있는 소환수**만 됩니다.
+    → [DECISIONS #180](docs/DECISIONS.md)
+
+257. **재료 요구는 비용이라 예산이 깎입니다** (`1 - 0.2 × 재료수`, 하한 0.5).
+    ⚠️ 활성 비용(#158)과 달리 **스탯에도** 곱합니다 — 합체체는 몸 자체가 보상이라, 스탯을 빼면
+    재료 요구가 순수한 손해가 되어 아무도 안 만듭니다. 소환수만 재료를 요구할 수 있고
+    (주문·함정·필드는 전장에 서지 않습니다) sanitize가 설계 시에 뗍니다(규칙 119).
+    → [DECISIONS #180](docs/DECISIONS.md)

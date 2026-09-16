@@ -120,3 +120,32 @@ export function hasCardKeyword(card, key) {
 export function describeCardKeyword(key) {
   return isCardKeyword(key) ? CARD_KEYWORDS[key].label : '';
 }
+
+/**
+ * 🔩 **합체 재료** — 이 카드를 내려면 전장(또는 손패)에 있어야 하는 카드 이름들 (DECISIONS #180).
+ *
+ * 유저 안: *"필드에 특정 카드들이 있으면 합체한 강력한 카드 나오기"*.
+ * 이름으로 가리킨다 — id는 팩마다 새로 생기고(`pack-…`) 유저 카드끼리 맞출 수가 없다.
+ *
+ * ⚠️ **읽는 자리는 여기 하나**다. `card.fusionMaterials`를 직접 읽으면 공백·중복·상한 처리가
+ *    호출부마다 갈린다 (규칙 116·202와 같은 사정).
+ */
+export const FUSION_MAX_MATERIALS = 3;
+
+export function readFusionMaterials(card) {
+  const raw = card && card.fusionMaterials;
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const v of raw) {
+    const s = String(v || '').trim();
+    if (!s || out.includes(s)) continue;   // 같은 재료를 두 번 요구하지 않는다(한 장으로 둘을 못 낸다)
+    out.push(s);
+    if (out.length >= FUSION_MAX_MATERIALS) break;
+  }
+  return out;
+}
+
+/** 이 카드가 합체 소환을 요구하는가 */
+export function needsFusion(card) {
+  return readFusionMaterials(card).length > 0;
+}

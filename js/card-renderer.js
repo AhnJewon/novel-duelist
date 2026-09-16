@@ -8,6 +8,7 @@ import { cardImage, cardCrop } from './card-art.js';   // 🖼️ 모드별 일�
 import { escapeHtml, escapeJsString } from './dom-utils.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (표에서 읽는다 — DECISIONS #179)
+import { readFusionMaterials } from './card-keywords.js';   // 🔩 합체 재료 (DECISIONS #180)
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // ============================================================
@@ -333,6 +334,11 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
           : ''}
         ${card.evolvedFrom
           ? badgeHtml('evolve', BADGE_TONES.blue, `🧬 ${escapeHtml(card.evolvedFrom)}의 진화형`)
+          : ''}
+        ${/* 🔩 합체 재료 — "무엇을 깔아야 낼 수 있는가"는 덱을 짤 때 필요한 정보다 (규칙 71) */''}
+        ${readFusionMaterials(card).length
+          ? badgeHtml('fuseSummon', BADGE_TONES.purple,
+              `🔩 ${readFusionMaterials(card).map(escapeHtml).join(' + ')} 필요`)
           : ''}
       </div>
       ${skill.isVanilla

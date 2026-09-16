@@ -6350,6 +6350,76 @@ async function suiteEvolve() {
     check(S, '카드 앞면이 진화 조건도 보여 준다', /evolveCondition/.test(_rendererSrc), '없음');
     BE.__test.reset();
   }
+
+  // ⑩ 🔩 **합체** — 재료가 있어야 낼 수 있는 카드 (DECISIONS #180)
+  //    유저 안: *"필드에 특정 카드들이 있으면 합체한 강력한 카드 나오기 혹은 마법이나 함정으로
+  //    패나 필드에 있는 특정 카드를 조건으로 합체 카드를 소환하는거야"* — 입구는 둘, 판정은 한 곳.
+  {
+    const 합체체 = { id: 'fz', name: '쌍두 키메라', cardType: 'unit', cost: 6, element: 'dark',
+      attack: 18, defense: 4, hp: 30, fusionMaterials: ['사자', '뱀'], skills: [{ name: '포효' }] };
+    const 재료 = (n) => ({ id: n, name: n, cardType: 'unit', cost: 2, attack: 4, defense: 0, hp: 10,
+      currentHp: 10, maxHp: 10, statuses: {}, canAttack: true, summonedTurn: -99 });
+
+    check(S, '합체 재료를 읽는 자리가 하나다', typeof CK.readFusionMaterials === 'function');
+    check(S, '재료 목록을 읽는다', JSON.stringify(CK.readFusionMaterials(합체체)) === '["사자","뱀"]',
+      JSON.stringify(CK.readFusionMaterials && CK.readFusionMaterials(합체체)));
+    check(S, '재료가 없는 카드는 빈 목록이다', CK.readFusionMaterials({ name: 'x' }).length === 0);
+
+    // ① 재료가 전장에 없으면 **낼 수 없다**
+    {
+      const me = 판비우기().player;
+      me.mana = 9;
+      me.minions = [재료('사자')];
+      const r1 = canPlayCard(me, 합체체);
+      check(S, '재료가 모자라면 거절한다', r1.ok === false && /합체|재료/.test(r1.reason || ''), r1.reason);
+      me.minions = [재료('사자'), 재료('뱀')];
+      check(S, '재료가 다 있으면 낼 수 있다', canPlayCard(me, 합체체).ok === true,
+        canPlayCard(me, 합체체).reason);
+    }
+
+    // ② 내면 **재료가 사라지고** 합체체가 그 자리에 선다
+    {
+      const me = 판비우기().player;
+      me.mana = 9;
+      me.minions = [재료('사자'), 재료('뱀'), 재료('늑대')];
+      const ok = BE.playCardFor(me, { ...합체체, instanceId: 'fz#1' });
+      const 이름들 = me.minions.map(m => m.name);
+      check(S, '합체하면 재료가 전장에서 사라진다',
+        ok && !이름들.includes('사자') && !이름들.includes('뱀'), 이름들.join(','));
+      check(S, '재료가 아닌 소환수는 남는다', 이름들.includes('늑대'), 이름들.join(','));
+      check(S, '합체체가 전장에 선다', 이름들.includes('쌍두 키메라'), 이름들.join(','));
+      check(S, '합체체도 그 턴엔 못 때린다 (새로 소환된 몸)',
+        me.minions.find(m => m.name === '쌍두 키메라').canAttack === false);
+    }
+
+    // ③ 마법이 여는 두 번째 입구 — **손패의 재료**까지 쓴다
+    {
+      const me = 판비우기().player;
+      me.mana = 9;
+      me.minions = [재료('사자')];
+      me.hand = [{ id: '뱀', name: '뱀', cardType: 'unit', cost: 2, attack: 4, defense: 0, hp: 10 },
+                 { ...합체체, instanceId: 'fz#2' }];
+      SEF.applyPlayerSkillEffects({ fuseSummon: 1, targetSide: 'self' },
+        { card: { name: '융합' }, game: state, helpers: BE.__test.helpers('player') }, { sourceLabel: '주문' });
+      check(S, '마법은 손패의 재료로도 합체시킨다',
+        me.minions.some(m => m.name === '쌍두 키메라'), me.minions.map(m => m.name).join(','));
+      check(S, '손패의 재료와 합체체가 손에서 빠진다',
+        !me.hand.some(c => c.name === '뱀' || c.name === '쌍두 키메라'), me.hand.map(c => c.name).join(','));
+    }
+
+    // ④ 효과 표·화면 (규칙 8·71)
+    check(S, '합체 소환이 효과 표에 있다', !!CFG.EFFECT_COSTS.fuseSummon, JSON.stringify(CFG.EFFECT_COSTS.fuseSummon));
+    // 읽는 자리(readFusionMaterials)를 지나야 한다 — 직접 읽으면 공백·상한 처리가 갈린다
+    check(S, '카드 앞면이 재료를 보여 준다 (읽는 자리를 지나서)',
+      _rendererSrc.includes('readFusionMaterials(card'), '없음');
+    // 재료는 **비용**이다 — 예산이 깎여야 "두 장을 바쳐 한 장"이 값을 한다
+    const 합체정산 = CFG.sanitizeAndClampCardData({ ...합체체, rarity: 'epic' });
+    const 민짜정산 = CFG.sanitizeAndClampCardData({ ...합체체, rarity: 'epic', fusionMaterials: undefined });
+    check(S, '재료를 요구하면 같은 코스트에 더 센 몸이 허용된다 (비용이니까)',
+      (합체정산.attack + 합체정산.hp) >= (민짜정산.attack + 민짜정산.hp),
+      `합체 ${합체정산.attack}/${합체정산.hp} vs 민짜 ${민짜정산.attack}/${민짜정산.hp}`);
+    BE.__test.reset();
+  }
   BE.__test.reset();
 }
 

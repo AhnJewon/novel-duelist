@@ -18,6 +18,7 @@
 import { state } from './storage.js';
 import { createStatusState } from './status-effects.js';
 import { SLOT_CAP, HAND_CAP, STRUCTURE_CAP, countUnits, countStructures } from './battle-rules.js';
+import { readFusionMaterials } from './card-keywords.js';   // 🔩 합체 재료 (card-keywords는 import 0)
 
 // ============================================================
 // 🎮 전투 모드 — 라벨과 `isPvp()` 판정만 담는다
@@ -220,6 +221,16 @@ export function canPlayCard(side, card) {
   if (type === 'unit' && countUnits(side.minions) >= side.maxMinions) {
     return { ok: false, reason: `전장이 가득 참 (최대 ${side.maxMinions})` };
   }
+  // 🔩 합체 — 재료가 **내 전장에** 있어야 낼 수 있다 (DECISIONS #180).
+  //    ⚠️ 관문은 여기 하나다: UI 목록에만 두면 봇·PvP 재생이 그냥 낸다 (규칙 49).
+  //    손패의 재료까지 쓰는 것은 '융합' 마법의 몫이고, 그쪽은 이 관문을 지나지 않는다.
+  const 재료 = readFusionMaterials(card);
+  if (재료.length > 0) {
+    const 없는것 = missingFusionMaterials(side.minions, 재료);
+    if (없는것.length > 0) {
+      return { ok: false, reason: `합체 재료가 전장에 없습니다 — ${없는것.join(' · ')}` };
+    }
+  }
   return { ok: true };
 }
 
@@ -289,4 +300,23 @@ export function describeSide(side) {
     손패: side.hand.length,
     소환수: side.minions.length
   };
+}
+
+/**
+ * 🔩 합체 재료 중 **어느 것이 모자란가** (DECISIONS #180).
+ * 살아 있는 소환수만 재료가 된다 — 필드(건축물)는 개체가 아니라 재료가 될 수 없다(규칙 241).
+ * @param pool 재료를 찾을 배열 (전장 또는 전장+손패)
+ * @returns 못 찾은 이름들 (빈 배열이면 다 있다)
+ */
+export function missingFusionMaterials(pool, materials) {
+  const 남은 = (pool || []).filter(c => c && (c.cardType || 'unit') === 'unit'
+    && (c.currentHp === undefined || c.currentHp > 0));
+  const 쓴것 = new Set();
+  const 없는것 = [];
+  for (const want of materials) {
+    // ⚠️ 같은 이름이 둘 필요하면 **두 장**이 있어야 한다 — 한 장을 두 번 세지 않는다
+    const hit = 남은.findIndex((c, i) => !쓴것.has(i) && String(c.name || '').trim() === want);
+    if (hit < 0) 없는것.push(want); else 쓴것.add(hit);
+  }
+  return 없는것;
 }

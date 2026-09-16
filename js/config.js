@@ -4,7 +4,8 @@ import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
 import { normalizeTrigger } from './archetype-identity.js';   // ⏳ 진화 조건은 연계 발동조건 표를 쓴다 (DECISIONS #179)
 import { MAX_CARD_NAME_LEN } from './card-naming.js';   // 🧬 진화 대상 이름 길이 (card-naming은 import 0)
 import { STRUCTURE_CAP } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
-import { canHaveRaces } from './races.js';   // 🏞️ 건축물은 필드라 종족이 없다 (DECISIONS #172 — races.js는 import 0)
+import { canHaveRaces } from './races.js';
+import { readFusionMaterials, FUSION_MAX_MATERIALS } from './card-keywords.js';   // 🔩 합체 재료 (DECISIONS #180)
 import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
 import { canSeedCycle, canHostCycle, readCycleRole, CYCLE_ROLES, CYCLE_ROLE_KEYS } from './cycle-roles.js';   // 🧬 사이클 역할 (DECISIONS #107)
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
@@ -183,6 +184,9 @@ export const EFFECT_COSTS = {
   //    🚫 무효화는 **자리를 차지한 채** 남긴다 — 유저 안: "무의미하게 자리를 차지".
   //       파괴는 상대가 새로 깔 자리를 비워 주지만, 무효화는 그 칸을 죽은 카드로 막는다.
   disableStructure:  { cost: 2, minRarity: 'common',    label: '필드 무효화' },
+  // 🔩 융합 소환 — 손패의 합체체를 전장+손패의 재료로 부른다 (DECISIONS #180).
+  //    카드 자신의 관문보다 넓은 입구를 여는 값이다. 재료가 없으면 死카드이므로 비싸지 않다.
+  fuseSummon:        { cost: 3, minRarity: 'rare',      label: '융합 소환' },
   // 🧬 진화 — 내 소환수를 **덱의 다른 카드로** 바꿔친다 (DECISIONS #176).
   //    전장 한 기 + 덱의 그 카드를 함께 쓰므로 값이 크지만, 덱에 후보가 없으면 **불발**이다
   //    (덱을 그렇게 짜야 값을 한다 — 좁은 효과라 좁은 제거와 같은 사정, 규칙 244).
@@ -641,8 +645,14 @@ export function evaluateCardPower(cardData) {
     if (e.key === 'damage' || e.key === 'multiHit') c *= dMult;
     return sum + c;
   }, 0) * aMult;
+  // 🔩 합체 재료 할인 (DECISIONS #180) — 재료 한 장마다 **카드 한 장 + 전장 한 자리**를 치른다.
+  //    ⚠️ 활성 비용(#158)과 달리 **스탯에도** 곱한다: 합체체는 "여러 장을 바쳐 세우는 몸"이라
+  //       몸 자체가 보상이다. 여기서 스탯을 할인하지 않으면 재료 요구가 순수한 손해가 된다.
+  //    ⚠️ 0.5 밑으로 내리지 않는다 — 규칙 219와 같은 사정(비용을 붙일수록 무조건 이득이 되면 안 된다).
+  const 재료수 = readFusionMaterials(cardData || {}).length;
+  const fMult = 재료수 > 0 ? Math.max(0.5, 1 - 0.2 * 재료수) : 1;
   const stats = statPower(cardData || {});
-  const used = effectPower + stats;
+  const used = (effectPower + stats) * fMult;
   const affordable = affordablePower(rarity, cardData ? cardData.cost : 0, cardType);
   const illegal = effects.filter(e => rarityRank(e.minRarity) > rarityRank(rarity));
 
@@ -1908,6 +1918,12 @@ export function sanitizeAndClampCardData(cardData) {
 
   const power = evaluateCardPower({ ...cardData, rarity, cost, attack: atk, hp, defense: def, cardType, skill: finalSkill });
 
+  // 🔩 합체 재료 — 읽는 자리(`readFusionMaterials`)를 지나 정규화한다 (DECISIONS #180).
+  //    ⚠️ **소환수만** 재료를 요구할 수 있다. 주문·함정·필드는 전장에 서지 않으므로
+  //       "재료를 바쳐 나온다"는 말이 성립하지 않는다(그런 카드는 영영 못 낸다 — 규칙 119).
+  const fusionMaterials = (cardType === 'unit' && readFusionMaterials(cardData).length > 0)
+    ? readFusionMaterials(cardData) : undefined;
+
   // ⏳ 진화 조건 — 표의 값으로 정규화하고, **진화형이 없으면 지운다** (DECISIONS #179).
   //    죽은 값을 남기면 카드에는 조건이 적혀 있는데 아무 일도 안 일어난다 (규칙 92·163).
   const evolvesTo = (typeof cardData.evolvesTo === 'string' && cardData.evolvesTo.trim())
@@ -1929,6 +1945,7 @@ export function sanitizeAndClampCardData(cardData) {
     races,
     race,
     evolvesTo,
+    fusionMaterials,
     evolveCondition,
     skill: finalSkill,
     // ⚠️ `skills` 배열도 **반드시 함께** 갱신한다.

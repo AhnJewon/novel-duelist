@@ -497,6 +497,19 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     game.playerMinions = removeDead(game.playerMinions);
   }
 
+  // 🔩 융합 소환 — 손패의 합체체를 **전장+손패**의 재료로 부른다 (DECISIONS #180).
+  //    카드 자신의 관문(전장 재료만)보다 넓은 것이 이 주문의 값이다.
+  if (skill.fuseSummon > 0 && typeof helpers.fusionSummon === 'function') {
+    let 부름 = 0;
+    for (let n = 0; n < Math.max(1, skill.fuseSummon); n++) {
+      if (!helpers.fusionSummon()) break;
+      부름++;
+    }
+    if (부름 === 0) {
+      addBattleLog(`<span class="text-slate-400">융합할 수 있는 카드가 없습니다 — 손패의 합체체와 재료가 필요합니다.</span>`);
+    }
+  }
+
   // 🧬 진화 — 내 소환수를 덱의 다른 카드로 바꿔친다 (DECISIONS #176).
   //    ⚠️ 진영이 고정이다 — `helpers.evolve`는 **내** 전장에만 건다(상대를 키워 주면 안 된다).
   //    대상은 지정(`picked`)이 있으면 그것, 없으면 **가장 싼** 내 소환수 (진화의 자연스러운 뜻).
