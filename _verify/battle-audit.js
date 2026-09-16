@@ -6789,7 +6789,8 @@ async function suiteEffectRequests() {
     check(S, '로컬 Ollama는 small', LP.modelTier(state.settings) === 'small');
     check(S, 'small에는 재량 문단이 안 붙는다 (제약 유지)', DR.modelDiscretionDirective(LP.isLargeModel(state.settings)) === '');
     check(S, 'small에는 효과 제안도 안 권한다', DR.proposeEffectDirective(LP.isLargeModel(state.settings)) === '');
-    state.settings = { ...원래설정, llmProvider: 'vertex', llmTier: undefined };
+    // 이름에 크기가 없는 클라우드 모델은 제공자로 짐작한다 (gpt-4o·gemini 같은 이름들)
+    state.settings = { ...원래설정, llmProvider: 'vertex', llmModel: 'gemini-2.5-pro', llmTier: undefined };
     check(S, '클라우드 제공자는 large', LP.modelTier(state.settings) === 'large');
     const 재량 = DR.modelDiscretionDirective(true);
     check(S, 'large에는 재량 문단이 붙는다', 재량.length > 50);
@@ -6797,8 +6798,25 @@ async function suiteEffectRequests() {
       /카드군|속성|타입|등급|코스트/.test(재량) && /⛔|없|불가/.test(재량), 재량.slice(0, 120));
     check(S, '제안 문단이 "카드에 적용되지 않는다"를 말한다',
       /적용되지 않/.test(DR.proposeEffectDirective(true)));
-    // 유저가 직접 정한 등급이 제공자 추측을 이긴다 (규칙 105)
-    state.settings = { ...원래설정, llmProvider: 'ollama', llmTier: 'large' };
+    // 🐛 로컬이냐 클라우드냐는 **크기와 다른 축**이다 (유저: "지금 쓰는 건 gemma 31b").
+    //    이름에 적힌 파라미터 수가 제공자 추측보다 먼저다. 모델 목록은 두지 않는다(규칙 232).
+    check(S, '모델 이름에서 파라미터 수를 읽는다',
+      LP.modelParamsB('gemma-3-31b-it') === 31
+      && LP.modelParamsB('hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M') === 4
+      && LP.modelParamsB('llama3.1:70b') === 70,
+      [LP.modelParamsB('gemma-3-31b-it'), LP.modelParamsB('hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M'), LP.modelParamsB('llama3.1:70b')].join(','));
+    check(S, '크기를 못 읽으면 null (제공자로 떨어진다)', LP.modelParamsB('gpt-4o') === null
+      && LP.modelParamsB('') === null, String(LP.modelParamsB('gpt-4o')));
+    state.settings = { ...원래설정, llmProvider: 'ollama', llmModel: 'gemma-3-31b-it', llmTier: undefined };
+    check(S, '로컬이어도 31B면 large', LP.modelTier(state.settings) === 'large');
+    state.settings = { ...원래설정, llmProvider: 'ollama', llmModel: 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M', llmTier: undefined };
+    check(S, '로컬 4B는 small', LP.modelTier(state.settings) === 'small');
+    // 🐛 설정값이 거짓일 수 있다 — Ollama가 설치 안 된 모델을 자동 대체한다(실측: 설정 4B,
+    //    설치된 것은 gemma4:31b뿐). **실제로 부른 모델**이 설정값을 이겨야 한다.
+    check(S, '자동 대체된 실제 모델이 설정값을 이긴다',
+      LP.modelTier(state.settings, 'gemma4:31b') === 'large');
+    // 유저가 직접 정한 등급이 이름·제공자 추측을 모두 이긴다 (규칙 105)
+    state.settings = { ...원래설정, llmProvider: 'ollama', llmModel: 'qwen3.5:4b', llmTier: 'large' };
     check(S, '유저 지정 등급이 이긴다', LP.modelTier(state.settings) === 'large');
   } finally {
     // 🧹 메모리 복원만으로는 부족하다 (규칙 122). `validateCardPlan`이 부르는 기록은

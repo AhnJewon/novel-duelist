@@ -228,8 +228,8 @@ export async function generatePromptWithLLM(isRandom = false) {
     + (custom.race ? '' : raceDirective(forgeRolledRace, forgeRolledRace ? RACE_CONFIG[forgeRolledRace].name : '', newRaceSlot))
     + subjectCountDirective(forgeSubjectCount)
     + flavorConceptDirective()   // 🎭 로컬 플레이버 팩 (없으면 빈 문자열)
-    + proposeEffectDirective(isLargeModel(state.settings))      // 🆕 미구현 효과 제안 (DECISIONS #186)
-    + modelDiscretionDirective(isLargeModel(state.settings));   // 🪜 큰 모델에는 재량
+    + proposeEffectDirective(isLargeModel(state.settings, state._effectiveLlmModel))      // 🆕 미구현 효과 제안 (DECISIONS #186)
+    + modelDiscretionDirective(isLargeModel(state.settings, state._effectiveLlmModel));   // 🪜 큰 모델에는 재량
 
   // 🎭 유저가 기존 카드군을 골랐으면 그 카드군의 플레이스타일 가이드를 싣는다.
   //    ⚠️ currentCardTheme을 쓰면 안 된다 — 그건 **생성이 끝난 뒤에** 대입되므로

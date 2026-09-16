@@ -972,7 +972,7 @@ ${activationCostGuide()}
 
 🎯 대상 규칙: 범위가 넓을수록 카드가 강해지고 마나도 비싸진다.
    single(1배) < 2체(1.5배) < 3체(2배) < 전체(2.2배), random은 0.8배.
-   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}${proposeEffectDirective(isLargeModel(state.settings))}${modelDiscretionDirective(isLargeModel(state.settings))}`;
+   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}${proposeEffectDirective(isLargeModel(state.settings, state._effectiveLlmModel))}${modelDiscretionDirective(isLargeModel(state.settings, state._effectiveLlmModel))}`;
 
       const packReasoningSelect = document.getElementById('pack-reasoning-select');
       const packReasoningMode = packReasoningSelect ? packReasoningSelect.value : (state.settings.reasoningMode || 'fast');

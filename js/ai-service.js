@@ -283,6 +283,11 @@ export async function callOllamaChat({ messages, model = null, temperature = 0.7
       targetModel = exactMatch;
     }
   }
+  // 🪜 **실제로 부른 모델**을 남긴다 (DECISIONS #186). 설정값은 자동 대체 때문에 거짓일 수
+  //    있다 — 유저 설정은 4B인데 설치된 건 31B였다(실측). 모델 등급은 이 값을 먼저 본다.
+  //    ⚠️ `state`에 두지만 저장 대상이 아니다(세션 한정) — `settings`에 쓰면 유저가 고른
+  //       값을 코드가 덮어쓰는 꼴이 된다 (규칙 85·151).
+  state._effectiveLlmModel = targetModel;
 
   // 🧠 생각(thinking)과 JSON 출력은 **한 호출에 같이 쓰지 않는다.**
   //    🐛 Qwen3.5는 think:true + format:json이면 num_predict 예산을 전부 thinking에 쓰고 content가 **빈 채**

@@ -147,7 +147,7 @@
 
 테스트 프레임워크가 없습니다. 브라우저 콘솔에서 확인하세요.
 
-전투 로직은 **하네스가 있습니다** (1327항목):
+전투 로직은 **하네스가 있습니다** (1332항목):
 
 ```js
 const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runAll();
@@ -1526,3 +1526,16 @@ const A = await import('/_verify/battle-audit.js?v=' + Date.now()); await A.runA
     이미 저장된 뒤였습니다. 종족(#108)·카드군(#185)에 이어 **세 번째**입니다. 검사가
     물어야 할 것은 "메모리를 되돌렸는가"가 아니라 **"디스크가 그대로인가"**입니다.
     → [DECISIONS #186](docs/DECISIONS.md)
+
+273. **모델 등급은 제공자가 아니라 *크기*로 재세요** (`modelParamsB` → 20B 이상이면 large).
+    🐛 제공자로만 재다가 **로컬 31B를 4B 취급**했습니다(유저: "지금 쓰는 건 gemma 31b").
+    로컬/클라우드는 크기와 다른 축입니다 — 로컬에 31B가 있고 클라우드에 프런티어가 있습니다.
+    이름의 `31b`·`4B`·`70b` 관례를 읽되 **모델 목록은 두지 마세요**(규칙 232).
+    → [DECISIONS #187](docs/DECISIONS.md)
+
+274. **`settings.llmModel`은 실제로 부른 모델이 아닙니다.** `callOllamaChat`이 설치 안 된
+    모델을 **자동 대체**합니다 — 실측에서 설정은 4B인데 실제로는 `qwen3.8:27b`가 불렸습니다.
+    크기·능력을 판단하는 코드는 `state._effectiveLlmModel`을 보세요. 그 값을 `settings`에
+    되쓰지 마세요 (규칙 85·151 — 유저가 고른 값을 코드가 덮는 꼴입니다).
+    `llm-providers.js`는 import 0이라(규칙 227) **호출부가 넘깁니다.**
+    → [DECISIONS #187](docs/DECISIONS.md)

@@ -423,19 +423,44 @@ export function isNativeOllama(key) {
 //    (규칙 232), 로컬에 70B를 띄운 사람을 잘못 재도 손해는 "제약이 조금 남는 것"뿐이다.
 // ============================================================
 
+/** 이 크기부터는 "메뉴를 주면 고를 줄 안다"고 본다 (B = 십억 파라미터) */
+export const LARGE_MODEL_PARAMS_B = 20;
+
 /**
- * 'small' = 로컬 Ollama(대개 4B급) · 'large' = 클라우드 API 모델.
- * 로컬이라도 유저가 `llmTier`를 직접 지정하면 그게 이긴다 (규칙 105 — 고른 것은 그대로).
+ * 모델 이름에서 파라미터 수(B)를 읽는다. 못 읽으면 null.
+ *
+ * ⚠️ **모델 목록을 두지 않는다** (규칙 232 — 목록은 계속 손봐야 한다). 이름에 크기가
+ *    적혀 있는 관례를 읽을 뿐이다: `gemma-3-31b`, `Qwen3.5-4B-GGUF`, `llama3.1:70b`.
+ *    양자화 꼬리(`Q4_K_M`)는 숫자 뒤에 b가 없어 걸리지 않는다.
  */
-export function modelTier(settings) {
+export function modelParamsB(model) {
+  const m = /(\d{1,3}(?:\.\d+)?)\s*b\b/i.exec(String(model || ''));
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * 'small' = 메뉴를 주면 평균으로 수렴하는 작은 모델 · 'large' = 고를 줄 아는 모델.
+ *
+ * 순서: 유저 지정(`llmTier`) > 이름의 파라미터 수 > 제공자.
+ * 🐛 처음엔 제공자만 봐서 **로컬 31B를 small로 깎았다** (유저 신고: "지금 쓰는 건 gemma 31b").
+ *    로컬이냐 클라우드냐는 크기와 다른 축이다 — 클라우드에는 프런티어 모델도 있고,
+ *    로컬에도 31B가 있다.
+ */
+export function modelTier(settings, effectiveModel = null) {
   const s = settings || {};
   if (s.llmTier === 'large' || s.llmTier === 'small') return s.llmTier;
+  // 🐛 설정값은 거짓일 수 있다 — Ollama가 설치 안 된 모델을 **자동 대체**한다 (실측: 설정은
+  //    4B인데 설치된 건 gemma4:31b·qwen3.8:27b뿐이라 실제로는 그쪽이 불렸다).
+  //    그래서 호출부가 `state._effectiveLlmModel`을 넘긴다 — 이 파일은 import 0이다(규칙 227).
+  const b = modelParamsB(effectiveModel || s.llmModel);
+  if (b != null) return b >= LARGE_MODEL_PARAMS_B ? 'large' : 'small';
+  // 이름에 크기가 없으면 제공자로 짐작한다 — 클라우드는 대개 크다
   return isNativeOllama(readLlmProvider(s)) ? 'small' : 'large';
 }
 
 /** 큰 모델인가 — 프롬프트를 느슨하게 할지 정하는 단일 판정 */
-export function isLargeModel(settings) {
-  return modelTier(settings) === 'large';
+export function isLargeModel(settings, effectiveModel = null) {
+  return modelTier(settings, effectiveModel) === 'large';
 }
 
 /**
