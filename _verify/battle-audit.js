@@ -7088,6 +7088,26 @@ async function suiteEffectRequests() {
           갈래없음.length > 20 && !/담지 않는다/.test(갈래없음), 갈래없음);
         check(S, '창설 프롬프트가 그 지시문을 부른다', /newArchetypeNameDirective\(/.test(packSrc));
       }
+
+      // 🔧 **옛 카드군에 갈래를 붙이는 마이그레이션** (DECISIONS #201)
+      //    갈래(#199)는 나중에 생겼다 — 이미 저장된 다속성 카드군은 축이 없어 영영 못 받는다.
+      check(S, '옛 카드군에 갈래를 붙이는 도구가 있다', typeof ARS.addKeywordVariants === 'function');
+      const asrc2 = (await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text()))
+        .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+      const mig = asrc2.slice(asrc2.indexOf('export async function addKeywordVariants'));
+      if (mig) {
+        // 🚫 정체성을 조용히 덮어쓰지 않는다 (규칙 266) — 기본은 미리보기다
+        check(S, '기본은 미리보기다', /apply = false/.test(mig.slice(0, 200)), mig.slice(0, 160));
+        check(S, 'apply일 때만 저장한다', /if \(apply\)[\s\S]{0,300}?saveArchetypesToStorage/.test(mig));
+        // ⚠️ 단일 속성에는 붙이지 않는다 (갈래 1종은 다양성이 아니다)
+        check(S, '단일 속성 카드군은 건너뛴다', /length >= 2|els\.length >= 2|속성.{0,8}2/.test(mig), mig.slice(0, 900));
+        // ⚠️ 이미 축이 있으면 건드리지 않는다 (유저가 고른 것을 덮지 않는다)
+        check(S, '이미 갈래가 있으면 건너뛴다', /keywordVariantAxis/.test(mig));
+        // 🐛 #185의 교훈 셋: 객체 하나로 부르고 · 키를 넓게 읽고 · 출력 모양을 못 박는다
+        check(S, 'callOllamaChat을 객체 하나로 부른다', /callOllamaChat\(\{/.test(mig));
+        check(S, '응답 키를 넓게 읽는다', /\|\|/.test(mig.slice(mig.indexOf('callOllamaChat'), mig.indexOf('callOllamaChat') + 700)));
+        check(S, '검증을 거친다 (기반 키워드를 품는가 등)', /sanitizeKeywordVariants/.test(mig));
+      }
       check(S, '비례도 파생형 종류를 센다',
         AI.COMBO_SCALINGS.perKeywordKind.value(8, 판([vs[0].label + '의 A', vs[1].label + '의 B']))
         > AI.COMBO_SCALINGS.perKeywordKind.value(8, 판([vs[0].label + '의 A'])));

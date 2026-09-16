@@ -14,7 +14,7 @@ import { checkOllamaOnline } from './ai-service.js';
 import { toggleMute } from './audio.js';
 import { openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, initCropperDragEvents, rerollCardPromptAndTags, rerollCardImageAI, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange } from './card-cropper.js';
 import { loadArchetypes, registerNewArchetype, findMatchingArchetype, mergeDuplicateArchetypes, restoreArchetypeBackup, repairArchetypeRecords, rebalanceExistingCards, restoreCardsBackup,
-  resetArchetypes, restoreArchetypeReset, writeArchetypeConcepts } from './archetype-service.js';
+  resetArchetypes, restoreArchetypeReset, writeArchetypeConcepts, addKeywordVariants } from './archetype-service.js';
 import { loadEffectRequests, showEffectRequests, clearEffectRequests, exportDevSnapshot } from './effect-requests.js';   // 🗒️ DECISIONS #186·#194
 import { showKeywordInfo, closeKeywordInfoModal } from './keyword-service.js';
 import { getDust, getCopies, MAX_CARD_COPIES } from './card-copies.js';
@@ -35,7 +35,7 @@ Object.assign(window, {
   openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange,
   rerollCardPromptAndTags, rerollCardImageAI,
   loadArchetypes, registerNewArchetype, findMatchingArchetype, mergeDuplicateArchetypes, restoreArchetypeBackup,
-  repairArchetypeRecords, writeArchetypeConcepts, rebalanceExistingCards, restoreCardsBackup,
+  repairArchetypeRecords, writeArchetypeConcepts, addKeywordVariants, rebalanceExistingCards, restoreCardsBackup,
   showEffectRequests, clearEffectRequests, exportDevSnapshot,
   ensureArchetypeEmbeddings, checkEmbeddingAvailable, findSimilarArchetypes,
   resetArchetypes, restoreArchetypeReset,

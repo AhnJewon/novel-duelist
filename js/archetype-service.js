@@ -12,7 +12,7 @@ import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
-         sanitizeArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, sanitizeKeywordVariants } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
+         sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, sanitizeKeywordVariants } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
          EMBED_SIM_MERGE, EMBED_SIM_GRAY } from './embedding-service.js';
@@ -1027,6 +1027,84 @@ export async function writeArchetypeConcepts({ apply = false, only = null } = {}
     console.info(`[카드군] 📝 ${결과.length}개 카드군에 컨셉을 저장했습니다.`);
   } else {
     console.info('[카드군] 👀 미리보기입니다. 저장하려면 writeArchetypeConcepts({ apply: true })');
+  }
+  return 결과;
+}
+
+/**
+ * 🔧 **옛 다속성 카드군에 갈래(파생형)를 붙인다** (DECISIONS #201).
+ *
+ * 갈래는 나중에 생겼다(#199). 이미 저장된 다속성 카드군은 `keywordVariantAxis`가 없어서
+ * 영영 갈래를 못 받는다 — 새로 만들어지는 카드군만 혜택을 보는 셈이다.
+ * 콘솔에서 `addKeywordVariants()`로 미리 보고, 마음에 들면 `{ apply: true }`로 저장한다.
+ *
+ * ⚠️ **기본이 미리보기**다 (규칙 266). 갈래는 그 카드군의 정체성이 되고 앞으로 모든 카드
+ *    이름에 실린다 — 조용히 덮어쓰면 유저가 모르는 사이 카드군이 바뀐다.
+ * ⚠️ **단일 속성은 건너뛴다** — 갈래가 1종이면 다양성이 아니고 이름만 길어진다.
+ * ⚠️ **이미 축이 있으면 건드리지 않는다** — 유저가 고른 것을 덮지 않는다.
+ * ⚠️ 이름은 `sanitizeKeywordVariants`를 지난다 (기반 키워드를 품는가 · 서로 부분 문자열이
+ *    아닌가 · 허용 속성인가). 못 쓰는 값은 읽는 시점에 중립 폴백으로 떨어진다.
+ */
+export async function addKeywordVariants({ apply = false, only = null } = {}) {
+  const { callOllamaChat } = await import('./ai-service.js');
+  const 대상 = (state.archetypesList || []).filter(a => {
+    if (a.keywordVariantAxis) return false;                                  // 이미 있다
+    if (only && a.id !== only && a.name !== only) return false;
+    const els = (Array.isArray(a.elements) ? a.elements : [a.element]).filter(Boolean);
+    return els.length >= 2;                                                  // 속성이 2종 이상일 때만
+  });
+  if (대상.length === 0) { console.info('[카드군] 🔧 갈래를 붙일 다속성 카드군이 없습니다.'); return []; }
+
+  const 결과 = [];
+  for (const a of 대상) {
+    const base = a.keyword || readThemeKeywords(a)[0] || '';
+    const els = (Array.isArray(a.elements) ? a.elements : [a.element]).filter(Boolean);
+    if (!base) continue;
+
+    const prompt = `카드게임 카드군에 **속성별 갈래(파생형)** 이름을 짓는다.
+실제 TCG의 「HERO」 밑 「E・HERO」·「D・HERO」·「V・HERO」와 같은 구조다.
+
+카드군 이름: ${a.name}
+기반 키워드: ${base}
+속성: ${els.join(', ')}
+이 카드군은 이런 것이다: ${readArchetypeConcept(a) || '(설명 없음)'}
+
+속성마다 하나씩, **이 카드군의 세계관에서 나온 수식어**를 붙여 지어라.
+⚠️ 각 이름은 기반 키워드 "${base}" 를 반드시 품어야 한다.
+⚠️ 색깔로만 가르지 마라("붉은/푸른/검은"). 그 카드군이 그 속성을 어떻게 부르는지를 지어라 —
+   조직의 분대명, 계보, 칭호, 현상 이름처럼.
+⚠️ 서로 한쪽이 다른 쪽에 포함되면 안 된다. 각 이름은 16자 이내. 한국어로.
+
+출력은 JSON 하나다: {"variants": [${els.map(e => `{"element": "${e}", "label": "…"}`).join(', ')}]}`;
+
+    try {
+      const out = await callOllamaChat({
+        messages: [
+          { role: 'system', content: '너는 카드게임 디자이너다. JSON 한 개만 출력한다.' },
+          { role: 'user', content: prompt }
+        ],
+        temperature: 0.8
+      });
+      // 🐛 4B든 31B든 키 이름을 흘린다 (#185) — 읽는 쪽이 넓어야 한다
+      const raw = (out && (out.variants || out.keywordVariants || out.list)) || (Array.isArray(out) ? out : null);
+      const variants = sanitizeKeywordVariants(raw, base, els);
+      if (variants.length < 2) {
+        console.warn(`[카드군] ⚠️ [${a.name}] 쓸 만한 갈래가 2종 미만이라 건너뜁니다`, raw);
+        continue;
+      }
+      결과.push({ 카드군: a.name, 기반: base, 갈래: variants.map(v => `${v.element}→${v.label}`).join(' · ') });
+      if (apply) { a.keywordVariantAxis = 'element'; a.keywordVariants = variants; }
+    } catch (e) {
+      console.warn(`[카드군] ⚠️ [${a.name}] 갈래 생성 오류:`, e.message);
+    }
+  }
+
+  console.table(결과);
+  if (apply) {
+    await saveArchetypesToStorage();
+    console.info(`[카드군] 🔧 ${결과.length}개 카드군에 갈래를 저장했습니다.`);
+  } else {
+    console.info('[카드군] 👀 미리보기입니다. 저장하려면 addKeywordVariants({ apply: true })');
   }
   return 결과;
 }
