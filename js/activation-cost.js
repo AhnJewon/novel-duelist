@@ -13,9 +13,12 @@
 //      더 센 효과**를 쓸 수 있다 — 이게 유저가 말한 "성능 포인트에 영향"이다.
 //   ② **실행 시 관문**: 치를 것이 없으면 효과가 **발동하지 않는다**.
 //
-// ⚠️ 이 파일은 아무것도 import하지 않는다. `config.js`(예산)와 `skill-effects.js`(실행)가
+// ⚠️ 이 파일은 **import 0인 모듈만** import한다. `config.js`(예산)와 `skill-effects.js`(실행)가
 //    양쪽에서 읽어야 하는데, 그 둘은 서로를 import하고 있어 여기에 두지 않으면 순환이 된다
 //    (card-keywords.js와 같은 사정).
+//    유일한 예외가 `battle-rules.js`인데 그건 **자신도 import가 0**이라 잎 노드다 —
+//    "몸을 가진 것(소환수)과 판에 깔리는 것(건축물)"의 판정을 복제하지 않으려고 가져온다
+//    (규칙 26과 같은 사정: 분류 목록을 손으로 복제하지 말 것). DECISIONS #212
 
 /**
  * 비용 표.
@@ -33,6 +36,8 @@
  * ⚠️ 할인을 더 키우지 마세요. 0.5 밑으로 내리면 "비용을 붙이고 효과를 두 배로"가 늘
  *    이득이 되어 **모든 카드가 비용 카드**가 됩니다. 비용은 선택지여야 합니다.
  */
+import { isStructureEntity } from './battle-rules.js';
+
 export const ACTIVATION_COSTS = {
   none: {
     label: '없음',
@@ -82,8 +87,17 @@ export const ACTIVATION_COSTS = {
 function handOf(ctx) {
   return (ctx && ctx.game && ctx.game.playerHand) || [];
 }
+/**
+ * 살아 있는 **소환수**. (DECISIONS #212)
+ *
+ * 🐛 예전엔 건축물을 안 걸렀다. 전장 배열(`playerMinions`)에는 건축물도 함께 서 있고
+ *    (`battle-rules.js`가 명시한다), 희생자는 `attack + currentHp`가 최소인 것을 고르는데
+ *    **건축물은 공격력이 0이라 거의 항상 뽑힌다.** 라벨은 "내 소환수 1체"인데 실제로는
+ *    내 필드가 무너졌다 — 규칙 241·243이 "몸을 가진 것"과 "판에 깔리는 것"을 가른 그 축이다.
+ */
 function aliveMinions(ctx) {
-  return ((ctx && ctx.game && ctx.game.playerMinions) || []).filter(m => m && m.currentHp > 0);
+  return ((ctx && ctx.game && ctx.game.playerMinions) || [])
+    .filter(m => m && m.currentHp > 0 && !isStructureEntity(m));
 }
 
 export const ACTIVATION_COST_KEYS = Object.keys(ACTIVATION_COSTS);

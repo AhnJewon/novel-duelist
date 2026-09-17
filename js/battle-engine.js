@@ -201,10 +201,10 @@ function helpersFor(side) {
     drawCards: (n = 1) => (mine ? drawCards(n) : drawTo(side, n, { onDraw: () => audio.playDraw() })),
     // 💫 소환수 전용 상태이상(기절·빙결·화상·맹독)은 본체에 걸리지 않는다.
     //    관문이 그 진영의 최전방 소환수로 돌린다.
-    setFoeStatus: (type, turns, value, allowBody = false) =>
-      applyStatusRespectingScope(other.statuses, other.minions, labelOf(other), type, turns, value, allowBody),
-    setSelfStatus: (type, turns, value, allowBody = false) =>
-      applyStatusRespectingScope(side.statuses, side.minions, labelOf(side), type, turns, value, allowBody),
+    setFoeStatus: (type, turns, value, allowBody = false, meta = null) =>
+      applyStatusRespectingScope(other.statuses, other.minions, labelOf(other), type, turns, value, allowBody, meta),
+    setSelfStatus: (type, turns, value, allowBody = false, meta = null) =>
+      applyStatusRespectingScope(side.statuses, side.minions, labelOf(side), type, turns, value, allowBody, meta),
     // 💫 본체 상태이상을 **읽고 지우는** 통로. 정화(cleanse) 연계가 쓴다.
     //    쓰기는 위 setter로만 — 여기로 직접 적용하면 관문(applyStatusRespectingScope)을 우회한다.
     selfStatuses: () => side.statuses,
@@ -2102,7 +2102,7 @@ export function tickMinionStatuses(minions, label = '아군', foeMinions = null)
  * @param allowBody 카드가 **더 큰 파워 비용을 내고** 본체 지정을 산 경우 true.
  *                  (config.js의 bodyStatus / BODY_STATUS_COST_MULT)
  */
-function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, value, allowBody = false) {
+function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, value, allowBody = false, meta = null) {
   const spec = STATUS_EFFECTS[type];
   // 🚫 행동 봉쇄(기절·빙결)는 본체에 **절대** 걸리지 않는다 — bodyStatus로도 못 산다.
   //    한 턴을 통째로 빼앗기는 건 게임이 아니라 벌칙이고, 양 진영 같은 규칙이어야 한다.
@@ -2113,7 +2113,7 @@ function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, v
   // 🚫 약화(빙결·부식)·강제 대상(매혹)도 본체에서는 조용히 무효다 — 본체엔 공·방이 없고 공격 대상을 고르지 않는다 (DECISIONS #115)
   const bodyOk = !isEntityOnly(type) || (allowBody && !(spec && spec.blocksTurn) && !isCycleStatus(type) && !isBodyMeaningless(type));
   if (bodyOk) {
-    return applyStatus(statuses, type, turns, value);
+    return applyStatus(statuses, type, turns, value, meta);
   }
   // 🧬 사이클은 **숙주가 될 수 있는** 소환수에만 걸린다 (DECISIONS #107).
   //    기계에 기생충이 자랄 수는 없다. 맨 앞이 못 받으면 받을 수 있는 뒤쪽으로 넘긴다 —
@@ -2128,7 +2128,7 @@ function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, v
     return null;
   }
   if (!target.statuses) target.statuses = {};
-  const applied = applyStatus(target.statuses, type, turns, value);
+  const applied = applyStatus(target.statuses, type, turns, value, meta);
   addBattleLog(`<span class="${spec.color}">${spec.icon} [${escapeHtml(target.name)}]에게 ${spec.name} ${turns}턴 부여!</span>`);
   return applied;
 }

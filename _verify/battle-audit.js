@@ -29,6 +29,7 @@ import * as CA from '/js/card-art.js';                        // 🖼️ 모드�
 import * as CP from '/js/card-pack.js';                       // 🎴 등급별 이미지 생성 선택
 import * as CF from '/js/card-forge.js';                      // 🔨 연성소 재진입 가드 (DECISIONS #210)
 import * as CO from '/js/custom-overrides.js';               // 🎛️ 연성소 지정 우선 (DECISIONS #211)
+import * as CDR from '/js/card-design-roll.js';                // ⚔️ 효과 판정 (DECISIONS #212)
 import * as CC2 from '/js/card-cropper.js';                   // 🖼️ 업로드 검증 (DECISIONS #144)
 import * as AIS from '/js/ai-service.js';                     // 🎨 레퍼런스 조립 (DECISIONS #145)
 import * as BE from '/js/battle-engine.js';
@@ -4833,6 +4834,101 @@ async function suiteForgeOverridesWin() {
 }
 
 // ============================================================
+// ⚔️ 전투 규칙의 네 구멍 — 값을 내고도 못 받는 것들  → DECISIONS #212
+// ============================================================
+async function suiteCombatGaps() {
+  const S = '전투 구멍';
+
+  // ── ① `bodyStatus`를 내고도 상대 본체에 못 건다 ────────────
+  //    🐛 `skill-effects.js`의 foe 분기가 `setFoeStatus(type, turns, value)`로 **4번째 인자를
+  //       빠뜨렸다.** 바로 위 self 분기는 `!!skill.bodyStatus`를 넘긴다. 그래서 "상대 **본체**에
+  //       화상 3턴"은 `BODY_STATUS_COST_MULT`를 **내고도** 최전방 소환수로 돌려지고,
+  //       상대 전장이 비면 통째로 불발됐다.
+  BE.__test.reset();
+  resetBoard({ playerMinions: [], bossMinions: [] });   // 상대 전장을 **비운다**
+  {
+    applyPlayerSkillEffects(
+      { statusEffect: { type: 'burn', duration: 3, value: 4 }, bodyStatus: true, targetSide: 'foe' },
+      { card: { name: '시험 주문' }, game: state, helpers: BE.__test.helpers('player') });
+    const foeSt = BE.__test.sides().boss.statuses;
+    check(S, 'bodyStatus 화상이 **상대 본체**에 걸린다 (전장이 비어도 불발 아님)',
+      !!(foeSt && foeSt.burn), `${JSON.stringify(foeSt)}`);
+  }
+
+  // ── ② 매혹의 강제 대상이 엔진 경로에서 죽는다 ──────────────
+  //    🐛 `applyStatusRespectingScope`가 `applyStatus(...)`를 **meta 없이** 불러 `sourceId`가
+  //       null이 된다. `resolveForcedTarget`의 'source' 모드는 그 id로 찾으므로 영영 매치 실패 —
+  //       연계·함정·`setFoeStatus`로 건 매혹은 평범한 -2/-2로 **조용히 격하**됐다.
+  //       `skill-effects.js`의 지정 경로는 meta를 넘긴다 (규칙 120의 "두 곳" 중 한 곳만 고쳐졌다).
+  BE.__test.reset();
+  resetBoard({
+    playerMinions: [minion({ name: '홀린병사', attack: 10, summonedTurn: 0, statuses: {} })],
+    bossMinions: [minion({ name: '미끼', currentHp: 100, attack: 0, defense: 0 }),
+                  minion({ name: '술사', currentHp: 100, attack: 0, defense: 0, instanceId: 'charm-src-1' })]
+  });
+  {
+    const boss = BE.__test.sides().boss;
+    const helpers = BE.__test.helpers('boss');
+    helpers.setFoeStatus('charm', 2, 2, false, { sourceId: 'charm-src-1', sourceSide: 'boss' });
+    const st = BE.__test.sides().player.minions[0].statuses;
+    const rule = typeof SE.getForcedTargetRule === 'function' ? SE.getForcedTargetRule(st) : null;
+    check(S, '엔진 경로로 건 매혹도 **시전자를 기억한다**',
+      !!rule && rule.sourceId === 'charm-src-1', `rule=${JSON.stringify(rule)}`);
+    // 실제로 끌려가는지까지 본다 (규칙 49 — 해결 지점에서)
+    BE.resolveAttack(BE.__test.sides().player, 0, 'foe:0');
+    const bait = state.bossMinions.find(m => m.name === '미끼');
+    const caster = state.bossMinions.find(m => m.name === '술사');
+    check(S, '그래서 공격이 미끼가 아니라 술사에게 간다',
+      !!bait && bait.currentHp === 100 && !!caster && caster.currentHp < 100,
+      `미끼=${bait && bait.currentHp} 술사=${caster && caster.currentHp}`);
+  }
+
+  // ── ③ "소환수 1체를 희생"이 내 건축물을 무너뜨린다 ──────────
+  //    🐛 `aliveMinions`가 건축물을 안 걸렀다. 희생자는 `attack + currentHp`가 최소인 것인데
+  //       건축물은 공격력이 0이라 거의 항상 뽑힌다 — 라벨은 "내 소환수 1체"인데 필드가 사라졌다.
+  {
+    const AX = await import('/js/activation-cost.js?v=' + Date.now());
+    const field = [
+      { name: '시험 제단', cardType: 'structure', attack: 0, currentHp: 5, defense: 0 },
+      { name: '약한 병사', cardType: 'unit', attack: 2, currentHp: 6, defense: 0 }
+    ];
+    const ctx = { game: { playerMinions: field } };
+    const paid = AX.ACTIVATION_COSTS.sacrificeMinion.pay(ctx);
+    check(S, '희생 비용은 **소환수**를 가져간다 (건축물이 아니라)',
+      /약한 병사/.test(String(paid)) && field.some(e => e.name === '시험 제단'),
+      `바친 것=${paid} / 남은 것=${field.map(e => e.name).join(',')}`);
+    // 건축물만 있으면 **낼 수 없어야** 한다
+    const onlyStructure = { game: { playerMinions: [{ name: '제단', cardType: 'structure', attack: 0, currentHp: 5 }] } };
+    check(S, '건축물뿐이면 희생 비용을 낼 수 없다',
+      AX.ACTIVATION_COSTS.sacrificeMinion.canPay(onlyStructure) === false,
+      '건축물을 소환수로 세면 "낼 수 있다"고 거짓말한다');
+  }
+
+  // ── ④ 새 효과 넷을 효과로 세지 않는다 ─────────────────────
+  //    🐛 `ALL_EFFECT_FIELDS`에 destroyStructure·disableStructure·transform·evolve가 없었다.
+  //       → destroyStructure만 가진 주문은 `hasAnyEffect` false라 **폴백 효과가 덧붙고**,
+  //         transform만 가진 소환수는 `isVanilla`로 찍혀 🃏 바닐라로 표시되면서 실제로는 변신했다.
+  //    ⚠️ 목록을 손으로 맞추지 않는다 — `EFFECT_COSTS`(엔진이 값을 매기는 표)와 대조한다.
+  {
+    // 🪤 `trapTrigger`는 **효과가 아니다** — 조건이지 능력이다 (규칙 41).
+    //    효과 수에 넣으면 "터져도 아무 일 없는 함정"이 통과한다. 음성 통제로 지킨다.
+    const NOT_AN_EFFECT = ['trapTrigger'];
+    // 필드마다 모양이 다르므로(수치·불리언·객체·배열) **그럴듯한 값 몇 가지 중 하나라도**
+    // 효과로 세면 통과로 본다. 모양을 손으로 외우지 않기 위해서다.
+    const candidates = (k) => [3, true, { type: 'burn', duration: 2, value: 3 }, ['재료A', '재료B'], '이름'];
+    const priced = Object.keys(CFG.EFFECT_COSTS || {}).filter(k => !NOT_AN_EFFECT.includes(k));
+    const missed = priced.filter(k => !candidates(k).some(v => CDR.hasAnyEffect({ [k]: v })));
+    check(S, `값이 매겨진 효과 ${priced.length}종은 전부 "효과 있음"으로 센다`,
+      missed.length === 0, `못 세는 것: ${missed.join(', ')} — 폴백이 덧붙거나 바닐라로 찍힌다`);
+    check(S, '함정 발동조건은 효과로 세지 않는다 (규칙 41 — 음성 통제)',
+      !CDR.hasAnyEffect({ trapTrigger: 'foeAttacks' }),
+      '조건을 능력으로 세면 효과 0인 함정이 통과한다');
+    check(S, 'multiHit 1은 연타가 아니다 (규칙 202 — 음성 통제)',
+      !CDR.hasAnyEffect({ multiHit: 1 }) && CDR.hasAnyEffect({ multiHit: 2 }), '');
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6161,7 +6257,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

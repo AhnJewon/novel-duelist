@@ -673,10 +673,15 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
       //       "적에게 아군 토큰을 선물하는" 경로가 됐다. 닿는 길이 셋이나 있었다:
       //       함정(대상 선택 UI가 없다) · 내 본체(self-face)를 고른 경우 · 아군 전장이 빈 광역.
       //    관문(applyStatusRespectingScope)이 소환수 전용이면 품을 수 있는 아군에게 넘긴다.
-      helpers.setSelfStatus(st.type, st.duration || 1, st.value || 0, !!skill.bodyStatus);
+      helpers.setSelfStatus(st.type, st.duration || 1, st.value || 0, !!skill.bodyStatus, statusMeta);
     } else {
       // 본체를 골랐거나 지정이 없으면 예전대로 상대 본체에 건다
-      setFoeStatus(st.type, st.duration || 1, st.value || 0);
+      // 🐛 수정: `allowBody`(4번째 인자)를 빠뜨려 **늘 false**였다 (DECISIONS #212).
+      //    바로 위 self 분기는 넘기고 있었다. 그래서 "상대 **본체**에 화상 3턴"은
+      //    `BODY_STATUS_COST_MULT`를 **내고도** 최전방 소환수로 돌려졌고,
+      //    상대 전장이 비면 통째로 불발됐다 — 값을 내고 못 받는 카드였다.
+      // 🎯 meta도 함께 넘긴다 — 없으면 매혹의 강제 대상이 조용히 죽는다 (규칙 120 · #212)
+      setFoeStatus(st.type, st.duration || 1, st.value || 0, !!skill.bodyStatus, statusMeta);
     }
   }
 }

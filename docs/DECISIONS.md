@@ -9606,3 +9606,63 @@ fail-first 0/5 빨강 — 그중 새 종족 검사가 `"수정족"`(문자열)�
 `persistLedger`를 등록에도 넘긴다 — **"저장 안 함"은 경로 전체여야 한다. 절반만 막으면 안 막은 것과 같다.**
 
 최종 검증: 1542 → **1548**, 2회 초록. 시험 카드군은 내 브라우저에서 제거했다.
+
+---
+
+## 212. ⚔️ 전투 규칙의 네 구멍 — 값을 내고도 못 받는 것들
+
+전수 조사 P1 마지막. 넷 다 **화면에는 멀쩡히 적혀 있고** 실제로는 안 되던 것들이다.
+
+### ① `bodyStatus`를 내고도 상대 본체에 못 걸었다
+
+```js
+helpers.setSelfStatus(st.type, ..., !!skill.bodyStatus);   // self 분기 — 넘긴다
+setFoeStatus(st.type, st.duration || 1, st.value || 0);    // foe 분기 — 4번째 인자가 없다
+```
+
+`setFoeStatus(type, turns, value, allowBody = false)`라 **늘 false**였다. 그래서
+"상대 **본체**에 화상 3턴"은 `BODY_STATUS_COST_MULT` 할증을 **내고도** 최전방 소환수로
+돌려졌고, 상대 전장이 비면 통째로 불발됐다. 인자 하나 차이로 **값을 내고 못 받는 카드**였다.
+
+### ② 매혹의 강제 대상이 엔진 경로에서 조용히 죽었다
+
+`applyStatusRespectingScope`가 `applyStatus(...)`를 **meta 없이** 불러 `sourceId`가 null이 된다.
+`resolveForcedTarget`의 `'source'` 모드는 그 id로 시전자를 찾으므로 **영영 매치 실패** —
+연계·함정·`setFoeStatus`로 건 매혹은 "공격을 끌어온다"는 약속을 잃고 평범한 -2/-2가 됐다.
+`skill-effects.js`의 **지정 대상** 경로만 meta를 넘기고 있었다 — 규칙 120이 "적용 경로는 둘,
+둘 다 고쳐라"라고 적어 둔 그 둘 중 한 곳이 또 갈라진 것이다.
+
+`meta`를 관문까지 관통시켰다(`setFoeStatus`/`setSelfStatus` → `applyStatusRespectingScope` → `applyStatus`).
+
+### ③ "내 소환수 1체를 희생"이 내 건축물을 무너뜨렸다
+
+```js
+function aliveMinions(ctx) {
+  return (ctx.game.playerMinions || []).filter(m => m && m.currentHp > 0);   // 건축물도 들어 있다
+}
+```
+
+전장 배열에는 건축물도 함께 선다. 그런데 희생자는 `attack + currentHp`가 **최소**인 것을 고르고
+건축물은 공격력이 0이라 **거의 항상 뽑힌다.** 라벨은 "내 소환수 1체"인데 내 필드가 사라졌다.
+규칙 241·243이 "몸을 가진 것"과 "판에 깔리는 것"을 가른 그 축인데 여기만 남아 있었다.
+
+⚠️ `activation-cost.js`는 "아무것도 import하지 않는다"가 설계였다(config·skill-effects가
+서로를 import해서). `battle-rules.js`는 **자신도 import 0인 잎 노드**라 순환이 없다 —
+판정을 복제하는 것(규칙 26)보다 가져오는 쪽이 낫다. 파일 머리말도 사실에 맞게 고쳤다.
+
+### ④ 효과 넷을 "효과가 아닌 것"으로 셌다
+
+`ALL_EFFECT_FIELDS`에 `destroyStructure`·`disableStructure`·`transform`·`evolve`가 없었다
+(`aura`·`fuseSummon`도). 결과:
+- `destroyStructure`만 가진 주문 → `hasAnyEffect` false → **폴백 효과가 덧붙는다**
+- `transform`만 가진 소환수 → `isVanilla`로 찍혀 **🃏 바닐라로 표시되면서 실제로는 변신한다**
+
+검사는 목록을 손으로 맞추지 않는다 — **`EFFECT_COSTS` 전체와 대조**한다(모양이 제각각이라
+그럴듯한 값 몇 가지 중 하나라도 세면 통과). 예외는 `trapTrigger` 하나이고, 그건 **음성 통제**로
+"세면 안 된다"를 따로 못 박았다(규칙 41 — 조건은 능력이 아니다). `multiHit: 1`도 마찬가지(규칙 202).
+
+### 검증
+
+새 스위트 `전투 구멍` 8항목 (1548 → **1556**), 2회 초록. fail-first 0/6 빨강 —
+그중 희생 검사가 **`바친 것=소환수 [시험 제단]`** 이라고 건축물 이름을 그대로 보여 줬다.
+실기: 시드 7로 바알과 3턴(체력 100→94→78→69, 봇 소환·공격 정상, 잠김 없음).
