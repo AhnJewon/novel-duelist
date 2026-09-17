@@ -5227,6 +5227,65 @@ async function suiteWireFidelity() {
 }
 
 // ============================================================
+// 🩸 본체 피해는 한 파이프로 — 지속 피해도 예외가 아니다  → DECISIONS #220
+// ============================================================
+async function suiteDamagePipeline() {
+  const S = '피해 파이프';
+
+  // ── ① 지속 피해가 훅을 되찾았는가 ────────────────────────
+  //    🐛 `side.hp -= dmg`로 직접 깎아 `dealFaceDamage`를 통째로 우회했다. 그래서
+  //       독으로 절반 아래로 내려간 보스가 **격노하지 않았고** `selfLowHp` 함정이 안 터졌다.
+  BE.__test.reset();
+  resetBoard({ playerMinions: [], bossMinions: [] });
+  {
+    const boss = BE.__test.sides().boss;
+    // 절반 **바로 위**에 세워 두고 지속 피해로 절반 아래로 민다
+    boss.hp = Math.floor(boss.maxHp * 0.5) + 3;
+    // 보스 진영에 selfLowHp 함정을 깔아 둔다 — 이게 터져야 한다
+    BE.__test.setTrap('boss', { name: '시험 함정', cardType: 'trap', trapTrigger: 'selfLowHp',
+      skills: [{ shield: 5 }], skill: { shield: 5 } });
+    const 전 = boss.shield || 0;
+    applyStatus(boss.statuses, 'poison', 3, 6);
+    BE.__test.startTurn('boss');
+    const 후 = BE.__test.sides().boss;
+    check(S, '지속 피해가 본체 체력을 깎는다', 후.hp < Math.floor(후.maxHp * 0.5) + 3, `${후.hp}`);
+    check(S, '지속 피해로 절반 아래가 되면 selfLowHp 함정이 터진다',
+      (후.shield || 0) > 전, `방어막 ${전} → ${후.shield || 0} — 안 터지면 지속 피해가 파이프를 우회한다`);
+  }
+
+  // 수치는 변하지 않아야 한다 — 이 커밋은 훅을 되찾는 것이지 밸런스 변경이 아니다
+  BE.__test.reset();
+  resetBoard({ playerMinions: [], bossMinions: [] });
+  {
+    const boss = BE.__test.sides().boss;
+    boss.hp = boss.maxHp;
+    boss.shield = 50;                       // 지속 피해는 방어막을 무시한다 (기존 규칙)
+    boss.buffs.damageReduction = 50; boss.buffs.damageReductionTurns = 3;   // 경감도 무시
+    applyStatus(boss.statuses, 'burn', 2, 10);
+    const before = boss.hp;
+    BE.__test.startTurn('boss');
+    const after = BE.__test.sides().boss;
+    check(S, '지속 피해는 방어막·경감을 그대로 무시한다 (수치 불변)',
+      after.hp === before - 10 && after.shield === 50,
+      `체력 ${before}→${after.hp} (기대 ${before - 10}), 방어막 ${after.shield}`);
+  }
+
+  // ── ② 감전 연쇄가 마법·광역에서도 도는가 (규칙 113) ────────
+  //    🐛 `damageEntity` 호출 7곳 중 `chainBoard`를 넘기는 것은 `resolveAttack` 둘뿐이었다.
+  //       그래서 "감전을 넓게 깔고 마법으로 터뜨린다"가 아무 일도 안 했다.
+  const srcs = await Promise.all(['/js/skill-effects.js', '/js/boss-ai.js']
+    .map(f => fetch(f, { cache: 'reload' }).then(r => r.text())));
+  for (const [i, label] of [[0, 'skill-effects'], [1, 'boss-ai']]) {
+    const body = srcs[i].split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    const calls = body.match(/damageEntity\([^;]*?\)/g) || [];
+    const 연쇄없음 = calls.filter(c => !/chainBoard/.test(c) && !/export function/.test(c));
+    check(S, `${label}의 damageEntity 호출이 전부 전장을 함께 넘긴다 (규칙 113)`,
+      연쇄없음.length === 0,
+      `${연쇄없음.length}곳이 안 넘긴다: ${연쇄없음.map(c => c.slice(0, 50)).join(' | ')}`);
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6555,7 +6614,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

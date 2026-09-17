@@ -123,7 +123,8 @@ export function strikeFrontLine(minions, dmg, ctx) {
     return { target: null, died: false, minions, dealt: Number.isFinite(direct) ? direct : 0 };
   }
 
-  const hit = damageEntity(target, dmg, { pierce: pierceShield });
+  // ⚡ 감전 연쇄는 `chainBoard`를 넘기는 호출부에서만 돈다 (규칙 113 · DECISIONS #220)
+  const hit = damageEntity(target, dmg, { pierce: pierceShield, chainBoard: minions });
   const { died } = hit;
   addBattleLog(`<span class="text-yellow-400">🛡️ [${escapeHtml(target.name)}] ${absorbLabel || '이(가) 공격을 대신 흡수했습니다!'} (-${hit.dealt} HP)${describeDamageExtras(hit)}</span>`);
   if (died) {
@@ -283,7 +284,9 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
       for (const e of T.minions) {
         // 🐛 수정: 로그가 **요청한** dmg를 찍고 있었다. 수비력·취약·감전이
         //    붙으면 실제 피해와 달라 로그가 거짓이 된다. 반환값을 쓴다.
-        const hit = damageEntity(e, dmg, { pierce: !!skill.pierceShield });
+        // ⚡ 대상이 선 전장을 함께 넘긴다 — 안 넘기면 마법으로는 감전이 안 번진다 (규칙 113)
+        const board = (game.bossMinions || []).includes(e) ? game.bossMinions : game.playerMinions;
+        const hit = damageEntity(e, dmg, { pierce: !!skill.pierceShield, chainBoard: board });
         dealtTotal += hit.dealt || 0;
         addBattleLog(`<span class="text-red-300">💥 [${cardName}] ➔ [${escapeHtml(e.name)}] -${hit.dealt} 피해!${describeDamageExtras(hit)}</span>`);
       }
@@ -308,7 +311,7 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     } else if (allowAoe && skill.isAoeSpell) {
       // 구버전 호환: targetScope 없이 isAoeSpell만 가진 카드
       game.bossMinions.forEach(bm => {
-        const hit = damageEntity(bm, dmg, { pierce: !!skill.pierceShield });
+        const hit = damageEntity(bm, dmg, { pierce: !!skill.pierceShield, chainBoard: game.bossMinions });
         dealtTotal += hit.dealt || 0;
         addBattleLog(`<span class="text-red-300">💥 [${cardName}] 광역 폭격: 부하 [${escapeHtml(bm.name)}] -${hit.dealt} 피해!${describeDamageExtras(hit)}</span>`);
       });
@@ -320,7 +323,7 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
       //    기물 전용은 최전방을 치고, 전장이 비면 불발한다 — 그게 이 카드의 값이다.
       const front = selectFrontTarget(game.bossMinions);
       if (front) {
-        const hit = damageEntity(front, dmg, { pierce: !!skill.pierceShield });
+        const hit = damageEntity(front, dmg, { pierce: !!skill.pierceShield, chainBoard: game.bossMinions });
         dealtTotal += hit.dealt || 0;
         addBattleLog(`<span class="text-red-300">💥 [${cardName}] ➔ [${escapeHtml(front.name)}] -${hit.dealt} 피해!${describeDamageExtras(hit)}</span>`);
         game.bossMinions = removeDead(game.bossMinions);

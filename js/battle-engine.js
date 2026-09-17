@@ -1841,10 +1841,20 @@ export function foeMinionAttack(slotIdx, minion = null, targetKey = null) {
  * @param opts.reflected 가시 반사로 온 피해인가 — 반사는 되반사하지 않는다
  * @returns {number} 실제로 체력에서 깎인 값
  */
-export function dealFaceDamage(target, dmg, { pierce = false, source = '', attacker = null, reflected = false } = {}) {
+export function dealFaceDamage(target, dmg, { pierce = false, source = '', attacker = null, reflected = false, dot = false } = {}) {
   if (!target) return 0;
   const label = sideLabel(target);
   const tb = target.buffs;
+
+  // 🔥 **지속 피해(화상·맹독)는 완화 단계를 전부 건너뛴다** (DECISIONS #220).
+  //    예전엔 `side.hp -= dmg`로 **직접 깎아** 이 함수를 통째로 우회했다. 그래서:
+  //      · 독으로 45%→35%가 된 보스가 **격노하지 않았고**(onFaceLowHp)
+  //      · `selfLowHp` 함정이 **영영 안 터졌고**
+  //      · 체력이 0이 되어도 여기서 죽음을 알리지 않았다
+  //    ⚠️ **수치는 그대로 둔다** — 경감·취약·감전·방어막을 지금도 안 지난다.
+  //       이 커밋은 훅을 되찾는 것이지 밸런스를 바꾸는 게 아니다 (규칙 67·194).
+  //       가시도 반사하지 않는다 — 때린 사람이 없다.
+  if (dot) return finishFaceDamage(target, Math.max(0, Math.floor(dmg)), { source, attacker: null, reflected: true });
 
   if (tb.invulnerable > 0) {
     addBattleLog(`<span class="text-cyan-300 font-bold">🛡️ ${escapeHtml(label)}의 무적 결계가 피해를 완전 무효화했습니다!</span>`);
@@ -1912,6 +1922,20 @@ export function dealFaceDamage(target, dmg, { pierce = false, source = '', attac
   }
 
   if (remaining <= 0) return 0;
+  return finishFaceDamage(target, remaining, { source, attacker, reflected });
+}
+
+/**
+ * 본체 피해의 **마지막 구간** — 체력 차감과 그에 딸린 훅들. (DECISIONS #220)
+ *
+ * ⚠️ 훅을 여기 한 곳에 모아 둔다. 새 본체 피해 경로가 생겨도 이걸 지나면
+ *    함정·격노·연출이 자동으로 따라온다 — 지속 피해가 이걸 우회해서
+ *    **보스가 독으로 죽어 가는데 격노하지 않는** 일이 있었다 (규칙 222와 같은 사정).
+ */
+function finishFaceDamage(target, remaining, { source = '', attacker = null, reflected = false } = {}) {
+  if (remaining <= 0) return 0;
+  const label = sideLabel(target);
+  const tb = target.buffs;
 
   const wasAbove = target.hp > target.maxHp * 0.5;
   target.hp -= remaining;
@@ -2354,7 +2378,10 @@ export function startTurn(side) {
   }
 
   // 🔥 본체 지속 피해(화상/맹독) → 상태이상 1턴 감쇠. 지속 피해는 방어막을 무시한다.
-  applyDamageOverTime(side.statuses, { label, onDamage: (dmg) => { side.hp -= dmg; } });
+  // 🔥 🐛 수정: 예전엔 `side.hp -= dmg`로 **직접 깎아** `dealFaceDamage`를 통째로 우회했다
+  //    (DECISIONS #220). 그래서 독으로 45%→35%가 된 보스가 격노하지 않았고,
+  //    `selfLowHp` 함정이 영영 안 터졌다. 수치는 그대로이고 훅만 되찾는다.
+  applyDamageOverTime(side.statuses, { label, onDamage: (dmg) => dealFaceDamage(side, dmg, { dot: true, source: '지속 피해' }) });
   reportExpiredStatuses(decayStatuses(side.statuses), label);
 
   if (side.hp <= 0) {

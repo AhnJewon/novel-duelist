@@ -316,7 +316,8 @@ export function createBossController(ops) {
         if (step.isAoe) {
           // 광역: 상대 소환수 전부(수비 적용) + 본체 일부(BOSS_STEP_AOE_FACE_MULT)
           target.minions.forEach(m => {
-            const hit = damageEntity(m, hitDmg, { pierce: !!step.pierceShield });
+            // ⚡ 맞는 쪽 전장을 함께 넘긴다 — 안 넘기면 보스 광역으로는 감전이 안 번진다 (규칙 113)
+            const hit = damageEntity(m, hitDmg, { pierce: !!step.pierceShield, chainBoard: target.minions });
             stepDealt += hit.dealt || 0;
             ops.addBattleLog(`<span class="text-yellow-400">💥 광역 피해: [${escapeHtml(m.name)}] -${hit.dealt} HP${describeDamageExtras(hit)}</span>`);
           });
