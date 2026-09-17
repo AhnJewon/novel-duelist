@@ -27,6 +27,7 @@ import * as CS from '/js/card-sex.js';                        // ⚥ 성별 축 
 import * as SC from '/js/status-cycles.js';                   // 🔄 사이클 표·게이트 (DECISIONS #142)
 import * as CA from '/js/card-art.js';                        // 🖼️ 모드별 일러스트 (DECISIONS #143)
 import * as CP from '/js/card-pack.js';                       // 🎴 등급별 이미지 생성 선택
+import * as CF from '/js/card-forge.js';                      // 🔨 연성소 재진입 가드 (DECISIONS #210)
 import * as CC2 from '/js/card-cropper.js';                   // 🖼️ 업로드 검증 (DECISIONS #144)
 import * as AIS from '/js/ai-service.js';                     // 🎨 레퍼런스 조립 (DECISIONS #145)
 import * as BE from '/js/battle-engine.js';
@@ -4590,6 +4591,106 @@ async function suiteBootResilience() {
 }
 
 // ============================================================
+// 🔌 화면 배선 — 누를 수 있는 것은 실제로 동작해야 한다  → DECISIONS #210
+// ============================================================
+// 🐛 실측: `onclick="clearBattleLogs()"`와 `onchange="updateForgePromptPreview()"` ×3이
+//    `window`에 없어 **ReferenceError**였다. 전투 로그 "지우기" 버튼이 죽어 있었고,
+//    연성소의 속성·종족·사이클역할 셀렉트는 프롬프트 미리보기를 갱신하지 않았다 —
+//    바로 아래 등급 셀렉트만 `_` 붙은 이름으로 동작하고 있었다.
+// ⚠️ 개별 이름을 나열하지 않는다. index.html의 **모든** 인라인 핸들러를 훑어
+//    이 부류가 다시 생기면 잡히게 한다 (규칙 92·260).
+async function suiteDomWiring() {
+  const S = '화면 배선';
+  const html = await fetch('/index.html', { cache: 'reload' }).then(r => r.text());
+
+  // ── ① 인라인 핸들러가 전부 window에 있는가 ──────────────
+  const BUILTIN = new Set(['parseInt', 'parseFloat', 'String', 'Number', 'Boolean', 'alert', 'confirm']);
+  const called = new Set();
+  const attrRe = /\son(?:click|change|input|submit|keyup|keydown|blur|focus)="([^"]*)"/g;
+  let m;
+  while ((m = attrRe.exec(html)) !== null) {
+    const callRe = /(^|[^.\w$])([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
+    let c;
+    while ((c = callRe.exec(m[1])) !== null) called.add(c[2]);
+  }
+  const missing = [...called].filter(n => !BUILTIN.has(n) && typeof window[n] !== 'function');
+  check(S, `인라인 핸들러 ${called.size}개가 전부 window에 있다`,
+    missing.length === 0, `없는 것: ${missing.join(', ')} — 누르면 ReferenceError다`);
+
+  // ── ② JS가 찾는 id가 실제로 index.html에 있는가 ──────────
+  //    동적으로 만드는 것도 있으므로, **"찾고 나서 null 가드도 없는"** 것만 문제 삼는다.
+  //    🐛 `card-forge.js`가 `ai-loading`·`btn-generate`를 찾았는데 실제 id는
+  //       `forge-loading`·`btn-forge-generate`였다. 둘 다 null 가드라 조용했다 —
+  //       "생성 중" 표시가 **한 번도 뜬 적이 없었다** (규칙 92).
+  const forgeSrc = await fetch('/js/card-forge.js', { cache: 'reload' }).then(r => r.text());
+  for (const id of ['forge-loading', 'btn-forge-generate']) {
+    check(S, `연성소가 '#${id}'를 실제로 쓴다`,
+      forgeSrc.includes(`'${id}'`) || forgeSrc.includes(`"${id}"`),
+      `index.html에 있는 id인데 코드가 안 쓴다 — 유령 UI다`);
+  }
+  for (const ghost of ['ai-loading', 'btn-generate']) {
+    check(S, `연성소가 없는 id '#${ghost}'를 찾지 않는다`,
+      !new RegExp(`['"]${ghost}['"]`).test(forgeSrc),
+      `index.html에 없는 id다 — null 가드에 걸려 조용히 아무 일도 안 한다`);
+  }
+}
+
+// ============================================================
+// 🔒 긴 작업의 재진입 — 두 번 눌러도 한 번만, 터져도 풀린다  → DECISIONS #210
+// ============================================================
+async function suiteLongRunGuards() {
+  const S = '긴 작업 가드';
+
+  // ── ① 연성소: 이중 클릭 가드 ─────────────────────────────
+  //    🐛 `isPackOpening` 같은 가드가 **없었다.** 31B에서 한 장에 100초가 넘는데
+  //       두 번 누르면 호출이 두 개 돌고, 모듈 변수 13개(currentPlannedStats·forgeUsedSpec…)를
+  //       서로 덮어써 저장되는 카드가 기획 화면과 달라진다.
+  if (typeof CF.__test !== 'object' || typeof CF.__test.isForgeBusy !== 'function') {
+    check(S, '연성소가 진행 상태를 노출한다 (__test.isForgeBusy)', false, '없음 — 이중 클릭 가드가 없다');
+  } else {
+    check(S, '평소에는 연성소가 한가하다', CF.__test.isForgeBusy() === false, `${CF.__test.isForgeBusy()}`);
+    const src = String(CF.generateAICard);
+    check(S, '연성 시작에 재진입 가드가 있다', /isForgeBusy|forgeBusy|_forgeBusy/.test(src),
+      '가드 없음 — 두 번 누르면 LLM 호출이 두 개 돈다');
+    check(S, '연성이 끝나면 finally로 반드시 푼다', /finally\s*\{/.test(src),
+      'finally가 없으면 한 번 터진 뒤 연성소가 영구히 잠긴다');
+  }
+
+  // ── ② 카드팩: 터져도 상점이 살아 있어야 한다 ──────────────
+  //    🐛 `openBoosterPack` 248줄 본문에 try/catch/finally가 **하나도 없었다.**
+  //       await가 5개(LLM 2회 포함)인데, 어디서든 던지면 `isPackOpening`이 true로 굳고
+  //       팩 버튼 둘 다 disabled로 남아 **새로고침 전까지 상점이 죽는다.**
+  const packSrc = String(CP.openBoosterPack);
+  check(S, '카드팩 열기에 finally가 있다', /finally\s*\{/.test(packSrc),
+    'finally 없음 — 한 번 터지면 새로고침 전까지 팩을 못 연다');
+
+  // 실제로 터뜨려 본다: `#pack-reveal-arena`를 치우면 첫 DOM 접근에서 던진다.
+  const arena = document.getElementById('pack-reveal-arena');
+  if (!arena) { check(S, '전제: #pack-reveal-arena가 있다', false, '없음'); return; }
+  const parent = arena.parentNode;
+  const next = arena.nextSibling;
+  const realAlert = window.alert;
+  let alerted = '';
+  try {
+    // ⚠️ alert는 하네스를 막는다 — 스텁하고 finally로 되돌린다 (검사 격리, 규칙 63)
+    window.alert = (msg) => { alerted = String(msg); };
+    parent.removeChild(arena);
+    await CP.openBoosterPack(true);   // fastMode — 네트워크를 타기 전에 던진다
+    check(S, '팩이 터지면 유저에게 말한다 (조용히 죽지 않는다)',
+      /카드팩|개봉/.test(alerted), `alert="${alerted}"`);
+    const busy = CP.__test && typeof CP.__test.isPackOpening === 'function'
+      ? CP.__test.isPackOpening() : null;
+    check(S, '팩이 터져도 진행 플래그가 풀린다', busy === false, `isPackOpening=${busy}`);
+    const btn = document.getElementById('btn-open-pack');
+    check(S, '팩이 터져도 열기 버튼이 다시 눌린다', !!btn && btn.disabled === false,
+      `disabled=${btn && btn.disabled} — true로 남으면 상점이 죽는다`);
+  } finally {
+    window.alert = realAlert;
+    parent.insertBefore(arena, next);
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -5918,7 +6019,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

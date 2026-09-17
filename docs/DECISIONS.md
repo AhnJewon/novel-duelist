@@ -9447,3 +9447,67 @@ await LLMP.fetchWithTimeout('http://테스트/안오는곳', {}, 120, hanging); 
 새 스위트 `부팅 내구성` 9항목 (1502 → **1511**), 2회 초록. fail-first 0/5 빨강 확인.
 실기: 정상 부팅에서 실패 0·띠 없음. 일부러 두 단계를 실패시켜 띠가 뜨는 것과
 단계 이름의 `<img src=x onerror=...>`가 태그로 살아나지 않는 것을 확인했다.
+
+---
+
+## 210. 🔌 누를 수 있는데 아무 일도 안 나던 것들
+
+전수 조사 P1 첫 묶음. 셋 다 **오래 조용히 죽어 있었다** — 오류도 안 나고 로그도 없었다.
+
+### ① 인라인 핸들러 둘이 `window`에 없었다
+
+```html
+<button onclick="clearBattleLogs()">지우기</button>            <!-- ReferenceError -->
+<select id="forge-element" onchange="updateForgePromptPreview()">  <!-- ReferenceError ×3 -->
+<select id="forge-rarity" onchange="_updateForgePromptPreview()">  <!-- ← 이것만 동작했다 -->
+```
+
+`clearBattleLogs`는 `battle-engine.js`가 export하는데 `main.js`의 `Object.assign(window, …)`에
+없었다. `updateForgePromptPreview`는 `window._updateForgePromptPreview`로만 있었고,
+**같은 화면의 셀렉트 넷 중 셋이 `_` 없는 이름**을 불렀다 — 등급만 갱신되고 속성·종족·
+사이클역할은 안 되는 상태가, 아무도 모르게 유지되고 있었다.
+
+검사는 **이름을 나열하지 않는다.** `index.html`의 인라인 핸들러를 전부 훑어(68개)
+`typeof window[이름] === 'function'`을 확인한다 — 이 부류가 다시 생기면 잡힌다.
+
+### ② 연성소의 "생성 중" 표시는 한 번도 뜬 적이 없다
+
+```js
+const loadingEl = document.getElementById('ai-loading');     // 실제 id: forge-loading
+const btnEl = document.getElementById('btn-generate');       // 실제 id: btn-forge-generate
+if (loadingEl) loadingEl.classList.remove('hidden');         // ← 늘 null
+```
+
+id가 언젠가 바뀌었고 **둘 다 null 가드라 조용했다.** 규칙 92(죽은 UI)의 재발인데, 이번에는
+가드가 버그를 숨기는 역할을 했다 — `#forge-loading`은 어떤 JS도 참조하지 않는 유령이었다.
+
+그리고 **연성소에는 이중 클릭 가드가 없었다.** 카드팩에는 `isPackOpening`이 있는데.
+31B에서 한 장에 100초가 넘고 표시도 안 떴으니 두 번 누르기가 아주 쉬웠고, 그러면 LLM 호출이
+두 개 돌면서 이 모듈의 기획 상태 13개(`currentPlannedStats`·`forgeUsedSpec`·`forgeRolledRace`…)를
+서로 덮어써 **저장되는 카드가 기획 화면과 달라진다**(규칙 91이 막으려던 바로 그것).
+
+### ③ 카드팩이 한 번 터지면 상점이 죽었다
+
+`openBoosterPack` 본문 248줄에 **try/catch/finally가 하나도 없었다.** await가 5개
+(LLM 2회 포함, 31B 기준 9~10분)인데 어디서든 던지면 `isPackOpening`이 true로 굳고
+버튼 둘이 `disabled`로 남아 **새로고침 전까지 팩을 못 연다.**
+
+관문(`openBoosterPack`)과 본체(`runPackOpen`)로 나눴다 — 225줄을 들여쓰기만 바꾸는
+큰 diff 대신 추출로. `finally`가 플래그·버튼·진행 표시줄을 되돌리는 **유일한 보장**이다.
+
+**긴 작업일수록 실패 확률이 높은데, 이 저장소에서 가장 긴 작업에만 가드가 없었다.**
+
+### 재현으로 검사한다
+
+`#pack-reveal-arena`를 떼고 팩을 열면 첫 DOM 접근에서 던진다 — 고치기 전에 이 검사가
+"스위트 실행 :: 예외: Cannot set properties of null" 로 죽었다(예외가 함수 밖으로 샌
+증거 그 자체). 지금은 플래그가 풀리고 버튼이 다시 눌리고 유저에게 알린다.
+⚠️ `alert`은 하네스를 막으므로 스텁하고 `finally`로 되돌린다(규칙 63).
+
+### 검증
+
+새 스위트 `화면 배선` 5 · `긴 작업 가드` 7 (1511 → **1523**), 2회 초록. fail-first 0/8 빨강.
+실기(규칙 75 — API가 아니라 `.click()`으로): 지우기 버튼이 로그 4줄 → 0줄, 오류 없음.
+속성 셀렉트를 바꾸니 미리보기 갱신이 1회 불렸다(예전엔 ReferenceError).
+⚠️ 이중 클릭 가드는 **실제 생성 없이는 완전히 재현하지 못했다** — 가드·`finally`·
+진행 상태 노출까지만 기계로 확인했다.

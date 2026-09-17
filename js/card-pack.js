@@ -294,13 +294,46 @@ function archetypeBrief(a) {
 }
 
 
+/**
+ * 팩 열기의 **관문**. 실제 개봉은 `runPackOpen`이 한다. (DECISIONS #210)
+ *
+ * 🐛 예전엔 둘이 한 함수였고 **try/catch/finally가 하나도 없었다.** 본문 248줄에 await가
+ *    5개(LLM 2회 포함, 31B 기준 9~10분)인데, 어디서든 던지면:
+ *      · `isPackOpening`이 true로 굳고
+ *      · 열기 버튼 둘이 `disabled`로 남고
+ *      · 진행 표시줄이 켜진 채 멈춘다
+ *    → **새로고침 전까지 상점이 죽는다.** 실제로 `#pack-reveal-arena`가 없을 때
+ *    `arena.innerHTML`에서 던지는 것을 하네스로 재현했다.
+ *
+ * 긴 작업일수록 실패 확률이 높은데, 이 저장소에서 가장 긴 작업에만 가드가 없었다.
+ */
 export async function openBoosterPack(fastMode = false) {
   if (isPackOpening) return;
   isPackOpening = true;
+  try {
+    await runPackOpen(fastMode);
+  } catch (e) {
+    console.error('[카드팩] 개봉 중 오류 — 상점을 되돌립니다:', e);
+    alert(`카드팩 개봉 중 문제가 생겼습니다: ${e.message}\n(상점은 다시 쓸 수 있습니다)`);
+  } finally {
+    // ⚠️ 반드시 finally다. 여기가 "상점이 죽지 않는다"의 유일한 보장이다.
+    isPackOpening = false;
+    const progressBox = document.getElementById('pack-progress-box');
+    const openBtn = document.getElementById('btn-open-pack');
+    const fastOpenBtn = document.getElementById('btn-fast-pack');
+    if (progressBox) progressBox.classList.add('hidden');
+    if (openBtn) openBtn.disabled = false;
+    if (fastOpenBtn) fastOpenBtn.disabled = false;
+  }
+}
+
+async function runPackOpen(fastMode = false) {
   openedPackCards = [];
 
   const theme = PACK_THEMES[currentPackTheme] || PACK_THEMES.allround;
   const arena = document.getElementById('pack-reveal-arena');
+  // 🧭 없는 노드를 조용히 넘기지 않는다 — 원인을 이름으로 말한다 (규칙 196)
+  if (!arena) throw new Error('개봉 무대(#pack-reveal-arena)를 찾지 못했습니다.');
   const progressBox = document.getElementById('pack-progress-box');
   const progressBar = document.getElementById('pack-progress-bar');
   const progressText = document.getElementById('pack-progress-text');
@@ -534,6 +567,8 @@ export async function openBoosterPack(fastMode = false) {
   }
 
   // 5. 개봉 완료
+  //    ⚠️ 진행 표시줄·버튼 되돌리기는 `openBoosterPack`의 finally가 **반드시** 한다.
+  //       여기서 또 하는 것은 터지지 않았을 때의 순서를 위해서다 (요약은 성공했을 때만).
   if (progressBox) progressBox.classList.add('hidden');
   if (openBtn) openBtn.disabled = false;
   if (fastOpenBtn) fastOpenBtn.disabled = false;
@@ -541,8 +576,6 @@ export async function openBoosterPack(fastMode = false) {
     actionBox.classList.remove('hidden');
     renderPackSummary();
   }
-
-  isPackOpening = false;
 }
 
 /**
@@ -1881,6 +1914,7 @@ function resetPackActionButtons() {
  * ⚠️ 저장은 하지 않는다. 카드 객체를 돌려줄 뿐이다.
  */
 export const __test = {
+  isPackOpening: () => isPackOpening,   // 🔒 개봉이 터져도 플래그가 풀리는지 (DECISIONS #210)
   planPackCard,
   generateSinglePackCardWithAI,
   archetypeBrief,   // ⚜️ 소속 지시문이 카드군의 **무엇을** 싣는지 (DECISIONS #181)

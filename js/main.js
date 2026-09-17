@@ -5,7 +5,7 @@ import { moveArenaTo } from './battle-arena.js';
 import { renderProfilePanel, profileSave, profileSetElement, profileSetAvatar, profileClearImage, profileGenerate } from './profile-ui.js';
 import { refreshCustomThemeOptions, onCustomThemePick } from './custom-overrides.js';
 import { loadBosses, openBossForgeModal, closeBossForgeModal, generateBossWithLLM, generateAIBoss, generateMockBoss, saveAndFightBoss } from './boss-forge.js';
-import { initBattle, playCard, attackWithMinion, playerEndTurn, changeBoss, restartBattle, renderBattleUI } from './battle-engine.js';
+import { initBattle, playCard, attackWithMinion, playerEndTurn, changeBoss, restartBattle, renderBattleUI, clearBattleLogs } from './battle-engine.js';
 import { updateForgePromptPreview, shuffleConceptInput, addTag, clearForgePrompt, expandCurrentPromptWithDanTagGen, generatePromptWithLLM, generatePromptSmartRandom, generateAICard, generateMockCard, setForgeType } from './card-forge.js';
 import { renderGrimoire, filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt } from './deck-builder.js';
 import { renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype } from './card-pack.js';
@@ -28,6 +28,8 @@ import { escapeHtml } from './dom-utils.js';   // 🚀 부팅 실패 띠 (DECISI
 window.state = state;
 Object.assign(window, {
   switchTab, toggleMute, initBattle, playCard, attackWithMinion, playerEndTurn, changeBoss, restartBattle, checkOllamaOnline,
+  clearBattleLogs,   // 🔌 전투 로그 '지우기' 버튼 (index.html) — 바인딩이 없어 ReferenceError였다 (DECISIONS #210)
+  updateForgePromptPreview,   // 🔌 연성소 속성·종족·사이클역할 셀렉트 — 등급 셀렉트만 '_' 이름으로 동작했다 (#210)
   shuffleConceptInput, addTag, clearForgePrompt, expandCurrentPromptWithDanTagGen, generatePromptWithLLM, generatePromptSmartRandom, generateAICard, generateMockCard, setForgeType,
   renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype,
   filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt,

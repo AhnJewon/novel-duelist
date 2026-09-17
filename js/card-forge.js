@@ -123,6 +123,7 @@ function forgeElement() {
 //       값이 DOM의 이름·속성·등급과 스킬 데이터뿐이어서, 유저가 세부사항에 지정한 마나 2·
 //       공격력 9도, LLM이 설계한 스탯도 카드에 남지 않았다 → DECISIONS #93
 let currentPlannedStats = null;
+let _forgeBusy = false;      // 🔒 연성 진행 중 — 이중 클릭 가드 (DECISIONS #210)
 let forgeUsedSpec = null;     // 🖼️ 이번 생성에서 **실제로 보낸** 프롬프트 명세 (DECISIONS #120)
 
 /** 카드 데이터에서 유한한 수치만 골라 담는다. 빠진 칸은 저장 때 캡에서 굴린다. */
@@ -1169,6 +1170,16 @@ export function updateForgePromptPreview() {
 }
 
 export async function generateAICard() {
+  // 🔒 이중 클릭 가드 (DECISIONS #210).
+  //    🐛 카드팩에는 `isPackOpening`이 있는데 연성소에는 **없었다.** 31B에서 한 장에 100초가
+  //       넘고 "생성 중" 표시도 안 떴으니(위 id 오타) 두 번 누르기가 아주 쉬웠다.
+  //       그러면 LLM 호출이 두 개 돌고, 이 모듈의 기획 상태 13개(currentPlannedStats·
+  //       forgeUsedSpec·forgeRolledRace…)를 서로 덮어써 **저장되는 카드가 화면과 달라진다**.
+  if (_forgeBusy) {
+    console.info('[연성소] 이미 만드는 중입니다 — 두 번째 요청은 무시합니다.');
+    return;
+  }
+
   if (!state.settings.apiKey) {
     alert('NovelAI API Key가 설정되지 않았습니다. [설정] 버튼을 눌러 API Key를 입력해주세요.');
     openSettingsModal();
@@ -1176,6 +1187,7 @@ export async function generateAICard() {
   }
 
   if (!ensureDustForPlan()) return;
+  _forgeBusy = true;
   const name = document.getElementById('forge-name').value.trim() || '환상의 정령사';
   const element = forgeElement();
   const rarity = forgeRarity();
@@ -1186,8 +1198,11 @@ export async function generateAICard() {
   const userPrompt = spec.positive || 'fantasy elemental hero';
   const cardType = currentForgeCardType || 'unit';
 
-  const loadingEl = document.getElementById('ai-loading');
-  const btnEl = document.getElementById('btn-generate');
+  // 🔌 🐛 수정: 여기서 찾던 id는 `ai-loading`·`btn-generate`였는데 index.html의 실제 id는
+  //    `forge-loading`·`btn-forge-generate`다. 둘 다 null 가드라 **조용했고**, 그래서
+  //    "생성 중" 표시가 한 번도 뜬 적이 없고 버튼도 안 잠겼다 (규칙 92 — 유령 UI). DECISIONS #210
+  const loadingEl = document.getElementById('forge-loading');
+  const btnEl = document.getElementById('btn-forge-generate');
   if (loadingEl) loadingEl.classList.remove('hidden');
   if (btnEl) btnEl.disabled = true;
 
@@ -1230,10 +1245,17 @@ export async function generateAICard() {
     };
     await completeForgedCard(name, element, rarity, userPrompt, mockImages[element] || mockImages.fire);
   } finally {
+    // ⚠️ 반드시 finally다 — 여기서 안 풀면 한 번 터진 뒤 연성소가 **영구히 잠긴다**
+    _forgeBusy = false;
     if (loadingEl) loadingEl.classList.add('hidden');
     if (btnEl) btnEl.disabled = false;
   }
 }
+
+/** 🧪 하네스 전용 — 재진입 가드가 실제로 걸려 있는지 본다 (DECISIONS #210) */
+export const __test = {
+  isForgeBusy: () => _forgeBusy
+};
 
 export async function generateMockCard() {
   if (!ensureDustForPlan()) return;
