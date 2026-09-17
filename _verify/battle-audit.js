@@ -5679,6 +5679,71 @@ async function suiteFreeVariables() {
 }
 
 // ============================================================
+// 🫗 손패 하한 — 손이 마르면 채운다, **양 진영 같은 규칙**  → DECISIONS #231
+// ============================================================
+// 유저 진단: *"뒤로 갈수록 플레이어는 손패가 주는 반면 보스는 그러지 않으니, 후반으로
+// 갈수록 플레이어는 마나가 넘쳐나도 낼 카드가 없고 반면 보스는 계속 내니 그런거여."*
+function suiteDryHandFloor() {
+  const S = '손패 하한';
+  const floor = BR.DRY_HAND_FLOOR;
+
+  check(S, '손패 하한이 상한보다 작다', Number.isInteger(floor) && floor > 0 && floor < BR.HAND_CAP,
+    `하한 ${floor} / 상한 ${BR.HAND_CAP}`);
+
+  // 손패를 **정확히** 그 장수로 맞춰 두고 턴을 시작시킨다. 되돌아온 손패 길이가 답이다.
+  // ⚠️ `slice`만 쓰면 안 된다 — `initBattle`이 4장만 돌리므로 7장을 요구해도 4장이 되고,
+  //    "상한을 넘기지 않는다"가 **헛통과**한다 (규칙 175). 모자라면 덱에서 채운다.
+  const 턴돌리기 = (sideKey, 손패장수) => {
+    BE.initBattle({ seed: 31 });
+    const side = BE.__test.sides()[sideKey];
+    side.hand = side.hand.slice(0, 손패장수);
+    while (side.hand.length < 손패장수 && side.deck.length > 0) side.hand.push(side.deck.pop());
+    // ⚠️ 전제부터 단언한다 — 덱이 비어 있거나 손패를 못 맞췄으면 무엇을 재도 뜻이 없다
+    const 전제 = side.hand.length === 손패장수 && side.deck.length > floor;
+    const 덱 = side.deck.length;
+    BE.__test.startTurn(sideKey);
+    return { 손패: side.hand.length, 덱전: 덱, 전제, 세운손패: 손패장수 };
+  };
+
+  // ② 말랐으면 하한까지 채운다 — **양 진영 모두** (#94: PvE는 로컬 봇과의 PvP)
+  for (const key of ['player', 'boss']) {
+    const r = 턴돌리기(key, 0);
+    check(S, `${key}: 빈 손으로 턴을 시작하면 하한 ${floor}장까지 채운다`,
+      r.전제 && r.손패 === floor, `손패 ${r.손패}장 (덱 ${r.덱전}장, 전제 ${r.전제})`);
+    const r1 = 턴돌리기(key, 1);
+    check(S, `${key}: 1장 남았으면 하한까지 채운다`,
+      r1.전제 && r1.손패 === floor, `손패 ${r1.손패}장 (전제 ${r1.전제})`);
+  }
+
+  // ③ 하한 이상이면 **평소대로 1장만** — 하한은 "더 뽑는" 값이 아니라 "덜 마르게" 하는 값이다
+  const 여유 = 턴돌리기('player', floor + 1);
+  check(S, `손패가 하한을 넘으면 평소대로 1장만 뽑는다 (${floor + 1} → ${floor + 2})`,
+    여유.전제 && 여유.손패 === floor + 2, `손패 ${여유.손패}장 (전제 ${여유.전제})`);
+  const 딱 = 턴돌리기('player', floor);
+  check(S, `손패가 딱 하한이면 1장만 뽑는다 (${floor} → ${floor + 1})`,
+    딱.전제 && 딱.손패 === floor + 1, `손패 ${딱.손패}장 (전제 ${딱.전제})`);
+
+  // ④ 상한을 넘기지 않는다 — 보충이 `drawFor`를 지나므로 `HAND_CAP`이 그대로 산다
+  const 만석 = 턴돌리기('player', BR.HAND_CAP);
+  check(S, `손패 상한(${BR.HAND_CAP})을 넘기지 않는다`,
+    만석.세운손패 === BR.HAND_CAP && 만석.손패 === BR.HAND_CAP, `손패 ${만석.손패}장 (전제 ${만석.전제})`);
+
+  // ⑤ 🌐 PvP 락스텝 — 보충 장수를 **손패 길이에서 유도**하므로 같은 시드면 같은 결과다.
+  //    무작위를 새로 쓰면 여기가 갈라진다 (금지사항 5).
+  const 정체 = () => {
+    BE.initBattle({ seed: 77 });
+    const side = BE.__test.sides().player;
+    side.hand = [];
+    BE.__test.startTurn('player');
+    return side.hand.map(c => c.instanceId || c.id).join(',');
+  };
+  const a = 정체(), b = 정체();
+  check(S, '같은 시드로 두 번 돌리면 보충된 카드가 같다 (락스텝)', a.length > 0 && a === b, `${a} vs ${b}`);
+
+  BE.__test.reset();
+}
+
+// ============================================================
 // ⚥ 화면 문구는 **지금 쓰는 래퍼**를 따른다  → DECISIONS #230
 // ============================================================
 // 유저 신고: *"연성소에 성별 정하는거 기본모드에서는 임신 없는데 툴팁으로 보이네."*
@@ -6494,12 +6559,17 @@ async function suiteTurnCycle() {
   const S = '턴 사이클';
 
   // 마나 성장 + 드로우 + 상태 감쇠
-  resetBoard({ turnCount: 3, playerMana: 0, playerDeck: [card(), card(), card()], playerHand: [] });
+  // ⚠️ 손패를 **하한 이상**으로 세운다 (DECISIONS #231) — 빈 손으로 재면 마름 보충이 끼어들어
+  //    "1장 드로우"가 아니라 "하한까지"를 재게 된다. 보충 자체는 '손패 하한' 스위트가 잰다.
+  resetBoard({ turnCount: 3, playerMana: 0,
+    playerDeck: [card(), card(), card()],
+    playerHand: Array.from({ length: BR.DRY_HAND_FLOOR }, () => card()) });
   BE.startPlayerTurn();
   check(S, '턴 시작: 마나가 턴 수만큼 성장',
     state.turnCount === 4 && state.playerMana === 4 && state.playerMaxMana === 4,
     `t=${state.turnCount} mana=${state.playerMana}/${state.playerMaxMana}`);
-  check(S, '턴 시작: 카드 1장 드로우', state.playerHand.length === 1, `${state.playerHand.length}`);
+  check(S, `턴 시작: 카드 1장 드로우 (손패 ${BR.DRY_HAND_FLOOR} → ${BR.DRY_HAND_FLOOR + 1})`,
+    state.playerHand.length === BR.DRY_HAND_FLOOR + 1, `${state.playerHand.length}`);
 
   // 마나 상한 10
   resetBoard({ turnCount: 14, playerDeck: [card()] });
@@ -6569,14 +6639,17 @@ async function suiteTurnCycle() {
   //   (덱 카드는 cost 9 — 낼 수 없어야 손패 수로 드로우를 잴 수 있다)
   resetBoard({ turnCount: 3, playerHp: 100,
     boss: { maxHp: 300, currentHp: 300, shield: 0, comboPatterns: [{ name: '검사', steps: [{ type: 'attack', name: '타격', value: 10 }] }] },
-    bossHand: [], bossDeck: [card({ cost: 9 }), card({ cost: 9 }), card({ cost: 9 })] });
+    // ⚠️ 손패를 하한 이상으로 세운다 (DECISIONS #231) — 빈 손이면 마름 보충이 끼어든다
+    bossHand: Array.from({ length: BR.DRY_HAND_FLOOR }, () => card({ cost: 9 })),
+    bossDeck: Array.from({ length: 5 }, () => card({ cost: 9 })) });
   BE.__test.buffs().boss.invulnerable = 1;
   BE.__test.buffs().boss.thorns = 0.3; BE.__test.buffs().boss.thornsTurns = 1;
   applyStatus(BE.__test.statuses().boss, 'stun', 1, 0);   // 본체에 직접 심어도 턴은 넘어가지 않아야 한다
   await BE.executeBossTurn({ handOff: false });
   check(S, '상대 턴 시작: 무적·가시 턴 감소 (예전: 상대 버프는 영구)',
     BE.__test.buffs().boss.invulnerable === 0 && BE.__test.buffs().boss.thorns === 0, JSON.stringify(BE.__test.buffs().boss));
-  check(S, '상대 턴 시작: 드로우 정확히 1장 (예전: 낸 카드 수만큼)', state.bossHand.length === 1, `${state.bossHand.length}`);
+  check(S, `상대 턴 시작: 드로우 정확히 1장 (예전: 낸 카드 수만큼) — ${BR.DRY_HAND_FLOOR} → ${BR.DRY_HAND_FLOOR + 1}`,
+    state.bossHand.length === BR.DRY_HAND_FLOOR + 1, `${state.bossHand.length}`);
   check(S, '상대 턴 시작: 마나 = 턴 수, 리더가 아니라 turnCount는 그대로',
     state.bossMana === 3 && state.turnCount === 3, `mana=${state.bossMana} t=${state.turnCount}`);
   check(S, '본체 기절은 상대 턴을 건너뛰지 않는다 (양쪽 불가)', state.playerHp < 100, `php=${state.playerHp}`);
@@ -7047,7 +7120,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

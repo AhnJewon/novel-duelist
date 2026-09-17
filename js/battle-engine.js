@@ -41,7 +41,7 @@ import {
   registerPvpHandlers, slimCardForWire
 } from './pvp-battle.js';
 import { readDirectAttack, readFusionMaterials } from './card-keywords.js';
-import { SLOT_CAP, THORNS_TURNS, countUnits, countStructures, isStructureEntity, TRANSFORM_TOKEN } from './battle-rules.js';
+import { SLOT_CAP, THORNS_TURNS, DRY_HAND_FLOOR, countUnits, countStructures, isStructureEntity, TRANSFORM_TOKEN } from './battle-rules.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // 전장 슬롯은 양 진영 동일 (battle-rules.js). 🐛 예전엔 보스만 3이었다 → DECISIONS #94
@@ -2452,6 +2452,16 @@ export function startTurn(side) {
   // 📥 드로우 1장 — 원격 상대도 뽑는다. 좌석 덱은 양 클라이언트에서 순서가 같으므로
   //    내 화면의 거울이 뽑는 카드가 곧 상대가 실제로 뽑은 카드다 (손패 내용은 UI가 숨긴다).
   drawFor(side, 1);
+  // 🫗 손이 말랐으면 하한까지 채운다 — **양 진영 같은 규칙** (DECISIONS #231).
+  //    손패가 남는 쪽에는 0장이므로 아무 일도 일어나지 않는다. 뽑는 장수를 손패 길이에서
+  //    유도하므로 PvP 양 클라이언트가 같은 값을 낸다(무작위를 새로 쓰지 않는다).
+  const 모자란 = DRY_HAND_FLOOR - side.hand.length;
+  if (모자란 > 0) {
+    const 보충 = drawFor(side, 모자란);
+    if (보충.length > 0) {
+      addBattleLog(`<span class="text-sky-400">🫗 ${escapeHtml(label)}의 손패가 말라 ${보충.length}장을 더 뽑았습니다. <span class="text-slate-600">(하한 ${DRY_HAND_FLOOR}장)</span></span>`);
+    }
+  }
   return true;
 }
 
