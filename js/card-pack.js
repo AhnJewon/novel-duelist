@@ -389,8 +389,12 @@ async function runPackOpen(fastMode = false) {
   //       만든 것이다. 규칙은 기본으로 두고, 확률적으로 **한 슬롯만** 지시를 뒤집는다 —
   //       팩당 최대 1개라 난립으로 되돌아가지 않는다. 범용 팩·카드군 집중 팩은 제외한다
   //       (둘 다 "새 카드군 금지"가 팩의 정의다) → DECISIONS #93
-  const newArchetypeSlot = (getSelectedPackMode().mode === 'random' && Math.random() < PACK_NEW_ARCHETYPE_CHANCE)
-    ? Math.floor(Math.random() * 5) : -1;
+  // ✨ **창설 팩은 0번 칸이 확정 창작 슬롯이다** (DECISIONS #233) — 확률이 아니라 약속이다.
+  //    파이프라인이 한 칸만 앞서므로(#177) 0번이어야 나머지 넷이 그 카드군을 쓸 수 있다.
+  clearFoundedArchetype();
+  const newArchetypeSlot = getSelectedPackMode().mode === 'newArchetype' ? 0
+    : (getSelectedPackMode().mode === 'random' && Math.random() < PACK_NEW_ARCHETYPE_CHANCE)
+      ? Math.floor(Math.random() * 5) : -1;
   // 🗒️ 🆕 **제안 슬롯** — 팩당 한 칸만 "없는 효과를 하나 제안하라"고 시킨다 (DECISIONS #190).
   //    🐛 선택으로 두자 20장 연속 0건이었다. 모델은 선택 칸을 비운다 — 창작 슬롯(#93)·
   //       성향(#102)·키워드 개수(#181)와 **같은 처방**이다: 코드가 굴려 사실로 지시한다(규칙 197).
@@ -539,11 +543,22 @@ async function runPackOpen(fastMode = false) {
         concept: args[0], element: args[1]
       };
     }
+    // ✨ **창설 칸 뒤에서는 파이프라인을 한 번 멈춘다** (DECISIONS #233).
+    //    다음 칸이 "방금 만든 카드군"에 속해야 하는데, 기획을 미리 띄우면 그 시점엔 아직
+    //    카드군이 없다(#177이 적어 둔 그 대가). 유저가 원한 것이 바로 "그다음부터는 그
+    //    카드군"이므로, 여기서는 한 칸분의 겹침을 포기한다 — 팩당 딱 한 번이다.
+    const 창설대기 = i === newArchetypeSlot && getSelectedPackMode().mode === 'newArchetype';
     // 🚀 다음 카드 기획을 **지금** 띄운다 — 아래 조립·이미지가 도는 동안 함께 돈다
-    ahead = (i + 1 < 5) ? startPlan(i + 1) : null;
+    ahead = (!창설대기 && i + 1 < 5) ? startPlan(i + 1) : null;
     if (progressText) progressText.innerText = `[${i + 1}/5] 🎨 '${args[0]}' 조립·일러스트 중` + (ahead ? ` (다음 카드 기획 동시 진행)` : '');
 
     const cardData = await generateSinglePackCardWithAI(...args, planned);
+
+    // ✨ 창설 칸이 만든 카드군을 이 팩의 소속으로 잡는다 — 이제 남은 칸이 여기 속한다
+    if (창설대기) {
+      adoptFoundedArchetype(cardData && cardData.themeId);
+      if (i + 1 < 5) ahead = startPlan(i + 1);
+    }
 
     if (progressText) progressText.innerText = `[${i + 1}/5] ✨ [${cardData.rarity.toUpperCase()}] ${cardData.name} 완성!`;
     if (progressBar) progressBar.style.width = `${((i + 1) / 5) * 100}%`;
@@ -717,6 +732,10 @@ export function rollSlotArchetype(packMode, element, { isNewArchetypeSlot = fals
   };
   // 창작 슬롯의 일은 **새 카드군을 만드는 것**이다 — 범용으로도 기존 소속으로도 돌리지 않는다
   if (isNewArchetypeSlot) return 그대로(null, false);
+  // ✨ 창설 팩인데 아직 카드군이 안 생겼다 = 창설 슬롯이 실패했다 (DECISIONS #233).
+  //    무작위 카드군으로 떨어뜨리지 않는다 — 유저가 고른 것은 "새 카드군"이지 "아무 카드군"이
+  //    아니다. 범용이 정직한 폴백이다 (규칙 240: 코드가 프롬프트와 다른 말을 하면 코드가 이긴다).
+  if (packMode && packMode.mode === 'newArchetype') return 그대로(null, true);
   if (packMode && packMode.mode === 'generic') return 그대로(null, true);
   if (rand() < PACK_GENERIC_CHANCE) return 그대로(null, true);
   if (packMode && packMode.mode === 'archetype' && packMode.theme) return 그대로(packMode.theme, false);
@@ -766,6 +785,8 @@ function duplicateFilter(element, packMode, pinned = null, forceGeneric = false)
     if (forceGeneric) return !c.themeId;
     if (pinned) return c.themeId === pinned.id;
     // 슬롯이 아무것도 안 정한 경로(창작 슬롯 등)만 팩 모드로 떨어진다
+    // ✨ 창설 팩에는 중복이 없다 — 아직 없는 카드군의 카드를 이미 갖고 있을 수 없다 (#233)
+    if (packMode.mode === 'newArchetype') return false;
     if (packMode.mode === 'generic') return !c.themeId;
     if (packMode.mode === 'archetype') return c.themeId === packMode.theme.id || !c.themeId;
     return c.element === element || !c.themeId;
@@ -867,8 +888,15 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
       // 🔑 이 카드의 이름이 소속을 말하는가 — 코드가 굴려 사실로 지시한다 (DECISIONS #197).
       //    무조건 넣으면 한 카드군 카드가 전부 같은 틀이 되고, 안 넣으면 소속이 안 읽힌다.
       const keywordInName = rollKeywordInName();
+      // ✨ 유저가 적은 컨셉 — 있으면 **가장 앞**에 둔다 (DECISIONS #233).
+      //    창설 규칙의 맨 앞이 이 팩에서 가장 힘이 실리는 자리다(규칙 198: 첫 예시가 가장 세다).
+      //    ⚠️ 비었으면 한 줄도 넣지 않는다 — 빈 칸은 "네가 정하라"는 뜻이다(규칙 105·151).
+      const 유저컨셉 = (packMode.mode === 'newArchetype' && String(packMode.concept || '').trim()) || '';
       const archetypeRule = newArchetype
         ? `🆕 NEW ARCHETYPE RULE (이 카드만 — 가장 중요, 반드시 지킬 것):
+${유저컨셉 ? `- 📝 **유저가 직접 정한 카드군이다. 이 뜻을 그대로 살려라** (요약·치환 금지):
+  "${유저컨셉}"
+  "themeConcept"는 이 글을 바탕으로 쓰고, 이름·키워드·연계·그림을 여기에 맞춰라.\n` : ''}\
 - 이 카드는 **새 카드군을 창설**한다. 위 목록의 어떤 카드군에도 편입시키지 말 것.
 - "themeId": null 로 두고, 새 "themeName"과 이름 키워드를 지을 것.
 ${themeKeywordCountDirective(themeKeywordCount)}
@@ -1800,6 +1828,42 @@ function lockPackSaveButtons(label) {
 
 let selectedPackArchetypeId = '';
 
+/**
+ * ✨ **"새 카드군 창설"을 명시적으로 고른 값** (DECISIONS #233).
+ *
+ * 유저 제안: *"특정 카드군 선택해서 뽑는 카드팩에서 사용자가 신카드군 컨셉 입력해서
+ * 뽑게 하면 안 되나? 그다음에는 새롭게 만들어진 카드군으로 바뀌는 거고."*
+ *
+ * 빈 문자열("아직 안 골랐다")·`PACK_GENERIC_ONLY`("범용 전용")과 **구별되는 셋째 값**이다
+ * (규칙 301과 같은 사정 — 세 뜻을 한 값으로 표현하면 기본값을 줄 수 없다).
+ */
+export const PACK_NEW_ARCHETYPE = '__new__';
+
+/** 유저가 적은 새 카드군 컨셉 (자연어). 이 팩 한 번에만 쓰이고 저장되지 않는다. */
+let packNewConcept = '';
+
+/**
+ * 🏗️ **이 팩이 방금 만든 카드군.** 창설 슬롯의 조립이 끝나면 채워지고, 남은 슬롯이 여기 속한다.
+ *
+ * ⚠️ `selectedPackArchetypeId`에 되쓰지 않는다 — 유저가 고른 것은 "새로 만든다"이지
+ *    "이 카드군"이 아니다. 확정값을 셀렉트에 되쓰면 다음 팩이 조용히 다른 뜻이 된다
+ *    (규칙 85·151). 그래서 **팩마다 비운다**.
+ */
+let foundedThisPack = null;
+
+/** 새 카드군 컨셉 입력 (전역 노출 — 인라인 핸들러에서 호출) */
+export function setPackNewConcept(text) {
+  packNewConcept = String(text || '').slice(0, PACK_CONCEPT_MAX);
+}
+
+/** 유저가 적은 컨셉. 비어 있으면 "LLM이 알아서" — 칸을 비우는 것도 유효한 선택이다 (규칙 105) */
+export function readPackNewConcept() {
+  return packNewConcept.trim();
+}
+
+/** 프롬프트에 통째로 실리는 값이라 길이를 자른다 (#183의 `sanitizeArchetypeConcept`와 같은 사정) */
+const PACK_CONCEPT_MAX = 400;
+
 /** 카드군 집중 팩 카드 안에 넣을 셀렉트 HTML */
 function archetypePickerHtml() {
   const counts = {};
@@ -1813,22 +1877,42 @@ function archetypePickerHtml() {
   //    카드군을 먼저 보이고(기본값 = 보유 카드가 가장 많은 것), 범용 전용은 **맨 아래 선택지**로.
   const 기본 = defaultPackArchetype();
   const 현재 = selectedPackArchetypeId || (기본 ? 기본.id : '');
+  const 창설중 = selectedPackArchetypeId === PACK_NEW_ARCHETYPE;
   const opts = [
     ...sorted.map(a =>
-      `<option value="${a.id}"${a.id === 현재 ? ' selected' : ''}>${a.icon || '⚜️'} ${escapeHtml(a.name)}</option>`),
+      `<option value="${a.id}"${!창설중 && a.id === 현재 ? ' selected' : ''}>${a.icon || '⚜️'} ${escapeHtml(a.name)}</option>`),
+    `<option value="${PACK_NEW_ARCHETYPE}"${창설중 ? ' selected' : ''}>✨ 새 카드군 창설 (컨셉 입력)</option>`,
     `<option value="${PACK_GENERIC_ONLY}"${selectedPackArchetypeId === PACK_GENERIC_ONLY ? ' selected' : ''}>🌐 범용 전용 (카드군 없음)</option>`
   ].join('');
+
+  // ✨ 컨셉 칸은 "새 카드군 창설"을 골랐을 때만 보인다. 비워 두면 LLM이 알아서 잡는다 —
+  //    **빈 칸을 미리 채우지 않는다** (규칙 151: 비어 있음이 곧 "네가 정하라"는 뜻이다).
+  const 컨셉칸 = `
+    <textarea id="pack-new-concept" oninput="window._setPackNewConcept(this.value)"
+              onclick="event.stopPropagation()" rows="3" maxlength="${PACK_CONCEPT_MAX}"
+              placeholder="어떤 카드군을 만들까요? (비우면 AI가 정합니다)&#10;예: 시간을 되감는 시계탑의 사서들. 낸 카드를 덱으로 되돌려 다시 쓰는 덱."
+              class="w-full mt-1.5 bg-black/80 border border-fuchsia-500/60 text-fuchsia-100 text-[11px] rounded-lg px-2 py-1.5 outline-none resize-none leading-snug${창설중 ? '' : ' hidden'}">${escapeHtml(packNewConcept)}</textarea>
+    <p class="text-[9.5px] text-fuchsia-300/80 leading-tight${창설중 ? '' : ' hidden'}" id="pack-new-concept-hint">
+      1번 카드가 이 카드군을 창설하고, <b>나머지 4장은 그 카드군</b>으로 나옵니다.
+    </p>`;
 
   return `
     <select onchange="window._setPackArchetype(this.value)" onclick="event.stopPropagation()"
             class="w-full mt-2 bg-black/80 border border-cyan-500/60 text-cyan-200 text-[11px] font-bold rounded-lg px-2 py-1.5 outline-none cursor-pointer">
       ${opts}
-    </select>`;
+    </select>${컨셉칸}`;
 }
 
 /** 셀렉트 변경 (전역 노출 — 인라인 핸들러에서 호출) */
 export function setPackArchetype(id) {
   selectedPackArchetypeId = id || '';
+  // ✨ 컨셉 칸을 함께 여닫는다. 셀렉트를 만들면 읽는 코드도 만든다(규칙 92) —
+  //    칸만 만들고 안 보이게 두면 유저는 무엇을 적어야 할지 알 수 없다.
+  const 보임 = selectedPackArchetypeId === PACK_NEW_ARCHETYPE;
+  ['pack-new-concept', 'pack-new-concept-hint'].forEach(id2 => {
+    const el = document.getElementById(id2);
+    if (el) el.classList.toggle('hidden', !보임);
+  });
 }
 
 /** 현재 팩 모드 */
@@ -1860,13 +1944,56 @@ export function getSelectedPackModeFor(themeId) {
   if (themeId !== 'archetype_focus') return { mode: 'random', theme: null };
   // 🌐 명시적으로 "범용 전용"을 골랐을 때만 범용 팩이다
   if (selectedPackArchetypeId === PACK_GENERIC_ONLY) return { mode: 'generic', theme: null };
+  // ✨ 새 카드군 창설 (DECISIONS #233). **창설되고 나면 그 카드군 팩이 된다** —
+  //    유저가 말한 "그다음에는 새롭게 만들어진 카드군으로 바뀌는 거고"가 바로 이 줄이다.
+  if (selectedPackArchetypeId === PACK_NEW_ARCHETYPE) {
+    return foundedThisPack
+      ? { mode: 'archetype', theme: foundedThisPack, founded: true }
+      : { mode: 'newArchetype', theme: null, concept: readPackNewConcept() };
+  }
   const theme = (state.archetypesList || []).find(a => a.id === selectedPackArchetypeId)
     || defaultPackArchetype();        // 안 골랐거나 없는 id면 **기본 카드군**으로 (범용이 아니라)
   return theme ? { mode: 'archetype', theme } : { mode: 'generic', theme: null };
 }
 
+/**
+ * ✨ 창설 슬롯이 만든 카드군을 이 팩의 소속으로 못 박는다 (DECISIONS #233).
+ * @returns {boolean} 잡았는가. 못 잡으면 남은 슬롯은 범용으로 떨어진다.
+ */
+export function adoptFoundedArchetype(themeId) {
+  foundedThisPack = (state.archetypesList || []).find(a => a.id === themeId) || null;
+  if (foundedThisPack) {
+    console.info(`[카드팩] ✨ 이 팩이 창설한 카드군: [${foundedThisPack.name}] — 남은 슬롯은 여기 속합니다.`);
+  } else {
+    // 🔇 조용히 넘어가지 않는다 (규칙 196) — 유저는 "새 카드군 팩인데 왜 범용만 나오지"를 묻게 된다
+    console.warn('[카드팩] ✨ 창설 슬롯이 카드군을 만들지 못했습니다 (LLM 오프라인·응답 누락). 남은 슬롯은 범용으로 나옵니다.');
+  }
+  return !!foundedThisPack;
+}
+
+/** 팩을 새로 열 때 비운다 — 지난 팩이 만든 카드군이 다음 팩으로 새면 안 된다 */
+export function clearFoundedArchetype() {
+  foundedThisPack = null;
+}
+
+/** 🧪 하네스용 — 지금 잡혀 있는 창설 카드군 */
+export function foundedArchetypeOfPack() {
+  return foundedThisPack;
+}
+
 /** 팩 종류에 맞는 LLM 지시문 */
 export function packModeDirective(packMode) {
+  // ✨ 창설 팩 — 유저가 적은 컨셉이 있으면 **그것이 이 카드군이다** (DECISIONS #233).
+  //    ⚠️ 비었으면 아무 말도 하지 않는다 — 빈 칸은 "네가 정하라"는 뜻이다(규칙 105·151).
+  //       여기서 기본 컨셉을 지어 넣으면 유저가 고르지 않은 것이 고정값이 된다.
+  if (packMode.mode === 'newArchetype') {
+    const c = String(packMode.concept || '').trim();
+    return `\n✨ 이 팩은 **새 카드군 창설 팩**이다. 1번 카드가 카드군을 창설하고 나머지는 거기 속한다.
+- ❌ 위 목록의 기존 카드군에 편입시키지 말 것.
+${c ? `- 📝 **유저가 원하는 카드군이다. 이 뜻을 그대로 살려라 (요약하거나 다른 소재로 바꾸지 말 것):**
+  "${c}"
+  이 글을 "themeConcept"의 바탕으로 삼고, 이름·키워드·연계를 여기에 맞춰라.` : '- 컨셉은 네가 자유롭게 잡아라.'}\n`;
+  }
   if (packMode.mode === 'generic') {
     return `\n🌐 이 팩은 **범용 전용 팩**이다. 모든 카드를 범용으로 만들어라.
 - "themeId": null, "themeName": null 로 둘 것.
@@ -1914,6 +2041,7 @@ export const __test = {
   generateSinglePackCardWithAI,
   archetypeBrief,   // ⚜️ 소속 지시문이 카드군의 **무엇을** 싣는지 (DECISIONS #181)
   evolvePairPin,    // 🧬 진화형은 밑재료의 소속을 물려받는다 (DECISIONS #188)
+  duplicateFilter,  // 🔁 중복 후보 필터 — 창설 팩에는 중복이 없다 (DECISIONS #233)
   /** 🧪 마지막 기획이 **보낸 프롬프트와 받은 응답** (실험실이 읽는다 — DECISIONS #191) */
   lastPlan: () => lastPlanDebug,
   /**

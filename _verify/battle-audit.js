@@ -8854,6 +8854,83 @@ async function suitePackRoll() {
     }
   }
 
+  // ⑧-c ✨ **유저가 컨셉을 적어 새 카드군을 창설하는 팩** (DECISIONS #233)
+  //    유저 제안: *"특정 카드군 선택해서 뽑는 카드팩에서 사용자가 신카드군 컨셉 입력해서
+  //    뽑게 하면 안 되나? 그다음에는 새롭게 만들어진 카드군으로 바뀌는 거고."*
+  //    규칙 105·285대로 **읽기 · 지시 · 강제** 셋을 함께 검사한다.
+  {
+    const 원래 = CP.foundedArchetypeOfPack ? CP.foundedArchetypeOfPack() : null;
+    const 있음 = typeof CP.setPackNewConcept === 'function' && typeof CP.adoptFoundedArchetype === 'function';
+    check(S, '팩이 새 카드군 창설 모드를 노출한다',
+      있음 && typeof CP.PACK_NEW_ARCHETYPE === 'string' && CP.PACK_NEW_ARCHETYPE !== CP.PACK_GENERIC_ONLY,
+      `new=${CP.PACK_NEW_ARCHETYPE} generic=${CP.PACK_GENERIC_ONLY}`);
+
+    if (있음) {
+      CP.clearFoundedArchetype();
+      CP.setPackArchetype(CP.PACK_NEW_ARCHETYPE);
+      CP.setPackNewConcept('시간을 되감는 시계탑의 사서들. 낸 카드를 덱으로 되돌려 다시 쓴다.');
+
+      // ① 읽기 — 유저가 적은 글이 그대로 살아 있는가
+      check(S, '읽기: 유저가 적은 컨셉을 그대로 돌려준다',
+        CP.readPackNewConcept() === '시간을 되감는 시계탑의 사서들. 낸 카드를 덱으로 되돌려 다시 쓴다.',
+        CP.readPackNewConcept());
+      const m1 = CP.getSelectedPackModeFor('archetype_focus');
+      check(S, '창설 모드가 되고 컨셉을 싣는다',
+        m1.mode === 'newArchetype' && /시계탑/.test(m1.concept || ''), JSON.stringify(m1));
+
+      // ② 지시 — 그 글이 **프롬프트에 통째로** 실리는가 (요약하면 딴 카드군이 된다)
+      const d1 = CP.packModeDirective(m1);
+      check(S, '지시: 유저 컨셉이 프롬프트에 통째로 실린다',
+        d1.includes('시계탑의 사서들') && d1.includes('덱으로 되돌려'), d1.slice(0, 200));
+      check(S, '지시: 기존 카드군 편입을 금지한다', /편입시키지 말/.test(d1), d1.slice(0, 200));
+      // 빈 칸은 "AI가 정한다" — 없는 컨셉을 지어 넣지 않는다 (규칙 105·151)
+      CP.setPackNewConcept('');
+      const d0 = CP.packModeDirective(CP.getSelectedPackModeFor('archetype_focus'));
+      check(S, '지시: 컨셉을 비우면 지어내지 않고 AI에게 맡긴다',
+        !/유저가 원하는/.test(d0) && /자유롭게/.test(d0), d0.slice(0, 160));
+
+      // ③ 강제 — 창설 전에는 소속을 못 박지 않고(창설 슬롯의 일이다), **창설 뒤에는 그 카드군**이다
+      const 창설전 = CP.rollSlotArchetype(CP.getSelectedPackModeFor('archetype_focus'), 'fire',
+        { isNewArchetypeSlot: true, rand: () => 0.99 });
+      check(S, '강제: 창설 슬롯은 소속도 범용도 아니다',
+        창설전.archetype === null && 창설전.generic === false, JSON.stringify(창설전));
+      // 창설이 **실패**하면 무작위 카드군이 아니라 범용으로 떨어진다
+      const 실패 = CP.rollSlotArchetype(CP.getSelectedPackModeFor('archetype_focus'), 'fire', { rand: () => 0.99 });
+      check(S, '강제: 창설이 실패하면 범용으로 떨어진다 (무작위 카드군이 아니다)',
+        실패.archetype === null && 실패.generic === true, JSON.stringify(실패));
+
+      // 창설 성공 → 남은 슬롯이 **그 카드군**이 된다 (유저가 말한 "그다음에는 새 카드군으로")
+      const 잡을것 = (state.archetypesList || [])[0];
+      if (잡을것) {
+        const ok = CP.adoptFoundedArchetype(잡을것.id);
+        const m2 = CP.getSelectedPackModeFor('archetype_focus');
+        check(S, '강제: 창설 뒤에는 그 카드군 팩이 된다',
+          ok && m2.mode === 'archetype' && m2.theme && m2.theme.id === 잡을것.id,
+          JSON.stringify({ ok, mode: m2.mode, theme: m2.theme && m2.theme.name }));
+        const 뒷칸 = CP.rollSlotArchetype(m2, 'fire', { rand: () => 0.99 });
+        check(S, '강제: 창설 뒤 슬롯은 그 카드군에 속한다',
+          뒷칸.archetype && 뒷칸.archetype.id === 잡을것.id,
+          JSON.stringify({ a: 뒷칸.archetype && 뒷칸.archetype.name, g: 뒷칸.generic }));
+        // ⚠️ 다음 팩으로 새면 안 된다 — 지난 팩이 만든 카드군이 남아 있으면 조용히 다른 팩이 된다
+        CP.clearFoundedArchetype();
+        check(S, '팩을 새로 열면 창설 카드군이 비워진다',
+          CP.getSelectedPackModeFor('archetype_focus').mode === 'newArchetype',
+          CP.getSelectedPackModeFor('archetype_focus').mode);
+      }
+      // 🚫 없는 카드군의 카드를 이미 갖고 있을 수는 없다 — 창설 팩에는 중복이 없다
+      check(S, '창설 팩에는 중복 후보가 없다',
+        CP.__test.duplicateFilter('fire', { mode: 'newArchetype', theme: null })({ id: 'x', themeId: null }) === false,
+        '범용 카드가 후보로 잡힌다');
+    }
+    // ⚠️ 뒷정리는 **구버전에서도** 돌아야 한다 (규칙 114·253) — 없는 함수를 부르면
+    //    fail-first가 "검사가 빨갛다"가 아니라 "스위트가 죽었다"가 되어 아무것도 증명하지 못한다.
+    CP.setPackArchetype('');
+    if (있음) {
+      CP.setPackNewConcept('');
+      if (원래) CP.adoptFoundedArchetype(원래.id); else CP.clearFoundedArchetype();
+    }
+  }
+
   // ⑧-d 🐛 **진화 짝 슬롯이 중복으로 대체될 수 있었다** (DECISIONS #206)
   //    유저 신고: *"진화하는 게 기존에 있는 걸 진화체로 정하는 경우가 있는데 이러면 안 되는 거 아님?
   //    **중복 카드 뽑힐 때** 그렇게 되던데?"* — 맞다.

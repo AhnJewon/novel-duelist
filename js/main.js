@@ -8,7 +8,7 @@ import { loadBosses, openBossForgeModal, closeBossForgeModal, generateBossWithLL
 import { initBattle, playCard, attackWithMinion, playerEndTurn, changeBoss, restartBattle, renderBattleUI, clearBattleLogs } from './battle-engine.js';
 import { updateForgePromptPreview, shuffleConceptInput, addTag, clearForgePrompt, expandCurrentPromptWithDanTagGen, generatePromptWithLLM, generatePromptSmartRandom, generateAICard, generateMockCard, setForgeType } from './card-forge.js';
 import { renderGrimoire, filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt } from './deck-builder.js';
-import { renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype } from './card-pack.js';
+import { renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype, setPackNewConcept } from './card-pack.js';
 import { switchTab, checkCustomModelInput, checkCustomLlmInput, openSettingsModal, closeSettingsModal, saveSettingsFromModal, syncReasoningSelects, onLlmProviderChange, refreshLlmModels } from './ui.js';
 import { checkOllamaOnline } from './ai-service.js';
 import { toggleMute } from './audio.js';
@@ -59,6 +59,8 @@ window._renderProfilePanel = renderProfilePanel;
 window._refreshCustomThemes = () => refreshCustomThemeOptions(state.archetypesList || []);
 window._renderPackShop = renderPackShop;
 window._setPackArchetype = (id) => { setPackArchetype(id); };
+// ✨ 새 카드군 컨셉 입력 (카드군 집중 팩) — DECISIONS #233
+window._setPackNewConcept = (text) => { setPackNewConcept(text); };
 
 // ============================================================
 // 🚀 부팅 단계 실행기 (DECISIONS #209)
