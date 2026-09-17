@@ -83,6 +83,17 @@ export function sendPvpAction(action) {
  */
 export async function handleRemoteAction(action) {
   if (!isPvpActive() || !action || !action.kind) return;
+
+  // 🔒 **상대는 자기 턴에만 판을 바꿀 수 있다** (DECISIONS #221).
+  //    🐛 `_myTurn`을 유지만 하고 **아무도 읽지 않았다.** 그래서 내 턴 중에 —
+  //       대상 선택 창이 열린 사이에도 — 상대 행동이 즉시 적용됐고, 손패·전장이 바뀌면
+  //       픽커가 들고 있던 `handIdx`/`slotIdx`가 **다른 카드**를 가리키게 된다.
+  //    `endTurn`은 예외다. 그게 턴을 넘기는 신호이고, 안 받으면 판이 멈춘다.
+  if (_myTurn && action.kind !== 'endTurn') {
+    console.warn(`[PvP] 내 턴에 도착한 상대 행동(${action.kind})을 무시합니다.`);
+    return;
+  }
+
   if (action.kind === 'endTurn') _myTurn = true;   // 상대 턴이 끝났다 → 이제 내 턴
   if (_handlers.applyFoeAction) await _handlers.applyFoeAction(action);
 }

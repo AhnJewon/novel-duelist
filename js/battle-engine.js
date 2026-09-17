@@ -100,6 +100,11 @@ let activeSideKey = SIDE_PLAYER;
 // 🎲 라운드 리더 — 이 진영의 턴이 **시작될 때만** turnCount가 오른다.
 //    PvE는 플레이어, PvP는 호스트(내 화면에서 player 또는 boss). 양 클라이언트가 같은 카운터를 가진다.
 let leaderKey = SIDE_PLAYER;
+// 🔁 판 세대 — `initBattle`/`__test.reset`마다 오른다 (DECISIONS #221).
+//    🐛 봇 턴의 finally가 `setTimeout(startPlayerTurn, 250)`을 **무조건** 걸어서,
+//       봇 턴 도중 다시 시작·보스 변경·pvpLeave를 누르면 그 예약이 **새 판에** 떨어져
+//       턴이 두 번 시작됐다. 예약은 자기 세대가 아직 살아 있을 때만 실행된다.
+let battleEpoch = 0;
 
 // 상태이상은 status-effects.js가 단일 소스. { [type]: {turns, value} } 형태.
 let bossStatus = createStatusState();
@@ -377,7 +382,14 @@ export const __test = {
     if (isTargeting()) cancelTargeting(false);
     _pendingSummonSlot = null;
     _pendingPicked = null;
-  }
+    battleEpoch++;   // 🔁 검사 사이에 남은 예약이 다음 검사로 새지 않게 (DECISIONS #221)
+  },
+  /** 🔁 지금 판의 세대 — 예약이 자기 판에 떨어지는지 판정한다 */
+  battleEpoch: () => battleEpoch,
+  isStaleEpoch: (e) => e !== battleEpoch,
+  /** 🎯 대기 중인 대상 지정 (예외 뒤에 남지 않는지 본다) */
+  pendingPicked: () => _pendingPicked,
+  withPendingPicked: (picked, fn) => withPendingPicked(picked, fn)
 };
 
 // 전투 UI가 읽는 현재 상태이상 스냅샷
@@ -505,6 +517,7 @@ function seatDeck(cards, seat, gen = 0) {
  *       체력은 50(기준 100)이었다 (DECISIONS #94).
  */
 export function initBattle({ seed = null, leader = SIDE_PLAYER, foe = null } = {}) {
+  battleEpoch++;   // 🔁 진행 중이던 봇 턴의 예약을 무효로 만든다 (DECISIONS #221)
   const usedSeed = seedBattleRng(seed);
   const foeSpec = foe || { controller: 'bot' };
   const remote = foeSpec.controller === 'remote';
@@ -1224,11 +1237,10 @@ export function playCard(handIdx) {
         need,
         hint: `[${card.name}] — ${describeTarget(skill0)} 선택`,
         onProgress: () => renderBattleUI(),
-        onPick: (_first, all) => {
-          _pendingPicked = all;
-          playCard(handIdx);          // 대상을 들고 다시 진입
-          _pendingPicked = null;
-        },
+        // 🎯 예외가 나도 지정이 남지 않게 **반드시** 푼다 (DECISIONS #221).
+        //    🐛 예전엔 세 줄이 나란히 있어, 가운데에서 던지면 `_pendingPicked`가 남고
+        //       다음 카드가 지난 카드의 대상을 재사용했다.
+        onPick: (_first, all) => withPendingPicked(all, () => playCard(handIdx)),
         onCancel: () => renderBattleUI()
       });
       if (started) { renderBattleUI(); return; }
@@ -1759,6 +1771,14 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
   // 🪤 공격에 반응하는 상대 함정
   triggerTraps(side.key, 'attack', entity);
   if (side.hp <= 0 || foe.hp <= 0) return true;   // 함정이 판을 끝냈을 수 있다
+  // 🐛 가드가 양쪽 **본체**만 봤다 (DECISIONS #221). 공격자를 죽이는 함정이 터지면
+  //    `removeDead`가 전장에서 치우는데도 아래가 그대로 실행돼, **유령이 피해를 넣고
+  //    반격까지 맞았다.** 실측 로그: "[반격 함정] ➔ [공격자] -99" 바로 다음 줄에
+  //    "[공격자] ➔ [표적] 타격! (10 피해)". 죽었으면 스윙도 없다.
+  if (!(entity.currentHp > 0)) {
+    addBattleLog(`<span class="text-slate-400">💀 [${escapeHtml(entity.name)}]이(가) 공격 전에 쓰러져 공격이 불발했습니다.</span>`);
+    return true;
+  }
 
   // 🏛️ 전장 오라 보정 — 읽는 시점에 계산한다 (저장하면 건축물이 죽어도 남는다)
   // ❄️ 빙결 = 공격력 약화. 읽는 시점에 뺀다 (규칙 16) → DECISIONS #105
@@ -2254,15 +2274,42 @@ export function triggerStructureStartTurnPassives(side = sides.player) {
  * @param pace    봇 액션 사이 간격(ms). 생략하면 BOT_PACE_MS, 하네스는 0.
  */
 export async function executeBossTurn({ handOff = true, pace } = {}) {
+  // 🔁 이 턴이 속한 판을 기억해 둔다 (DECISIONS #221).
+  //    🐛 예전엔 finally가 핸드오프를 **무조건** 예약해서, 봇 턴 도중 다시 시작·보스 변경·
+  //       pvpLeave를 누르면 250ms 뒤 그 예약이 **새 판에** 떨어져 턴이 두 번 시작됐다.
+  //       (`:499`의 주석이 같은 부류를 이미 한 번 밟았다고 적고 있다)
+  const epoch = battleEpoch;
   state.isAnimating = true;
   try {
     await botController.takeTurn(pace === undefined ? {} : { pace });
   } finally {
-    if (handOff && !isGameOver()) {
-      setTimeout(() => startPlayerTurn(), 250);
+    if (battleEpoch !== epoch) {
+      // 판이 바뀌었다 — 이 턴의 뒷정리는 새 판에 손대지 않는다. `initBattle`이 이미 다 세웠다.
+      console.info('[전투] 봇 턴 도중 판이 새로 시작돼 핸드오프를 건너뜁니다.');
+    } else if (handOff && !isGameOver()) {
+      setTimeout(() => {
+        if (battleEpoch !== epoch) return;   // 예약이 떨어질 때 다시 확인한다
+        startPlayerTurn();
+      }, 250);
     } else {
       state.isAnimating = false;
     }
+  }
+}
+
+/**
+ * 🎯 대상 지정을 걸어 두고 `fn`을 돌린 뒤 **반드시** 푼다. (DECISIONS #221)
+ *
+ * 🐛 예전엔 `_pendingPicked = all; playCard(handIdx); _pendingPicked = null;`이라
+ *    가운데에서 던지면 지정이 **남았다.** 그러면 다음 카드가 지난 카드의 대상을 재사용하고,
+ *    `playCard`는 `_pendingPicked`가 차 있으니 자기 대상 선택을 건너뛴다 — 조용히 엉뚱한 곳을 친다.
+ */
+function withPendingPicked(picked, fn) {
+  _pendingPicked = picked;
+  try {
+    return fn();
+  } finally {
+    _pendingPicked = null;
   }
 }
 

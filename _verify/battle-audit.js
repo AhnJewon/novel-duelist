@@ -2540,7 +2540,12 @@ async function suiteAttackSymmetry() {
   {
     const dummy = { sendAction() {} };
     try {
-      attachPvpSession(dummy, { foeName: '검증상대', isHost: true });
+      // ⚠️ **게스트로** 붙는다 (`isHost:false` → `_myTurn=false`). 원격 행동은 **상대 턴에만**
+      //    도착하므로 그게 현실적인 상태다 (DECISIONS #221).
+      //    🐛 예전엔 `isHost:true`로 붙여 내 턴에 상대 공격이 오는 **일어날 수 없는 상황**을
+      //       흉내 내고 있었다. 턴 검사를 넣자 이 픽스처가 드러났다 — 검사가 틀렸던 것이지
+      //       가드가 과한 게 아니다(규칙 268).
+      attachPvpSession(dummy, { foeName: '검증상대', isHost: false });
       resetBoard({ playerMinions: [minion({ name: '내A', currentHp: 30 }), minion({ name: '내B', currentHp: 30 })],
         bossMinions: [minion({ name: '상대병', attack: 12 })] });
       await handleRemoteAction({ kind: 'attack', slotIdx: 0, targetKey: 'foe:1' });
@@ -5286,6 +5291,90 @@ async function suiteDamagePipeline() {
 }
 
 // ============================================================
+// 🔁 재진입과 순서 — 중간에 판이 바뀌어도 어긋나지 않는다  → DECISIONS #221
+// ============================================================
+async function suiteReentry() {
+  const S = '재진입';
+
+  // ── ① 함정이 공격자를 죽이면 스윙도 멈춘다 ────────────────
+  //    🐛 `triggerTraps(side.key,'attack')` 뒤의 가드가 양쪽 **본체**만 봤다. 공격자를 죽이는
+  //       함정이 터져도 `removeDead`가 치운 **유령**이 계속 피해를 넣고 반격까지 맞았다.
+  BE.__test.reset();
+  resetBoard({
+    playerMinions: [minion({ name: '공격자', attack: 10, currentHp: 5, summonedTurn: 0, statuses: {} })],
+    bossMinions: [minion({ name: '표적', attack: 0, defense: 0, currentHp: 100, maxHp: 100 })]
+  });
+  {
+    // 보스가 "상대가 공격하면 그 소환수를 처치" 함정을 깔아 둔다.
+    //    ⚠️ 다른 검사와 같은 `card()` 팩토리를 쓴다 — 날 객체는 필드가 모자라 **함정이 안 터지고**,
+    //       그러면 이 검사가 "표적 무사"로 **헛통과**한다 (규칙 175: 앞말을 함께 확인할 것).
+    //    ⚠️ `targetScope:'all'`이어야 **공격자 본인**에게 닿는다. `'single'`은 지정이 없으면
+    //       본체로 가서 공격자가 살아남고, 그러면 이 검사가 헛통과한다.
+    BE.__test.setTrap('boss', card({ name: '반격 함정', cardType: 'trap', trapTrigger: 'foeAttacks',
+      skills: [{ damage: 99, targetSide: 'foe', targetScope: 'all' }] }));
+    const side = BE.__test.sides().player;
+    BE.resolveAttack(side, 0, 'foe:0');
+    const 공격자 = BE.__test.sides().player.minions.find(m => m.name === '공격자');
+    const 표적 = BE.__test.sides().boss.minions.find(m => m.name === '표적');
+    // 전제부터 단언한다 — 함정이 안 터졌으면 아래 검사는 아무것도 증명하지 못한다
+    check(S, '전제: 함정이 실제로 공격자를 죽인다',
+      !공격자 || 공격자.currentHp <= 0, `공격자 체력 ${공격자 && 공격자.currentHp}`);
+    check(S, '함정이 공격자를 죽이면 그 공격은 들어가지 않는다',
+      !표적 || 표적.currentHp === 100,
+      `표적 체력 ${표적 && 표적.currentHp} — 100이 아니면 죽은 공격자가 때린 것이다`);
+  }
+
+  // ── ② 판이 새로 시작되면 진행 중이던 봇 턴의 예약이 무효가 된다 ──
+  //    🐛 `executeBossTurn`의 finally가 `setTimeout(startPlayerTurn, 250)`을 **무조건** 걸었다.
+  //       봇 턴 도중 다시 시작/보스 변경/`pvpLeave`를 누르면 그 예약이 **새 판에** 떨어져
+  //       턴이 두 번 시작된다. `:499`의 주석이 같은 부류를 이미 한 번 밟았다고 적고 있다.
+  if (typeof BE.__test.battleEpoch !== 'function') {
+    check(S, '엔진이 판 세대(epoch)를 노출한다', false, '없음 — 예약이 새 판에 떨어지는 것을 막을 수 없다');
+  } else {
+    const e1 = BE.__test.battleEpoch();
+    BE.initBattle({ seed: 11 });
+    const e2 = BE.__test.battleEpoch();
+    check(S, 'initBattle이 판 세대를 올린다', e2 !== e1, `${e1} → ${e2}`);
+    BE.__test.reset();
+    check(S, '__test.reset도 판 세대를 올린다', BE.__test.battleEpoch() !== e2, '');
+    check(S, '지난 세대의 핸드오프는 거절된다',
+      BE.__test.isStaleEpoch ? BE.__test.isStaleEpoch(e1) === true : false,
+      '옛 세대를 stale로 못 알아보면 예약이 새 판에 떨어진다');
+  }
+
+  // ── ③ 대상 선택이 예외로 끊겨도 지정이 남지 않는다 ─────────
+  //    🐛 `onPick`에 try/finally가 없어, 효과가 던지면 `_pendingPicked`가 남고
+  //       **다음 카드가 지난 카드의 대상을 재사용**했다.
+  BE.__test.reset();
+  check(S, '평소에는 대기 중인 지정이 없다',
+    !BE.__test.pendingPicked || BE.__test.pendingPicked() == null,
+    `${BE.__test.pendingPicked && JSON.stringify(BE.__test.pendingPicked())}`);
+  if (typeof BE.__test.withPendingPicked === 'function') {
+    let threw = false;
+    try { BE.__test.withPendingPicked(['foe:0'], () => { throw new Error('일부러'); }); }
+    catch (e) { threw = true; }
+    check(S, '지정 도중 예외가 나도 대기 지정이 남지 않는다',
+      threw && BE.__test.pendingPicked() == null,
+      `던짐=${threw} 남은지정=${JSON.stringify(BE.__test.pendingPicked())}`);
+  } else {
+    check(S, '엔진이 지정 래퍼를 노출한다', false, '없음 — 예외 시 지정이 남는지 잴 수 없다');
+  }
+
+  // ── ④ 원격 상대는 **자기 턴에만** 판을 바꿀 수 있다 ────────
+  //    🐛 `isMyPvpTurn()`을 아무도 안 읽었다. `handleRemoteAction`이 큐도 턴 검사도 없이
+  //       즉시 적용해, 내 턴 중에(대상 선택 창이 열린 사이에도) 상대가 내 판을 바꿀 수 있었다.
+  const pvpSrc = await fetch('/js/pvp-battle.js', { cache: 'reload' }).then(r => r.text());
+  const body = pvpSrc.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  // ⚠️ 파일 끝까지 훑으면 **다른 곳의 대입**에 걸려 헛통과한다 — 그 함수 **본문만** 본다 (규칙 175).
+  const fnStart = body.indexOf('function handleRemoteAction');
+  const fnBody = fnStart >= 0 ? body.slice(fnStart, fnStart + 900) : '';
+  check(S, '원격 행동 처리기를 찾을 수 있다', fnStart >= 0, 'handleRemoteAction 없음');
+  check(S, '원격 행동 처리기가 턴 소유를 **읽는다**',
+    /if\s*\([^)]*(_myTurn|isMyPvpTurn)/.test(fnBody),
+    '턴 검사 없이 즉시 적용하면 내 턴에(대상 선택 창이 열린 사이에도) 상대가 내 판을 바꾼다');
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6614,7 +6703,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
