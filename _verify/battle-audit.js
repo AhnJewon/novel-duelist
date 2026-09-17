@@ -9101,6 +9101,16 @@ async function suitePackRoll() {
         const t = await ARS.registerNewArchetype({ name: '시험 천체단', keyword: '천체', themeConcept: 컨셉,
                                                   themePlaystyle: 'control', comboAction: 'overload' }, { persist: false });
         check(S, '등록이 자연어 컨셉을 저장한다', AI.readArchetypeConcept(t) === 컨셉, JSON.stringify(t && t.concept));
+        // 🧪 `persist:false`는 **공유 목록에도 넣지 않는다** (DECISIONS #234).
+        //    🐛 예전엔 저장만 막고 push는 해서, 실험실을 한 번 돌리면 시험 카드군이 목록에
+        //       남았다 — 뒤이어 아무 코드나 저장하면 유저 데이터에 박힌다(규칙 122·267·272).
+        check(S, 'persist:false면 카드군 목록에 넣지 않는다',
+          !(state.archetypesList || []).some(a => a && a.name === '시험 천체단'),
+          `목록=${(state.archetypesList || []).map(a => a.name).join(',')}`);
+        check(S, 'persist:false여도 카드군 객체는 돌려준다 (카드의 소속으로 쓴다)',
+          !!t && t.name === '시험 천체단', JSON.stringify(t && t.name));
+        // 아래 보수 검사는 목록에 있어야 돌므로 **검사가 직접** 세운다 — 등록의 부작용에 기대지 않는다
+        state.archetypesList = [t];
         check(S, '보수(repair)가 컨셉을 지우지 않는다',
           (await ARS.repairArchetypeRecords({ dryRun: true, silent: true })) !== undefined
             && AI.readArchetypeConcept(state.archetypesList[0]) === 컨셉);

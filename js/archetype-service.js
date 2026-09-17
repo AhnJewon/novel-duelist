@@ -500,11 +500,21 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
     newTheme.comboScaling = varietyFix.comboScaling;
   }
 
-  state.archetypesList.push(newTheme);
-  // 🧪 하네스는 영속 계층을 건드리면 안 된다 (규칙 122) — 임베딩 호출도 네트워크라 함께 막는다
-  if (persist) await saveArchetypesToStorage();
-  if (persist) await refreshArchetypeEmbedding(newTheme);
-  console.log(`[Archetype DB] ✨ 신규 카드군 등록: [${newTheme.name}] (총 ${state.archetypesList.length}개)`);
+  // 🧪 `persist: false`는 **공유 목록도 건드리지 않는다** (DECISIONS #234).
+  //    🐛 예전엔 저장·임베딩만 막고 `state.archetypesList`에는 push했다. 디스크는 그 순간
+  //       깨끗하지만 목록이 더러워지고, 뒤이어 **아무 코드나** `saveArchetypesToStorage()`를
+  //       부르면 시험 카드군이 유저 데이터에 박힌다 (실측: 실험실 한 번에 [시간기억자]가 남았다).
+  //       "저장 안 함"은 **경로 전체**여야 한다 — 규칙 122·267·272가 적은 그 패턴의 네 번째다.
+  //    ⚠️ 그래도 객체는 **돌려준다** — 호출부는 이 카드의 소속으로 쓴다. 등록되지 않았을 뿐
+  //       카드가 말하는 카드군은 그대로다.
+  if (persist) {
+    state.archetypesList.push(newTheme);
+    await saveArchetypesToStorage();
+    await refreshArchetypeEmbedding(newTheme);
+    console.log(`[Archetype DB] ✨ 신규 카드군 등록: [${newTheme.name}] (총 ${state.archetypesList.length}개)`);
+  } else {
+    console.info(`[Archetype DB] 🧪 카드군 [${newTheme.name}]을(를) **등록하지 않았습니다** (persist:false — 실험실·하네스).`);
+  }
   return newTheme;
 }
 
