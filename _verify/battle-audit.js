@@ -4966,6 +4966,69 @@ async function suiteNoSilentOverwrite() {
 }
 
 // ============================================================
+// 🔒 개발 서버 — 쓰기는 막혀 있었는데 읽기가 열려 있었다  → DECISIONS #214
+// ============================================================
+// 🐛 실측: `0.0.0.0` 바인드 + `SimpleHTTPRequestHandler`의 기본 GET이라 **같은 망의 누구나**
+//    `.gitignore`가 비공개로 표시한 것을 그대로 받아 갔다 (전부 200 응답):
+//      · `_verify/user-deck.json` — **6.4MB, 유저 카드 전체, base64 그림 32장**
+//      · `nsfw-pack/` · `js/flavor.local.js` · `.git/config` · `CLAUDE.md`
+//    쓰기 경로(`SNAPSHOT_FILES` 화이트리스트)는 잘 막혀 있었다 — **읽기만 아무도 안 봤다.**
+async function suiteDevServerExposure() {
+  const S = '개발 서버';
+  const svSrc = await fetch('/server.py', { cache: 'reload' }).then(r => r.ok ? r.text() : '');
+  if (!svSrc) { check(S, 'server.py를 읽을 수 있다 (검사 전제)', false, '못 읽음'); return; }
+
+  // ① 기본 바인드가 **로컬호스트**여야 한다. LAN 공개는 명시적 선택이어야 한다.
+  //    ⚠️ 브라우저에서 "LAN에서 못 받는다"를 직접 잴 수는 없다 — 바인드 주소로 대신 본다.
+  check(S, '기본 바인드가 127.0.0.1이다 (LAN 공개는 옵트인)',
+    /ThreadingHTTPServer\(\(\s*HOST/.test(svSrc) && /HOST\s*=\s*[^\n]*127\.0\.0\.1/.test(svSrc),
+    '0.0.0.0에 바인드하면 같은 망의 누구나 프로젝트 폴더 전체를 읽는다');
+  check(S, 'LAN 공개를 켜는 길이 있다 (--host)', /--host|NOVEL_DUELIST_HOST/.test(svSrc),
+    'PvP를 위해 열어야 할 때가 있다 — 막기만 하면 우회하게 된다');
+  check(S, 'LAN에 열면 경고를 찍는다', /경고|⚠️/.test(svSrc.slice(svSrc.indexOf('def main'))),
+    '조용히 열면 열린 줄 모른다');
+
+  // ② 브라우저가 **한 번도 안 쓰는** 것은 응답하지 않는다.
+  //    ⚠️ `nsfw-pack/pack.js`와 `js/flavor.local.js`는 **게임이 실제로 로드한다** — 막으면 팩이 죽는다.
+  //       그래서 거부 목록은 "브라우저가 결코 요청하지 않는 것"만이다.
+  for (const [path, why] of [
+    ['.git/config', '저장소 내부'],
+    ['_verify/user-deck.json', '유저 카드 전체 6.4MB']
+  ]) {
+    const resp = await fetch('/' + path, { cache: 'reload' }).catch(() => null);
+    check(S, `'${path}'를 서빙하지 않는다 (${why})`,
+      !!resp && !resp.ok, `status=${resp && resp.status}`);
+  }
+  // 게임이 쓰는 것은 그대로 살아 있어야 한다 (막다가 팩을 죽이지 않았는지)
+  const alive = await fetch('/js/storage.js', { cache: 'reload' }).catch(() => null);
+  check(S, '게임이 쓰는 파일은 그대로 서빙한다', !!alive && alive.ok, `status=${alive && alive.status}`);
+
+  // ③ 장부 쓰기가 **락 안에서 원자적으로** 이뤄지는가.
+  //    🐛 ThreadingHTTPServer인데 읽기-수정-쓰기에 락이 없었다 — 크롬과 내장 브라우저가
+  //       동시에 내보내면(#195가 상정한 바로 그 상황) 한쪽 병합이 사라진다.
+  //       `open(path,'w')`가 먼저 자르므로 중간에 죽으면 장부가 잘린 채 남는다.
+  const ledgerFn = svSrc.slice(svSrc.indexOf('def _save_ledger'), svSrc.indexOf('def do_POST'));
+  check(S, '장부 병합을 락 안에서 한다', /with _file_lock|with _lock/.test(ledgerFn),
+    '락이 없으면 두 브라우저가 동시에 쓸 때 한쪽 병합이 사라진다');
+  check(S, '장부를 원자적으로 쓴다 (tmp → replace)',
+    /os\.replace\(/.test(ledgerFn) && /\.tmp/.test(ledgerFn),
+    "open(path,'w')는 먼저 자른다 — 중단되면 잘린 장부가 남는다");
+
+  // ④ 아무 출처나 쓰기를 허용하지 않는다.
+  //    🐛 `Access-Control-Allow-Origin: *`이라 유저가 보던 아무 페이지나 화이트리스트 3파일을
+  //       덮어쓸 수 있었다. 피해 범위는 작아도 출처 검사가 **아예 없었다.**
+  check(S, '응답에 와일드카드 출처를 쓰지 않는다',
+    !/Access-Control-Allow-Origin['"]\s*,\s*['"]\*/.test(svSrc),
+    "'*'는 남의 페이지가 내 개발 서버에 쓰게 한다");
+
+  // ⑤ 방 코드를 열거해 주지 않는다 — 코드 말고 다른 비밀이 없으므로 그건 곧 입장권이다.
+  const rooms = await fetch('/signal/rooms', { cache: 'reload' }).then(r => r.json()).catch(() => null);
+  check(S, '활성 방 코드를 열거하지 않는다',
+    !rooms || !Array.isArray(rooms.rooms),
+    `방 목록을 그대로 준다: ${JSON.stringify(rooms)}`);
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6294,7 +6357,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

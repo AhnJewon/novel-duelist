@@ -11,7 +11,16 @@ Novel Duelist 로컬 서버.
    방 코드 교환은 몇 초에 한 번이면 충분하고, 실제 게임 데이터는
    연결 후 WebRTC 데이터 채널로 P2P 직통하므로 서버를 거치지 않는다.
 
-실행:  python server.py [포트]
+실행:  python server.py [포트] [--host 0.0.0.0]
+
+🔒 기본은 **로컬호스트 전용**이다 (DECISIONS #214).
+   예전엔 `0.0.0.0`에 바인드해서, 같은 망의 누구나 프로젝트 폴더를 **통째로** 읽을 수 있었다.
+   쓰기 경로는 화이트리스트로 잘 막혀 있었는데 읽기는 아무도 안 봤다. 실측으로 노출된 것:
+     · `_verify/user-deck.json` — 6.4MB, 유저 카드 전체(base64 그림 32장)
+     · `nsfw-pack/` · `js/flavor.local.js` — `.gitignore`가 "절대 올리지 않는다"고 적은 것
+     · `.git/` · `CLAUDE.md`
+   LAN 대전(PvP 시그널링)을 하려면 `--host 0.0.0.0`으로 **명시적으로** 연다.
+   막기만 하면 우회하게 되므로 길은 열어 두되, 열면 무엇이 공개되는지 화면에 적는다.
 """
 
 import json
@@ -21,7 +30,21 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 5173
+_args = [a for a in sys.argv[1:] if not a.startswith('--')]
+PORT = int(_args[0]) if _args else 5173
+
+# 🔒 기본 로컬호스트. `--host 0.0.0.0` 또는 NOVEL_DUELIST_HOST 로만 LAN에 연다.
+HOST = os.environ.get('NOVEL_DUELIST_HOST', '127.0.0.1')
+for _i, _a in enumerate(sys.argv):
+    if _a == '--host' and _i + 1 < len(sys.argv):
+        HOST = sys.argv[_i + 1]
+    elif _a.startswith('--host='):
+        HOST = _a.split('=', 1)[1]
+
+# 🚫 브라우저가 **한 번도 요청하지 않는** 것은 응답하지 않는다.
+#    ⚠️ `nsfw-pack/pack.js`와 `js/flavor.local.js`는 게임이 실제로 로드하므로 **막을 수 없다** —
+#       그 둘은 로컬호스트 바인드가 지킨다. 여기 목록은 "브라우저가 결코 안 쓰는 것"만이다.
+DENY_PREFIXES = ('.git', '_verify/user-deck.json')
 
 # ── 시그널링 방 저장소 ────────────────────────────────────────
 # rooms[code] = {
@@ -31,6 +54,8 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 5173
 # }
 _rooms = {}
 _lock = threading.Lock()
+# 🔒 스냅샷 파일의 읽기-수정-쓰기를 직렬화한다 (DECISIONS #214) — 방 락과 다른 자원이라 따로 둔다.
+_file_lock = threading.Lock()
 
 ROOM_TTL = 600          # 10분간 활동 없으면 방 폐기
 MAX_ROOMS = 100
@@ -95,13 +120,29 @@ class Handler(SimpleHTTPRequestHandler):
             sys.stderr.write("[signal] %s\n" % (fmt % args))
 
     # ── 공통 응답 헬퍼 ──
+    def _allowed_origin(self):
+        """🔒 이 서버가 응답을 읽게 허용할 출처 (DECISIONS #214).
+
+        🐛 예전엔 `*`였다. 그래서 유저가 보고 있는 **아무 웹페이지나** `fetch`로
+           `localhost:5173/_verify/cards`에 써서 개발 산출물을 덮어쓸 수 있었다.
+           피해 범위는 화이트리스트 3파일로 제한돼 있었지만 출처 검사가 아예 없었다.
+        자기 자신(같은 포트)만 허용한다 — 게임은 같은 출처에서 도므로 영향이 없다.
+        """
+        origin = self.headers.get('Origin')
+        if not origin:
+            return None          # 같은 출처 요청엔 헤더 자체가 없다 — 줄 필요도 없다
+        allowed = {'http://localhost:%d' % PORT, 'http://127.0.0.1:%d' % PORT}
+        return origin if origin in allowed else None
+
     def _json(self, obj, status=200):
         body = json.dumps(obj, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('Access-Control-Allow-Origin', '*')
+        allow = self._allowed_origin()
+        if allow:
+            self.send_header('Access-Control-Allow-Origin', allow)
         self.end_headers()
         self.wfile.write(body)
 
@@ -121,10 +162,13 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_OPTIONS(self):
+        # 🔒 프리플라이트도 같은 출처만 허용한다 — 여기서 `*`를 주면 위 검사가 무의미하다.
         self.send_response(204)
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        allow = self._allowed_origin()
+        if allow:
+            self.send_header('Access-Control-Allow-Origin', allow)
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
         self.end_headers()
 
     # ── 🗒️ 장부 내보내기 (DECISIONS #192) ──
@@ -176,17 +220,27 @@ class Handler(SimpleHTTPRequestHandler):
         #       불어난다 — 브라우저별 집계를 따로 두기 전까지는 과소집계가 과대집계보다 낫다.
         #    ⚠️ 카드군·카드는 합치지 않는다. 그건 **한 브라우저의 현재 모습**이 맞고,
         #       합치면 지운 것이 되살아난다.
-        if kind == 'ledger' and isinstance(data, dict) and os.path.exists(path):
-            try:
-                with open(path, encoding='utf-8') as f:
-                    old = json.load(f)
-                if isinstance(old, dict):
-                    data = _merge_ledger(old, data)
-            except Exception as e:
-                print('[ledger] 기존 파일을 읽지 못해 덮어씁니다: %s' % e)
+        # 🔒 읽기-수정-쓰기는 **락 안에서** 한다 (DECISIONS #214).
+        #    🐛 `ThreadingHTTPServer`인데 락이 없었다. 크롬과 내장 브라우저가 동시에 내보내면
+        #       (바로 #195가 상정한 상황이다) 늦게 쓴 쪽이 이기고 **다른 쪽의 병합이 사라진다** —
+        #       합치기로 고치려던 바로 그 버그가 경쟁 조건으로 되돌아온다.
+        #       시그널링 핸들러는 `_lock`을 쓰고 있었는데 여기만 빠져 있었다.
+        with _file_lock:
+            if kind == 'ledger' and isinstance(data, dict) and os.path.exists(path):
+                try:
+                    with open(path, encoding='utf-8') as f:
+                        old = json.load(f)
+                    if isinstance(old, dict):
+                        data = _merge_ledger(old, data)
+                except Exception as e:
+                    print('[ledger] 기존 파일을 읽지 못해 덮어씁니다: %s' % e)
 
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+            # 💾 **원자적으로** 쓴다. `open(path,'w')`는 먼저 자르므로, 그 사이에 죽으면
+            #    장부가 잘린 채로 남는다 — 누적 기록에서 그건 손실이다.
+            tmp = path + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+            os.replace(tmp, path)
         self._json({'ok': True, 'file': target, 'count': len(data)})
 
     # ── 시그널링 ──
@@ -260,9 +314,17 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith('/signal/rooms'):
+            # 🔒 방 코드를 **열거해 주지 않는다** (DECISIONS #214).
+            #    join에 코드 말고 다른 비밀이 없으므로 코드가 곧 입장권이다 — 목록을 주는 것은
+            #    "빠진 피어로 들어오세요"와 같다. 개수만 알려 준다(디버깅 용도는 그걸로 족하다).
             with _lock:
                 _prune_rooms()
-                self._json({'ok': True, 'rooms': list(_rooms.keys())})
+                self._json({'ok': True, 'count': len(_rooms)})
+            return
+        # 🚫 브라우저가 결코 요청하지 않는 경로는 거부한다.
+        path = self.path.split('?', 1)[0].lstrip('/')
+        if any(path == p or path.startswith(p + '/') or path.startswith(p) for p in DENY_PREFIXES):
+            self.send_error(404, 'Not Found')
             return
         super().do_GET()
 
@@ -272,11 +334,19 @@ def main():
     # (Start-Process 등으로 띄우면 CWD가 달라져 404가 난다)
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-    server = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
     print('=' * 56)
     print('  Novel Duelist 서버')
     print('  게임      : http://localhost:%d/index.html' % PORT)
     print('  시그널링  : POST /signal/{join,send,poll,leave}')
+    print('  바인드    : %s:%d' % (HOST, PORT))
+    if HOST not in ('127.0.0.1', 'localhost', '::1'):
+        # 🔓 열었으면 **무엇이 공개되는지** 말한다 — 조용히 열면 열린 줄 모른다.
+        print('-' * 56)
+        print('  ⚠️  경고: 같은 네트워크의 누구나 이 폴더를 읽을 수 있습니다.')
+        print('     여기에는 보유 카드(_verify/*.json)와 로컬 플레이버 팩')
+        print('     (js/flavor.local.js · nsfw-pack/)이 포함됩니다.')
+        print('     LAN 대전이 끝나면 --host 없이 다시 띄우세요.')
     print('  (Ctrl+C 로 종료)')
     print('=' * 56)
     try:
