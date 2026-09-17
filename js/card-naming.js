@@ -14,6 +14,9 @@
 // 한국어 카드 이름은 **끝 단어가 정체를 결정한다** ("~의 암살자" / "~의 제단").
 // 그래서 접미 어휘로 판정한다.
 
+// 🔤 낱말을 갈아 끼우면 조사가 어긋난다 (규칙 170·220). korean-grammar는 import 0이라 순환이 없다.
+import { fixParticles } from './korean-grammar.js';
+
 /**
  * 타입별 작명 규칙.
  *
@@ -302,6 +305,34 @@ export const ELEMENT_NAME_WORDS = {
   nature:    ['녹야', '자연', '수풀', '대지', '삼림', '녹음', '야생']
 };
 
+/**
+ * 🔤 이 이름이 **이미 그 속성으로 읽히는가.** (DECISIONS #235)
+ *
+ * 🐛 예전엔 `ELEMENT_NAME_WORDS[element]`에 **글자까지 똑같은 낱말**이 있어야만 "이미 맞다"로
+ *    봤다. 그래서 유저 실측에서 이런 일이 났다:
+ *
+ *      `대지를 태운 뇌염의 화신` (lightning) → `뇌명를 태운 뇌염의 화신`
+ *
+ *    "뇌염"은 누가 봐도 번개인데 목록에 든 것은 뇌명·뇌전·뇌룡이라 못 알아봤고, 그래서
+ *    멀쩡한 이름에 번개 낱말을 **하나 더** 박아 넣었다 (유저: *"이거 이름 괜찮은데 너무
+ *    바꿔 버리는 것 같네"*).
+ *
+ * 그래서 낱말이 아니라 **어간(첫 글자)**으로 본다 — 뇌명·뇌전·뇌룡의 어간 `뇌`가 "뇌염"에 있다.
+ *
+ * ⚠️ 이 판정의 오탐은 **안전한 쪽**이다: "이미 맞다"고 잘못 보면 이름을 **그대로 두는** 것이라
+ *    최악이 "덜 고침"이다. 반대로 놓치면 멀쩡한 이름이 망가진다 — 규칙 81·165·197이
+ *    한국어 이름을 정규식으로 고치지 말라고 적은 바로 그 이유다.
+ * ⚠️ 그래서 어간은 **그 속성 자기 목록**에서만 뽑는다. 속성마다 따로 재므로
+ *    "전사"의 `전`이 불 카드를 번개로 읽는 일은 없다 (불 어간에 `전`이 없다).
+ */
+export function readsAsElement(name = '', element = 'fire') {
+  const text = String(name || '');
+  const words = ELEMENT_NAME_WORDS[element];
+  if (!text || !words) return false;
+  if (words.some(w => text.includes(w))) return true;
+  return words.some(w => w.length > 1 && text.includes(w[0]));
+}
+
 /** 이름 안에서 **최종 속성이 아닌** 속성 낱말을 찾는다. @returns {{word, from}|null} */
 export function findConflictingElementWord(name = '', element = 'fire') {
   const text = String(name || '');
@@ -324,12 +355,14 @@ export function retuneNameToElement(name = '', element = 'fire') {
   const orig = String(name || '');
   const target = ELEMENT_NAME_WORDS[element];
   if (!target) return { name: orig, changed: false };
-  // 이미 맞는 속성 낱말이 들어 있으면 그대로 둔다
-  if (target.some(w => orig.includes(w))) return { name: orig, changed: false };
+  // ① 이미 그 속성으로 읽히면 **그대로 둔다** — 낱말이 아니라 어간으로 본다 (DECISIONS #235)
+  if (readsAsElement(orig, element)) return { name: orig, changed: false };
 
   const hit = findConflictingElementWord(orig, element);
   if (!hit) return { name: orig, changed: false };
 
-  const next = orig.split(hit.word).join(target[0]);
+  // ② 낱말을 갈아 끼우면 **조사가 어긋난다** — "서리를" → "화염**를**"이 그대로 나갔다.
+  //    받침이 바뀌었으니 조사도 다시 맞춘다 (규칙 170·220). 🐛 유저 실측: "뇌명를 태운".
+  const next = fixParticles(orig.split(hit.word).join(target[0]));
   return { name: next, changed: next !== orig, from: hit.from, word: hit.word };
 }

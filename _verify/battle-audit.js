@@ -3020,6 +3020,36 @@ async function suiteNameCoherence() {
   check(S, '"물결"을 물로 오해하지 않는다', retune('물결의 노래', 'fire').changed === false);
   check(S, '속성 낱말이 없으면 그대로', retune('방랑의 용병 검사', 'dark').changed === false);
 
+  // ③-b 🐛 **멀쩡한 이름을 망가뜨렸다** (DECISIONS #235). 유저 실측 로그:
+  //      `[카드팩] 이름 속성 정합: 대지를 태운 뇌염의 화신 → 뇌명를 태운 뇌염의 화신 (대지 → lightning)`
+  //      유저: *"이거 이름 괜찮은데 너무 바꿔 버리는 것 같네."* 셋이 한꺼번에 틀렸다 —
+  //      ⓐ "뇌염"이 목록(뇌명·뇌전·뇌룡)에 **글자까지 같지 않아** 이미 번개인 걸 못 알아봤고
+  //      ⓑ 번개 낱말을 **하나 더** 박아 넣었고 ⓒ 조사가 "뇌명**를**"로 깨졌다.
+  const 유저사례 = retune('대지를 태운 뇌염의 화신', 'lightning');
+  check(S, '이미 그 속성으로 읽히는 이름은 건드리지 않는다 (뇌염 = 번개)',
+    유저사례.changed === false && 유저사례.name === '대지를 태운 뇌염의 화신', JSON.stringify(유저사례));
+  if (typeof CN.readsAsElement === 'function') {
+    check(S, '어간으로 읽는다 — "뇌염"은 번개다', CN.readsAsElement('뇌염의 화신', 'lightning') === true);
+    // 어간은 **그 속성 자기 목록**에서만 뽑는다 — 전체 풀을 쓰면 어떤 이름이든 아무 속성으로 읽힌다
+    check(S, '어간은 그 속성 목록에서만 뽑는다 — "뇌염의 사자"는 물이 아니다',
+      CN.readsAsElement('뇌염의 사자', 'water') === false);
+    check(S, '무관한 이름은 어떤 어간에도 안 걸린다',
+      CN.readsAsElement('방랑의 용병', 'lightning') === false && CN.readsAsElement('방랑의 용병', 'dark') === false);
+    // ⚠️ 이 판정의 오탐은 **안전한 쪽**이다: "화신"의 `화`가 불 어간에 걸려도 결과는
+    //    "이름을 그대로 둔다"뿐이다. 놓치는 쪽이 이름을 망가뜨린다 (규칙 81·165·197).
+    check(S, '오탐은 이름을 보존하는 쪽으로만 작용한다',
+      CN.readsAsElement('뇌염의 화신', 'fire') === true
+        && retune('뇌염의 화신', 'fire').changed === false, JSON.stringify(retune('뇌염의 화신', 'fire')));
+  } else {
+    check(S, 'readsAsElement가 노출된다', false, '없음 — 이미 맞는 속성을 낱말로만 본다');
+  }
+  // ⓒ 낱말을 갈아 끼우면 **받침이 바뀐다** — 조사도 따라가야 한다 (규칙 170·220)
+  const 조사 = retune('서리를 두른 기사', 'fire');
+  check(S, '낱말을 바꾼 뒤 조사를 맞춘다 (화염를 ✗ → 화염을 ✓)',
+    조사.name === '화염을 두른 기사', 조사.name);
+  check(S, '고친 이름에 "를/을" 오류가 남지 않는다',
+    !/[가-힣]*[ㄱ-ㅎ]?[가-힣]를\s/.test(조사.name) || /화염을/.test(조사.name), 조사.name);
+
   // ④ 카드군을 **먼저** 고를 수 있다 — 그래야 이름이 처음부터 그 카드군답게 나온다
   if (typeof ARS.pickArchetypeForElement === 'function') {
     const picked = ARS.pickArchetypeForElement('dark');
