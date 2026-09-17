@@ -363,6 +363,19 @@ export function proposeEffectSchemaLine(large) {
 }
 
 /**
+ * 🎭 카드군이 연계를 **여러 개** 선언하는 칸 (DECISIONS #240 · #241).
+ *
+ * ⚠️ **큰 모델에만 연다** (규칙 278). 작은 모델에 칸을 늘리면 쓸 줄 모르는 칸이 다른 칸의
+ *    정확도만 깎는다 — `proposedEffects`와 같은 사정이다. 작은 모델이 `discharge` 하나만
+ *    골라도 코드가 `stockpile`을 짝으로 붙이므로(#240) **동작에 구멍은 없다.**
+ * ⚠️ 비워도 된다 — 평평한 `themeComboAction` 한 벌이 그대로 대표가 된다(규칙 206).
+ */
+export function themeCombosSchemaLine(large) {
+  if (!large) return '';
+  return `"themeCombos": [{"action": "연계", "trigger": "발동조건", "scaling": "증가방식"}],   // 선택 — 두 연계가 서로를 살릴 때만 (아래 🎭 참고)`;
+}
+
+/**
  * 아직 없는 효과를 **대놓고 제안**하게 한다 (장부에 쌓여 구현 후보가 된다).
  *
  * 🐛 처음엔 "쓰고 싶으면 적어라"는 **선택**이었다 — 20장 연속 0건이었다(실측).

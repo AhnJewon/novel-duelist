@@ -5808,6 +5808,39 @@ function suiteMultiCombo() {
   check(S, '조건이 안 맞는 연계는 터지지 않는다 (전장이 비어야 쌓는 카드군)',
     안맞음.피해 === 0, JSON.stringify(안맞음));
 
+  // ⓓ-2 🗣️ **모델이 스스로 두 축을 고를 수 있는가** (DECISIONS #241).
+  //      코드가 짝을 붙여 주는 것만으로는 "의도해서 고른" 카드군이 안 나온다(규칙 240·92).
+  if (typeof AC.multiComboGuide === 'function') {
+    const g = AC.multiComboGuide();
+    check(S, '다중 연계 안내문이 서로를 살리는 짝을 보인다',
+      /stockpile/.test(g) && /discharge/.test(g), g.slice(0, 200));
+    // ⚖️ "둘을 고르면 세다"로 읽히면 안 된다 — 얻는 것은 세기가 아니라 리듬이다
+    check(S, '안내문이 "더 세지지 않는다"를 분명히 말한다', /더 세지지 않는다/.test(g), g.slice(0, 300));
+    // 규칙 169 — 같은 축을 두 번 고르는 것은 새 축이 아니라 큰 값이다
+    check(S, '안내문이 같은 축 중복을 막는다', /같은 축을 두 번/.test(g), g.slice(0, 400));
+    // 문턱을 손으로 적지 않는다 (규칙 70) — 상수에서 유도되는지 본다
+    check(S, '안내문의 충전 문턱이 상수에서 나온다',
+      g.includes(`${BR.CHARGED_THRESHOLD}턴마다`), g.slice(0, 260));
+  } else {
+    check(S, '다중 연계 안내문이 있다', false, '없음 — 모델이 두 축을 고를 길이 없다');
+  }
+  // 🧩 스키마 칸은 **큰 모델에만** 연다 (규칙 278 — 작은 모델은 못 쓰는 칸이 다른 칸을 깎는다)
+  if (CDR && typeof CDR.themeCombosSchemaLine === 'function') {
+    check(S, '스키마 칸은 큰 모델에만 열린다',
+      CDR.themeCombosSchemaLine(false) === '' && /themeCombos/.test(CDR.themeCombosSchemaLine(true)),
+      JSON.stringify([CDR.themeCombosSchemaLine(false), CDR.themeCombosSchemaLine(true)]));
+  }
+  // 📥 **읽기** — 프롬프트가 요구했으면 읽어야 한다 (규칙 42·283: 경로가 둘이면 읽는 자리도 둘)
+  if (typeof ARS.buildArchetypePayload === 'function') {
+    const payload = ARS.buildArchetypePayload({
+      themeName: '시험 조립군', themeComboAction: 'stockpile',
+      themeCombos: [{ action: 'stockpile', trigger: 'always', scaling: 'flat' },
+                    { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }]
+    });
+    check(S, '조립 관문이 themeCombos를 읽는다',
+      Array.isArray(payload.combos) && payload.combos.length === 2, JSON.stringify(payload.combos));
+  }
+
   // ⓔ 🌐 PvP — 목록을 안 실으면 내 화면의 거울이 대표 하나만 돌린다 (규칙 172)
   if (typeof PSS.slimTheme === 'function') {
     const slim = PSS.slimTheme(태양);

@@ -26,7 +26,7 @@ import { isGrantableKeyword, describeCardKeyword } from './card-keywords.js';
 import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope,
          readThemeConceptKeywords,
          normalizeComboStatus, readThemeCombos, comboCountMult } from './archetype-identity.js';
-import { SLOT_CAP, HAND_CAP, countUnits, OVERLOAD_THRESHOLD, CHARGE_CAP, DISCHARGE_PER_CHARGE } from './battle-rules.js';
+import { SLOT_CAP, HAND_CAP, countUnits, OVERLOAD_THRESHOLD, CHARGE_CAP, DISCHARGE_PER_CHARGE, CHARGED_THRESHOLD } from './battle-rules.js';
 // 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
 import { isCycleStatus } from './status-cycles.js';
 import { canReceiveCycleStatus, gateFor } from './cycle-roles.js';
@@ -1118,6 +1118,39 @@ export function comboActionGuide() {
   lines.push('  💡 archetype*로 시작하는 액션은 **같은 카드군에만** 적용되는 특수 연계다.');
   lines.push('     카드군 정체성을 살리고 싶으면 이쪽을 쓰라.');
   return lines.join('\n');
+}
+
+/**
+ * 🎭 **연계를 여러 개 고를 때**의 안내문 (DECISIONS #241).
+ *
+ * ⚠️ 예시는 **표에서 만든다** — 손으로 적으면 액션 이름이 바뀔 때 갈라진다(규칙 168·199).
+ * ⚠️ "둘을 고르면 더 세다"로 읽히면 안 된다. 조건이 맞는 것이 전부 터지므로 위력은
+ *    자동으로 깎인다(`comboCountMult`) — 이득은 **세기가 아니라 리듬**이다.
+ * ⚠️ 규칙 169: 새 연계는 값이 아니라 **축**을 더한다. 피해 둘을 고르는 것은 그냥 큰 값이다.
+ */
+export function multiComboGuide() {
+  const 짝 = [];
+  // 서로를 살리는 짝을 표에서 찾아 보인다 — 충전 경제가 그 원형이다 (#154)
+  if (ARCHETYPE_COMBO_ACTIONS.stockpile && ARCHETYPE_COMBO_ACTIONS.discharge) {
+    짝.push(`  · "stockpile"(쌓기) + "discharge"(터뜨리기)`
+      + ` — 쌓는 쪽은 "always", 터뜨리는 쪽은 "charged"로 두면 ${CHARGED_THRESHOLD}턴마다 한 번 크게 터진다.`);
+  }
+  if (ARCHETYPE_COMBO_ACTIONS.inflict && ARCHETYPE_COMBO_ACTIONS.spread) {
+    짝.push('  · "inflict"(하나 걸기) + "spread"(퍼뜨리기) — 걸고 나서 판 전체로 번진다.');
+  }
+  if (ARCHETYPE_COMBO_ACTIONS.inflict && ARCHETYPE_COMBO_ACTIONS.harvest) {
+    짝.push('  · "inflict"(걸기) + "harvest"(거두기) — 걸어 둔 것을 값으로 바꾼다.');
+  }
+  return [
+    '🎭 MULTIPLE COMBOS (선택 — 두 연계가 **서로를 살릴 때만**):',
+    '카드군은 연계를 최대 2~3개 가질 수 있고, **조건이 맞는 것이 전부** 터진다.',
+    '- 쓰려면 "themeCombos"에 [{action, trigger, scaling}, ...] 로 적는다. 안 쓰면 비워 둘 것.',
+    '- ⚖️ 여러 개를 골라도 **더 세지지 않는다** — 개수만큼 각각의 위력이 깎인다.',
+    '  얻는 것은 세기가 아니라 **리듬**이다(쌓다가 터진다 / 걸고 나서 번진다).',
+    '- ❌ 피해 두 개처럼 **같은 축을 두 번** 고르지 마라. 그건 새 축이 아니라 그냥 큰 값이다.',
+    ...(짝.length ? ['- ✅ 서로를 살리는 짝의 보기:', ...짝] : []),
+    '- 💡 하나로 충분하면 하나가 낫다. 억지로 둘을 만들면 카드군이 산만해진다.'
+  ].join('\n');
 }
 
 // 별칭/구버전 액션명을 정규 액션명으로. 알 수 없으면 null.

@@ -12,7 +12,7 @@ import { registerNewArchetype, buildArchetypePayload, findMatchingArchetype, get
 import { escapeHtml } from './dom-utils.js';
 import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
-import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
+import { comboActionGuide, comboActionEnum, multiComboGuide } from './archetype-combos.js';
 import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (DECISIONS #179)
 import { readThemeKeywords, readArchetypeConcept, readSubKeywords } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206) · 📝 자연어 설계 컨셉 (#183)
 import { trapTriggerEnum } from './trap-system.js';      // 🪤 발동조건 enum은 표에서 (규칙 199 · #225)
@@ -32,7 +32,7 @@ import { cardTypeRules, cardTypeVisualRule } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
          rollEvolveCondition, evolveConditionDirective,
-         rollThemeKeywordCount, themeKeywordCountDirective,
+         rollThemeKeywordCount, themeKeywordCountDirective, themeCombosSchemaLine,
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, PACK_PROPOSE_SLOT_CHANCE,
          rollElementPolicy, rollElementSet, elementPolicyDirective,
@@ -1013,6 +1013,7 @@ ${comboStatusGuide()}
      이름·설정과 이어지는 것을 고르라. 상태이상 축을 안 쓰는 액션이면 아무 값이나 무해하다.
 - "comboScaling" (얼마나) — 표에서 파생된다 (규칙 168):
 ${comboScalingGuide()}
+${isLargeModel(state.settings, state._effectiveLlmModel) ? multiComboGuide() : ''}
 💡 카드군의 컨셉과 어울리게 고르라. "심연의 암살자"라면 lowHp + perTurn,
    "홍련 기사단"이라면 archetypePair + perAlly 같은 식이다.
    always + flat은 개성이 없으니 꼭 필요할 때만 쓸 것.
@@ -1065,6 +1066,7 @@ Return ONLY JSON:
   "sex": "⚥ 이 몸의 성별 — **컨셉으로** 정한다(종족만 보고 정하지 마라). female|male|futa|neuter. 사람 모습이면 female·male·futa, 위습·구체·기계처럼 몸이 임신과 무관한 형상만 neuter. 그림의 인물 태그(1girl/1boy)가 여기서 나오므로 남성 컨셉이면 반드시 male",
   "comboScopeValue": "comboScope가 cardType일 때만: unit|spell|structure|trap",
   "themeComboAction": "${comboActionEnum()}",
+  ${themeCombosSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel))}
   "themeComboDesc": "TCG 상호 연계 효과 설명",
   "visualSeeds": "이 카드의 그림을 묘사하는 영어 구절. 완성된 태그 목록이 아니라 핵심만 (위 그림 지시를 따를 것)",
   "skillName": "독창적인 스킬명",

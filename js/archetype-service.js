@@ -462,8 +462,20 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
     // 🎭 **연계는 여럿일 수 있다** (DECISIONS #240). 평평한 세 필드는 **대표(첫째)**이고
     //    `combos`가 목록이다 — `keyword`/`keywords`와 같은 패턴(규칙 206).
     //    읽기는 `readThemeCombos` 한 곳이므로, 목록이 비면 대표에서 한 칸을 만든다.
+    //    ⚠️ 모델이 지어낸 액션 이름은 여기서 **걸러 낸다** — `archetype-identity`는 액션 표를
+    //       import할 수 없으므로(순환) 정규화는 둘 다 닿는 이 자리에서 한다 (DECISIONS #241).
+    //       하나도 안 남으면 대표 하나로 떨어진다(읽기가 보장한다).
     combos: readThemeCombos({
-      combos: themeData.combos || themeData.themeCombos,
+      combos: (Array.isArray(themeData.combos || themeData.themeCombos)
+        ? (themeData.combos || themeData.themeCombos) : [])
+        .map(c => {
+          const a = normalizeComboAction(typeof c === 'string' ? c : (c && c.action));
+          if (!a) {
+            console.info(`[카드군] 🎭 ${trimmedName}: 모르는 연계 "${typeof c === 'string' ? c : (c && c.action)}"를 버렸습니다.`);
+            return null;
+          }
+          return { action: a, trigger: c && c.trigger, scaling: c && c.scaling };
+        }).filter(Boolean),
       comboAction, comboTrigger: themeData.comboTrigger, comboScaling: themeData.comboScaling
     }),
     comboAction: comboAction,
@@ -1421,6 +1433,9 @@ export function buildArchetypePayload(src = {}, overrides = {}) {
     comboAction: src.themeComboAction || src.comboAction,
     comboTrigger: src.comboTrigger,
     comboScaling: src.comboScaling,
+    // 🎭 연계 목록 — 프롬프트가 요구했으면 **읽어야** 한다 (규칙 42 · DECISIONS #241).
+    //    🐛 여기가 조립의 단일 관문이므로(#211) 빠뜨리면 팩 경로가 통째로 목록을 잃는다.
+    combos: src.themeCombos || src.combos,
     comboScope: src.comboScope,
     comboScopeValue: src.comboScopeValue,
     comboStatus: src.comboStatus,           // 💫 inflict·spread·harvest가 읽는다 (#136)
