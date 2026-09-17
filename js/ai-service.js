@@ -1,6 +1,6 @@
 // ai-service.js - 통합 AI 연동 서비스 (Ollama LLM & DanTagGen & NovelAI Diffusion V4.5)
 // 🌐 메인 LLM 제공자 표 — import 0인 모듈이라 순환이 없다 (DECISIONS #163)
-import { readLlmProvider, isNativeOllama, providerSpec, buildLlmRequest, extractLlmText, vertexFallbackUrl } from './llm-providers.js';
+import { readLlmProvider, isNativeOllama, providerSpec, buildLlmRequest, extractLlmText, vertexFallbackUrl, fetchWithTimeout } from './llm-providers.js';
 import { looksLikeServiceAccount, parseServiceAccount, getAccessToken, fillProjectInUrl } from './gcp-auth.js';
 
 import { state } from './storage.js';
@@ -46,12 +46,16 @@ export async function checkOllamaOnline(timeoutMs = 12000) {
 
 export async function getInstalledOllamaModels(baseUrl = 'http://127.0.0.1:11434') {
   try {
-    const resp = await fetch(`${baseUrl}/api/tags`);
+    // ⏱️ 제한 시간이 없으면 패킷을 삼키는 호스트에서 **영원히 기다린다** (DECISIONS #209)
+    const resp = await fetchWithTimeout(`${baseUrl}/api/tags`, {}, 4000);
     if (resp.ok) {
       const data = await resp.json();
       return (data.models || []).map(m => m.name);
     }
-  } catch (e) {}
+  } catch (e) {
+    // 🔇 조용히 넘기면 "Ollama가 꺼져 있다"와 "CORS·DNS로 못 닿는다"를 구별할 수 없다 (규칙 231)
+    console.info(`[Ollama] 모델 목록을 못 받았습니다 (${baseUrl}): ${e.name === 'AbortError' ? '응답 없음(제한 시간 초과)' : e.message}`);
+  }
   return [];
 }
 

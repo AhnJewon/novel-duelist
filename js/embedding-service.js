@@ -12,7 +12,7 @@
 //    모든 함수는 실패 시 null/빈 배열을 돌려주고, 호출부는 문자열 방식으로 폴백한다.
 
 import { state, dbLoad, dbSave } from './storage.js';
-import { localOllamaUrl } from './llm-providers.js';   // 🖥️ 로컬 Ollama 주소 (DECISIONS #168)
+import { localOllamaUrl, fetchWithTimeout } from './llm-providers.js';   // 🖥️ 로컬 Ollama 주소 (DECISIONS #168) · ⏱️ 탐색 제한 시간 (#209)
 
 export const STORAGE_KEY_EMBEDDINGS = 'novel_duelist_archetype_embeddings';
 
@@ -59,7 +59,7 @@ function baseUrl() {
 export async function checkEmbeddingAvailable(force = false) {
   if (!force && _available !== null) return _available;
   try {
-    const resp = await fetch(`${baseUrl()}/api/tags`, { method: 'GET' });
+    const resp = await fetchWithTimeout(`${baseUrl()}/api/tags`, { method: 'GET' }, 4000);
     if (!resp.ok) { _available = false; return false; }
     const data = await resp.json();
     const names = (data.models || []).map(m => m.name);

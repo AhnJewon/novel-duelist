@@ -9389,3 +9389,61 @@ touched.forEach(({ card, fixed }) => {
 새 스위트 `부팅 정산` 4항목 (1498 → **1502**), 2회 초록. fail-first 빨강 확인.
 ⚠️ 내 브라우저 보관함(18장)에는 해당 카드가 없어 **부팅 로그로는 재현하지 못했다** —
 기계는 하네스 픽스처(실제 `sanitizeAndClampCardData` + 실제 감지 경로)로 확인했다.
+
+---
+
+## 209. 🚀 부팅이 통째로 멈추는 두 가지 길
+
+전수 조사 P0의 나머지. 둘 다 **하네스가 볼 수 없던 자리**다 — 부팅 경로에는 검사가 하나도 없었다.
+
+### ① 가드 없는 await 20개
+
+`main.js`의 `DOMContentLoaded`가 한 줄로 이어진 `await` 20개였다. 하나라도 거절되면
+unhandled rejection이 되고 **그 뒤가 통째로 안 돈다**: `initBattle()`·`renderPackShop()`·
+`loadProfile()`·`initCropperDragEvents()`가 실행되지 않은 채 화면만 그려진다.
+유저에게는 **"다 떴는데 아무것도 안 눌린다"**로 보이고, 콘솔에도 원인 한 줄뿐이다.
+
+`bootStep(이름, fn)`으로 감쌌다. 한 단계의 실패가 다음을 막지 않는다 — 부팅 단계는 대부분
+서로 독립이고, 의존이 있는 것(정산은 카드 로드 뒤)은 이미 **순서**로 표현돼 있다.
+
+⚠️ **삼키지는 않는다.** 콘솔에 남기고 끝나면 **화면에 띠로** 알린다 (규칙 71 — 기능을 만들면
+화면에도 보이게). 단계 이름은 `escapeHtml`을 지난다 (금지사항 3).
+
+### ② 제한 시간 없는 탐색 fetch
+
+```js
+const resp = await fetch(`${baseUrl()}/api/tags`, { method: 'GET' });   // embedding-service
+```
+
+가용성 탐색 셋(`checkEmbeddingAvailable`·`checkTagSlmAvailable`·`getInstalledOllamaModels`)이
+맨 `fetch`였다. `checkOllamaOnline`만 AbortController를 쓰고 있었다 — **한 곳만 고쳐진**
+전형적인 모양이다(규칙 120·234와 같은 사정).
+
+`main.js`가 부팅 중에 `ensureArchetypeEmbeddings()`를 await하므로, 설정된 호스트가 패킷을
+**삼키면**(틀린 LAN IP · 방화벽 DROP) 연결 거부와 달리 오류가 안 나고 **부팅이 무한 정지**한다.
+"안 되면 오류가 나겠지"가 통하지 않는다 — 네트워크는 조용히 안 돌아올 수 있다.
+
+`fetchWithTimeout`을 `llm-providers.js`(import 0 — 규칙 227)에 두고 셋이 전부 가져간다.
+`getInstalledOllamaModels`의 빈 `catch {}`에도 사유를 남겼다 — "Ollama가 꺼져 있다"와
+"CORS·DNS로 못 닿는다"를 구별할 수 있어야 한다(규칙 231).
+
+### 하네스가 네트워크에 기대지 않는 법
+
+**절대 응답하지 않는 fetch를 주입**해서 잰다(규칙 153의 주입 패턴):
+
+```js
+const hanging = (url, opts) => new Promise((_r, rej) => {
+  opts.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
+});
+await LLMP.fetchWithTimeout('http://테스트/안오는곳', {}, 120, hanging);   // 120ms 안에 포기해야 한다
+```
+
+실제 네트워크로 재면 환경에 따라 깜빡이는 검사가 된다(규칙 277).
+⚠️ `main.js`는 하네스에서 **캐시 무력화 없이** 가져온다 — `?v=`를 붙이면 모듈이 두 벌이 되고
+부팅이 다시 돈다(규칙 245).
+
+### 검증
+
+새 스위트 `부팅 내구성` 9항목 (1502 → **1511**), 2회 초록. fail-first 0/5 빨강 확인.
+실기: 정상 부팅에서 실패 0·띠 없음. 일부러 두 단계를 실패시켜 띠가 뜨는 것과
+단계 이름의 `<img src=x onerror=...>`가 태그로 살아나지 않는 것을 확인했다.

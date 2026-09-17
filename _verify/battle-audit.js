@@ -52,6 +52,8 @@ import * as AI from '/js/archetype-identity.js';              // 🎭 플레이�
 import * as KG from '/js/korean-grammar.js';                  // 🇰🇷 조사 교정 (로/으로)
 import * as PSS from '/js/pvp-session.js';                    // 🌐 전송 형태 (카드군 축이 실리는가)
 import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 프롬프트 조립
+import * as LLMP from '/js/llm-providers.js';                 // 🌐 제공자 · 타임아웃 fetch (DECISIONS #209)
+import * as EMBS from '/js/embedding-service.js';               // 🧠 임베딩 가용성 탐색 (DECISIONS #209)
 import * as CFG from '/js/config.js';                        // 예산·정산 (기본 카드 검사)
 import { DEFAULT_STARTER_CARDS as STARTERS } from '/js/data.js';
 import * as DR from '/js/card-design-roll.js';               // 🎲 설계 추첨 (효과 성향·함정 조건·종족)
@@ -4513,6 +4515,81 @@ async function suiteRebalanceIdempotent() {
 }
 
 // ============================================================
+// 🚀 부팅 내구성 — 한 단계가 죽어도 게임은 떠야 한다  → DECISIONS #209
+// ============================================================
+// 🐛 실측 ①: `main.js`의 DOMContentLoaded가 가드 없는 `await` 20개였다. 하나만 거절돼도
+//    unhandled rejection이 되고 `initBattle()`·`renderPackShop()`·`loadProfile()`이 영영 안 돈다 —
+//    화면은 그려졌는데 아무것도 동작하지 않고 **아무 말도 없다.**
+// 🐛 실측 ②: 가용성 탐색 fetch 셋에 타임아웃이 없었다. 설정된 호스트가 패킷을 삼키면
+//    `main.js`가 그걸 await하므로 **부팅이 무한 정지**한다. `checkOllamaOnline`만 AbortController를 썼다.
+async function suiteBootResilience() {
+  const S = '부팅 내구성';
+
+  // ── ① 타임아웃 있는 fetch 헬퍼 ──────────────────────────
+  if (typeof LLMP.fetchWithTimeout !== 'function') {
+    check(S, 'llm-providers가 fetchWithTimeout을 노출한다', false,
+      '함수 없음 — 탐색 fetch가 영원히 기다릴 수 있다');
+  } else {
+    // 절대 응답하지 않는 fetch를 **주입**해서 잰다 (규칙 153) — 실제 네트워크에 기대지 않는다.
+    const hanging = (url, opts) => new Promise((_res, rej) => {
+      const sig = opts && opts.signal;
+      if (sig) sig.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
+    });
+    const t0 = Date.now();
+    let threw = null;
+    try { await LLMP.fetchWithTimeout('http://테스트/안오는곳', {}, 120, hanging); }
+    catch (e) { threw = e; }
+    const dt = Date.now() - t0;
+    check(S, '응답이 없으면 제한 시간 안에 포기한다 (무한 대기 없음)',
+      threw !== null && dt < 2000, `${dt}ms / ${threw && threw.name}`);
+    check(S, '포기 사유가 중단(abort)으로 드러난다',
+      !!threw && (threw.name === 'AbortError' || /abort|시간/i.test(String(threw.message))),
+      `${threw && threw.name}: ${threw && threw.message}`);
+    // 정상 응답은 그대로 통과시킨다 (타임아웃이 성공을 삼키면 안 된다)
+    const okFetch = async () => ({ ok: true, json: async () => ({ models: [] }) });
+    const good = await LLMP.fetchWithTimeout('http://테스트/오는곳', {}, 1000, okFetch);
+    check(S, '정상 응답은 그대로 돌려준다', !!good && good.ok === true, `${good && good.ok}`);
+  }
+
+  // ── ② 탐색 세 곳이 그 헬퍼를 지나는가 ────────────────────
+  //    ⚠️ 소스 위치가 아니라 **그 함수 자신의 정의**를 본다 (규칙 260).
+  const probes = [
+    ['임베딩 가용성', EMBS && EMBS.checkEmbeddingAvailable],
+    ['태그 SLM 가용성', TS && TS.checkTagSlmAvailable],
+    ['설치된 모델 목록', AIS && AIS.getInstalledOllamaModels]
+  ];
+  for (const [label, fn] of probes) {
+    if (typeof fn !== 'function') { check(S, `${label} 함수를 찾을 수 있다`, false, '없음'); continue; }
+    const src = String(fn);
+    const bare = /[^.\w]fetch\s*\(/.test(src) && !/fetchWithTimeout/.test(src);
+    check(S, `${label} 탐색에 제한 시간이 있다`, !bare,
+      '맨 fetch를 쓴다 — 호스트가 패킷을 삼키면 부팅이 멈춘다');
+  }
+
+  // ── ③ 부팅 단계 실행기 ──────────────────────────────────
+  //    ⚠️ main.js는 **캐시 무력화 없이** 가져온다 — `?v=`를 붙이면 모듈이 두 벌이 되고
+  //       부팅이 다시 돈다 (규칙 245).
+  const MAIN = await import('/js/main.js');
+  if (typeof MAIN.bootStep !== 'function') {
+    check(S, 'main이 bootStep을 노출한다', false, '함수 없음 — 부팅이 가드 없는 await 한 줄이다');
+  } else {
+    let ran = false;
+    const okv = await MAIN.bootStep('시험-정상', async () => { ran = true; return 7; });
+    check(S, '정상 단계는 값을 그대로 돌려준다', ran && okv === 7, `ran=${ran} v=${okv}`);
+
+    let after = false;
+    const bad = await MAIN.bootStep('시험-실패', async () => { throw new Error('일부러'); });
+    after = true;
+    check(S, '단계가 던져도 **부팅이 계속된다** (예외가 새어 나가지 않는다)',
+      after && bad === undefined, `bad=${bad}`);
+    check(S, '실패한 단계는 기록된다 (조용하지 않다)',
+      Array.isArray(MAIN.bootFailures()) && MAIN.bootFailures().some(f => /시험-실패/.test(f.step)),
+      `${JSON.stringify(MAIN.bootFailures && MAIN.bootFailures())}`);
+    if (typeof MAIN.__clearBootFailures === 'function') MAIN.__clearBootFailures('시험-실패');
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -5841,7 +5918,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

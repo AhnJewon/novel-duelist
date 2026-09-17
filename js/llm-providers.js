@@ -353,6 +353,28 @@ export function vertexFallbackUrl(url) {
  *
  * @returns 승격된 URL (해당 없으면 받은 값 그대로, 빈 값이면 '')
  */
+/**
+ * 제한 시간이 있는 `fetch`. (DECISIONS #209)
+ *
+ * 🐛 가용성 탐색 셋(`checkEmbeddingAvailable`·`checkTagSlmAvailable`·`getInstalledOllamaModels`)이
+ *    **맨 fetch**였다. `checkOllamaOnline`만 AbortController를 쓰고 있었다.
+ *    `main.js`가 부팅 중에 이걸 await하므로, 설정된 호스트가 패킷을 **삼키면**
+ *    (틀린 LAN IP · 방화벽 DROP) 연결 거부와 달리 오류가 안 나고 **부팅이 무한 정지**한다.
+ *    "안 되면 오류가 나겠지"가 통하지 않는 경우다 — 네트워크는 조용히 안 돌아올 수 있다.
+ *
+ * ⚠️ 이 파일은 import 0이다(규칙 227). 그래서 세 모듈이 전부 여기서 가져간다.
+ * @param _fetch 시험용 주입 자리 — 하네스가 "절대 응답하지 않는 fetch"를 넣어 잰다 (규칙 153).
+ */
+export async function fetchWithTimeout(url, opts = {}, ms = 4000, _fetch = fetch) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
+  try {
+    return await _fetch(url, { ...opts, signal: ac.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function upgradeLegacyLlmUrl(url) {
   const s = String(url || '');
   return LEGACY_LLM_URLS[s] || s;

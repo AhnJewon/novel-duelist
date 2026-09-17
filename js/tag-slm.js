@@ -43,7 +43,7 @@
 // ─────────────────────────────────────────────────────────────────
 
 import { state } from './storage.js';
-import { localOllamaUrl } from './llm-providers.js';   // 🖥️ 로컬 Ollama 주소 (DECISIONS #168)
+import { localOllamaUrl, fetchWithTimeout } from './llm-providers.js';   // 🖥️ 로컬 Ollama 주소 (DECISIONS #168) · ⏱️ 탐색 제한 시간 (#209)
 import { flavorRating } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 safe)
 import { expandDanbooruTags, parseNaturalLanguageToDanbooru } from './dan-tag-gen.js';
 
@@ -140,7 +140,7 @@ export async function checkTagSlmAvailable(force = false) {
   const target = modelName();
   if (!target) { _available = false; return false; }
   try {
-    const resp = await fetch(`${baseUrl()}/api/tags`);
+    const resp = await fetchWithTimeout(`${baseUrl()}/api/tags`, {}, 4000);
     if (!resp.ok) { _available = false; return false; }
     const data = await resp.json();
     const names = (data.models || []).map(m => m.name);
