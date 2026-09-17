@@ -1760,22 +1760,34 @@ export function explainArchetype(nameLike = '') {
       + (state.archetypesList || []).map(a => a.name).join(' / '));
     return [];
   }
-  const rows = list.map(a => {
-    const act = normalizeComboAction(a.comboAction);
-    const spec = act && ARCHETYPE_COMBO_ACTIONS[act];
+  // 🎭 연계는 **여럿일 수 있다** (DECISIONS #240) — 목록을 한 칸씩 펼쳐 보인다.
+  //    🐛 예전엔 `a.comboAction`(대표) 하나만 찍어서, 두 축을 가진 카드군의 **둘째가 안 보였다**.
+  //       "이 카드군이 무엇을 하는가"를 묻는 진단이 절반만 답하고 있었다 (규칙 116·206).
+  const rows = [];
+  for (const a of list) {
+    const combos = readThemeCombos(a);
     const 설명 = readArchetypeConcept(a) || a.description || '';
-    // 설명문이 **여러 효과**를 나열하는가 — 연계는 하나만 한다(규칙 212)
+    // 설명문이 **연계 수보다 많은 일**을 약속하는가 — 연계 하나는 효과 하나만 한다(규칙 212).
+    //    ⚠️ 문턱을 연계 수에서 유도한다 — 2연계 카드군이 두 가지를 말하는 것은 정상이다.
     const 약속수 = (설명.match(/(?:하며|하고|또한|동시에|\+|및)/g) || []).length;
-    return {
-      이름: a.name,
-      '실제로 도는 연계': spec ? `${act} (${spec.label})` : '❌ 없음',
-      발동조건: a.comboTrigger || 'always',
-      증가방식: a.comboScaling || 'flat',
-      범위: a.comboScope || 'archetype',
-      상태이상축: a.comboStatus || '—',
-      '설명문이 더 약속하나': 약속수 >= 2 ? '⚠️ 여러 효과를 말한다 (연계는 하나만 한다)' : 'ok'
-    };
-  });
+    const 과약속 = 약속수 > combos.length;
+    combos.forEach((c, i) => {
+      const spec = ARCHETYPE_COMBO_ACTIONS[c.action];
+      rows.push({
+        이름: i === 0 ? a.name : '　↳',                      // 같은 카드군의 둘째 줄임을 눈으로 알게
+        '연계': `${i + 1}/${combos.length}`,
+        '실제로 도는 것': spec ? `${c.action} (${spec.label})` : '❌ 없음',
+        발동조건: c.trigger,
+        증가방식: c.scaling,
+        // 아래 셋은 카드군 단위 축이라 첫 줄에만 찍는다 (같은 값을 반복하면 표가 읽기 어렵다)
+        범위: i === 0 ? (a.comboScope || 'archetype') : '',
+        상태이상축: i === 0 ? (a.comboStatus || '—') : '',
+        '설명문이 더 약속하나': i === 0
+          ? (과약속 ? `⚠️ 설명문은 ${약속수 + 1}가지를 말하는데 연계는 ${combos.length}개다` : 'ok')
+          : ''
+      });
+    });
+  }
   console.table(rows);
   return rows;
 }

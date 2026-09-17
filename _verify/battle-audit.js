@@ -5841,6 +5841,47 @@ function suiteMultiCombo() {
       Array.isArray(payload.combos) && payload.combos.length === 2, JSON.stringify(payload.combos));
   }
 
+  // ⓓ-3 🔎 **진단이 둘째 축까지 보여 주는가** (DECISIONS #242).
+  //      🐛 `explainArchetype`이 대표 하나만 찍어서, 2연계 카드군의 둘째가 안 보였다 —
+  //         "이 카드군이 무엇을 하는가"를 묻는 도구가 절반만 답하고 있었다.
+  if (typeof ARS.explainArchetype === 'function') {
+    const 원래 = state.archetypesList;
+    try {
+      state.archetypesList = [{
+        id: 't_two', name: '시험 뇌운단', keyword: '뇌운', element: 'lightning', elements: ['lightning'],
+        comboScope: 'archetype', comboStatus: 'shock',
+        description: '먹구름을 모아 한 번에 떨어뜨린다.',
+        combos: [{ action: 'stockpile', trigger: 'always', scaling: 'flat' },
+                 { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }]
+      }];
+      const rows = ARS.explainArchetype('시험 뇌운단');
+      check(S, '진단이 연계를 **전부** 보여 준다 (대표 하나가 아니라)',
+        rows.length === 2, `${rows.length}줄`);
+      check(S, '진단에 둘째 축이 보인다',
+        rows.some(r => /discharge/.test(r['실제로 도는 것']))
+          && rows.some(r => /stockpile/.test(r['실제로 도는 것'])),
+        JSON.stringify(rows.map(r => r['실제로 도는 것'])));
+      // ⚠️ 구버전에서도 **던지지 않아야** 한다 — 던지면 fail-first가 "검사가 빨갛다"가 아니라
+      //    "스위트가 죽었다"가 되어 뒤 검사까지 못 돈다 (규칙 114·253).
+      check(S, '연계마다 자기 발동조건이 보인다',
+        (rows[0] || {}).발동조건 === 'always' && (rows[1] || {}).발동조건 === 'charged',
+        JSON.stringify(rows.map(r => r.발동조건)));
+      // ⚠️ "설명문이 더 약속하나"의 문턱은 **연계 수에서 유도**된다 — 2연계가 두 가지를
+      //    말하는 것은 정상이다. 숫자를 박아 두면 다중 연계 카드군이 전부 경고로 찍힌다.
+      check(S, '2연계 카드군이 두 가지를 말해도 경고하지 않는다',
+        (rows[0] || {})['설명문이 더 약속하나'] === 'ok', String((rows[0] || {})['설명문이 더 약속하나']));
+      // ⚠️ 이 판정은 **접속어 세기**라는 거친 힌트다 — 픽스처도 실제로 그 접속어를 담아야 한다.
+      //    🐛 처음 쓴 문장("모으고 떨어뜨리며…")은 패턴(하고/하며/또한/및)에 하나만 걸려
+      //       검사가 헛돌았다 (규칙 175: 재는 것이 정말 재어지는지 볼 것).
+      state.archetypesList[0].description = '피해를 가하고 방어막을 주며 또한 드로우 및 서치를 한다';
+      const 과한것 = ARS.explainArchetype('시험 뇌운단');
+      check(S, '연계 수보다 많이 약속하면 짚어 준다',
+        /⚠️/.test((과한것[0] || {})['설명문이 더 약속하나'] || ''), String((과한것[0] || {})['설명문이 더 약속하나']));
+    } finally {
+      state.archetypesList = (원래 || []).filter(a => !/^시험 /.test(a.name || ''));
+    }
+  }
+
   // ⓔ 🌐 PvP — 목록을 안 실으면 내 화면의 거울이 대표 하나만 돌린다 (규칙 172)
   if (typeof PSS.slimTheme === 'function') {
     const slim = PSS.slimTheme(태양);
