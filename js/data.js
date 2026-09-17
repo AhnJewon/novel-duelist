@@ -654,36 +654,45 @@ export const BOSS_DATA = [
 ];
 
 // 🛡️ 6대 속성별 보스 소환수 (Minions) 풀
+//
+// ⚠️ **이 부하들은 효과(skills)가 없다 — 몸이 전부다.** (DECISIONS #216)
+//    🐛 예전 `desc`는 전부 지속 효과를 약속했다("매 턴 아군 전체에 화상", "매 턴 주인의
+//       체력 +15 회복", "반사: 피격 시 6 반사"). 그런데 `skills`를 가진 부하는 **0/18**이라
+//       하나도 발동하지 않았다 — 유저가 읽는 텍스트가 통째로 거짓이었다(규칙 82·43).
+//       그리고 효과가 안 도니 **몸으로 세게 만든** 흔적이 스탯에 남아 있었다(#217).
+//    그래서 `desc`는 이제 **몸이 실제로 하는 일**만 말한다.
+//    효과를 붙이려면 `skills`를 채우고 **예산도 함께** 다시 봐야 한다 (#217의 천장).
+// ⚠️ 스탯은 `BOSS_ADD_RARITY` 천장을 지난다 — 여기 수치를 올려도 그 위로는 못 간다.
 export const ELEMENT_BOSS_MINIONS = {
   fire: [
-    { name: '화염의 저주 토템', icon: '🔥', attack: 8, defense: 0, maxHp: 20, currentHp: 20, desc: '지속: 매 턴 아군 전체에 화상' },
-    { name: '지옥불 사냥개', icon: '🐕', attack: 16, defense: 0, maxHp: 22, currentHp: 22, desc: '돌격: 매 턴 강력한 직접 타격' },
-    { name: '용암 골렘', icon: '🌋', attack: 10, defense: 14, maxHp: 32, currentHp: 32, desc: '단단한 벽 — 높은 수비력으로 버틴다' }
+    { name: '화염의 저주 토템', icon: '🔥', attack: 8, defense: 0, maxHp: 20, currentHp: 20, desc: '불안정한 화염 덩어리 — 무르지만 계속 때린다' },
+    { name: '지옥불 사냥개', icon: '🐕', attack: 16, defense: 0, maxHp: 22, currentHp: 22, desc: '높은 공격력, 얇은 몸 — 먼저 치우지 않으면 아프다' },
+    { name: '용암 골렘', icon: '🌋', attack: 10, defense: 14, maxHp: 32, currentHp: 32, desc: '두꺼운 몸 — 낮은 공격력으로는 좀처럼 뚫리지 않는다' }
   ],
   water: [
-    { name: '서리 수정 골렘', icon: '⛄', attack: 8, defense: 16, maxHp: 34, currentHp: 34, desc: '서리 방벽 — 공격자를 1턴간 빙결' },
-    { name: '빙하의 서리 정령', icon: '❄️', attack: 14, defense: 4, maxHp: 22, currentHp: 22, desc: '한파: 매 턴 상대 방어막 삭감' },
-    { name: '눈보라 사령관', icon: '🧙‍♀️', attack: 12, defense: 8, maxHp: 26, currentHp: 26, desc: '지원: 매 턴 주인에게 빙벽 +10 부여' }
+    { name: '서리 수정 골렘', icon: '⛄', attack: 8, defense: 16, maxHp: 34, currentHp: 34, desc: '두꺼운 서리 갑각 — 공격력보다 버티는 몸' },
+    { name: '빙하의 서리 정령', icon: '❄️', attack: 14, defense: 4, maxHp: 22, currentHp: 22, desc: '빠른 공격형 — 수비가 얇아 반격에 약하다' },
+    { name: '눈보라 사령관', icon: '🧙‍♀️', attack: 12, defense: 8, maxHp: 26, currentHp: 26, desc: '공·방이 고른 중형 — 오래 버티며 압박한다' }
   ],
   lightning: [
-    { name: '초전도 충전탑', icon: '⚡', attack: 0, defense: 12, maxHp: 28, currentHp: 28, desc: '매 턴 주인의 공격력 +3 충전' },
-    { name: '번개 스파크 정령', icon: '🌩️', attack: 15, defense: 0, maxHp: 18, currentHp: 18, desc: '속공: 2회 연속 속공 타격' },
-    { name: '뇌전의 집행자', icon: '⚔️', attack: 18, defense: 6, maxHp: 24, currentHp: 24, desc: '감전: 상대 본체 집중 저격' }
+    { name: '초전도 충전탑', icon: '⚡', attack: 0, defense: 12, maxHp: 28, currentHp: 28, desc: '공격하지 않는 벽 — 전장을 막아 본체를 지킨다' },
+    { name: '번개 스파크 정령', icon: '🌩️', attack: 15, defense: 0, maxHp: 18, currentHp: 18, desc: '얇고 빠른 몸 — 화력은 높지만 한 대에 무너진다' },
+    { name: '뇌전의 집행자', icon: '⚔️', attack: 18, defense: 6, maxHp: 24, currentHp: 24, desc: '최고 화력의 처형자 — 방치하면 전장이 무너진다' }
   ],
   holy: [
-    { name: '성역의 수호 천사', icon: '👼', attack: 6, defense: 18, maxHp: 36, currentHp: 36, desc: '매 턴 주인의 체력 +15 회복' },
-    { name: '빛의 심판 토템', icon: '✨', attack: 12, defense: 6, maxHp: 24, currentHp: 24, desc: '정화: 매 턴 상대 버프 해제' },
-    { name: '세라프 수호기사', icon: '🛡️', attack: 14, defense: 12, maxHp: 30, currentHp: 30, desc: '수호: 주인이 받는 피해 30% 감소' }
+    { name: '성역의 수호 천사', icon: '👼', attack: 6, defense: 18, maxHp: 36, currentHp: 36, desc: '가장 두꺼운 방벽 — 공격력은 거의 없다' },
+    { name: '빛의 심판 토템', icon: '✨', attack: 12, defense: 6, maxHp: 24, currentHp: 24, desc: '균형 잡힌 중형 — 무난하게 때리고 무난하게 버틴다' },
+    { name: '세라프 수호기사', icon: '🛡️', attack: 14, defense: 12, maxHp: 30, currentHp: 30, desc: '공·방을 겸한 정예 — 단독으로도 교환에 강하다' }
   ],
   dark: [
-    { name: '심연의 방패병', icon: '🛡️', attack: 8, defense: 14, maxHp: 30, currentHp: 30, desc: '단단한 벽 — 높은 수비력으로 버틴다' },
-    { name: '그림자 암살자', icon: '🗡️', attack: 18, defense: 0, maxHp: 18, currentHp: 18, desc: '치명: 상대 본체 관통 암살' },
-    { name: '암흑 사령술사', icon: '🔮', attack: 10, defense: 6, maxHp: 24, currentHp: 24, desc: '지원: 매 턴 아군에 저주 및 주인 흡혈' }
+    { name: '심연의 방패병', icon: '🛡️', attack: 8, defense: 14, maxHp: 30, currentHp: 30, desc: '두꺼운 몸 — 낮은 공격력으로는 좀처럼 뚫리지 않는다' },
+    { name: '그림자 암살자', icon: '🗡️', attack: 18, defense: 0, maxHp: 18, currentHp: 18, desc: '수비 0의 유리 대포 — 반격 한 번에 크게 흔들린다' },
+    { name: '암흑 사령술사', icon: '🔮', attack: 10, defense: 6, maxHp: 24, currentHp: 24, desc: '평범한 중형 — 수가 모이면 무섭다' }
   ],
   nature: [
-    { name: '고대 세계수 엔트', icon: '🌲', attack: 8, defense: 16, maxHp: 38, currentHp: 38, desc: '매 턴 체력 +8 자가 재생' },
-    { name: '맹독 포자 버섯', icon: '🍄', attack: 10, defense: 2, maxHp: 20, currentHp: 20, desc: '살포: 매 턴 적 전체에 맹독 누적' },
-    { name: '가시 덩굴 전사', icon: '🌿', attack: 14, defense: 8, maxHp: 25, currentHp: 25, desc: '반사: 피격 시 공격자에게 6 반사 피해' }
+    { name: '고대 세계수 엔트', icon: '🌲', attack: 8, defense: 16, maxHp: 38, currentHp: 38, desc: '가장 체력이 높은 나무 벽 — 치우는 데 오래 걸린다' },
+    { name: '맹독 포자 버섯', icon: '🍄', attack: 10, defense: 2, maxHp: 20, currentHp: 20, desc: '무른 몸 — 우선순위가 낮다' },
+    { name: '가시 덩굴 전사', icon: '🌿', attack: 14, defense: 8, maxHp: 25, currentHp: 25, desc: '가시 돋친 중형 — 공·방이 함께 단단하다' }
   ]
 };
 

@@ -5137,6 +5137,18 @@ async function suiteBossAddBudget() {
   check(S, '부하 표는 효과(skills)를 약속하지 않는다 (desc는 장식)',
     all.every(m => !m.skills || !m.skills.length || !Object.keys(m.skills[0] || {}).length),
     'skills가 생겼다면 설명문·예산과 함께 다시 봐야 한다');
+
+  // 🃏 **설명문이 없는 효과를 약속하면 안 된다** (규칙 82·43 · DECISIONS #216).
+  //    🐛 예전엔 18기 전부가 지속 효과를 약속했는데 하나도 발동하지 않았다.
+  //       효과를 실제로 구현하면 `skills`가 생기므로 이 검사도 함께 풀린다.
+  const 거짓말 = all.filter(m => {
+    const d = String(m.desc || '');
+    const hasSkill = m.skills && m.skills.length && Object.keys(m.skills[0] || {}).length;
+    return !hasSkill && /매 턴|지속:|반사:|정화:|살포:|한파:|속공:|감전:|치명:|수호:|지원:|회복|부여/.test(d);
+  });
+  check(S, '효과가 없는 부하의 설명문은 효과를 약속하지 않는다',
+    거짓말.length === 0,
+    거짓말.map(m => `${m.name}: "${m.desc}"`).join(' · '));
 }
 
 // ============================================================
