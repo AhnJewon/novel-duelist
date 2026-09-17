@@ -1315,9 +1315,12 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
     }
   }
 
-  if (!dryRun && (log.length > 0 || cardFixes > 0 || defSync.length > 0)) {
+  // 🐛 `sexFixes`가 이 조건에 없었다 (DECISIONS #213). 성별만 달라진 경우 보정한 값이
+  //    저장되지 않아 **매 부팅 같은 일을 다시** 했다 — #208(종족 되쓰기 누락)과 같은 모양이다.
+  //    "센 것은 반드시 저장 조건에 넣는다"가 규칙 242의 짝이다.
+  if (!dryRun && (log.length > 0 || cardFixes > 0 || sexFixes > 0 || defSync.length > 0)) {
     await saveArchetypesToStorage();
-    if (cardFixes > 0) await saveCardsToStorage();
+    if (cardFixes > 0 || sexFixes > 0) await saveCardsToStorage();
     if (window._renderGrimoire) window._renderGrimoire();
   }
 

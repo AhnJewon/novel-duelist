@@ -4929,6 +4929,43 @@ async function suiteCombatGaps() {
 }
 
 // ============================================================
+// 💾 유저가 고른 값을 코드가 덮지 않는다  → DECISIONS #213
+// ============================================================
+async function suiteNoSilentOverwrite() {
+  const S = '설정 보존';
+
+  // ── ① `checkOllamaOnline`이 유저의 엔드포인트를 덮지 않는가 ──
+  //    🐛 `if (resp.ok) { state.settings.llmUrl = url; ... }` — **"확인" 함수가 설정을 바꿨다.**
+  //       후보에 하드코딩 localhost가 둘 있고 카드팩은 팩을 열 때마다 이걸 부른다.
+  //       관계없는 `saveSettingsToStorage()`(크롭 슬라이더 등)가 그 덮어쓰기를 영속화하므로,
+  //       LAN Ollama를 쓰는 사람의 주소가 **조용히 127.0.0.1로 바뀐다** (규칙 151·238·274).
+  // ⚠️ 주석을 걷어내고 본다 (규칙 236) — 옛 동작을 설명하는 주석 자체가 패턴에 걸린다.
+  //    🐛 실제로 밟았다: `// 예전엔 state.settings.llmUrl = url로…`라는 주석이 검사를 빨갛게 했다.
+  const src = String(AIS.checkOllamaOnline)
+    .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  check(S, '"확인" 함수가 settings를 쓰지 않는다',
+    !/state\.settings\.\w+\s*=[^=]/.test(src),
+    '확인이 설정을 바꾸면 유저가 고른 값이 조용히 사라진다');
+  check(S, '찾은 주소는 **메모리 전용** 자리에 둔다 (_effectiveLlmUrl — 규칙 274의 선례)',
+    /_effectiveLlmUrl/.test(src), 'settings 대신 둘 자리가 없으면 폴백 자체가 사라진다');
+  // 실제로 불러 본다 — 내 환경의 설정값이 바뀌면 안 된다
+  const before = state.settings.llmUrl;
+  await AIS.checkOllamaOnline(1500);
+  check(S, '실제로 불러도 settings.llmUrl이 그대로다',
+    state.settings.llmUrl === before, `${before} → ${state.settings.llmUrl}`);
+
+  // ── ② `repairArchetypeRecords`의 성별 보정이 저장 게이트에 들어갔는가 ──
+  //    🐛 `sexFixes`를 세기만 하고 `if (log.length > 0 || cardFixes > 0 || ...)`에 안 넣어,
+  //       성별만 달라진 경우 작업이 **버려지고 매 부팅 다시** 했다 (#208과 같은 모양).
+  const arsSrc = await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text());
+  const body = arsSrc.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  const counted = /sexFixes\s*\+\+|sexFixes\s*\+=/.test(body);
+  const gated = /(if\s*\([^)]*sexFixes)|(sexFixes\s*>\s*0[^;]*\))/.test(body);
+  check(S, '성별 보정을 세면 저장 게이트에도 넣는다',
+    !counted || gated, '세기만 하고 저장 조건에 없으면 매 부팅 같은 일을 다시 한다');
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6257,7 +6294,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

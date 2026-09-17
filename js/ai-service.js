@@ -36,7 +36,13 @@ export async function checkOllamaOnline(timeoutMs = 12000) {
       });
       clearTimeout(timer);
       if (resp.ok) {
-        state.settings.llmUrl = url;
+        // 🐛 수정: 예전엔 `state.settings.llmUrl = url`로 **유저 설정을 덮었다** (DECISIONS #213).
+        //    후보에 하드코딩 localhost가 둘 있고 카드팩은 팩을 열 때마다 이걸 부른다.
+        //    관계없는 `saveSettingsToStorage()`(크롭 슬라이더 등)가 그 덮어쓰기를 영속화해,
+        //    LAN Ollama를 쓰는 사람의 주소가 **조용히 127.0.0.1로 바뀌었다** (규칙 151·238).
+        //    "확인"하는 함수가 설정을 바꿔서는 안 된다. 찾은 주소는 **메모리 전용** 자리에 둔다 —
+        //    `_effectiveLlmModel`(#187·규칙 274)과 같은 처방이다.
+        state._effectiveLlmUrl = url;
         return true;
       }
     } catch (e) {}
@@ -269,7 +275,9 @@ export async function callOllamaChat({ messages, model = null, temperature = 0.7
     return callCloudChat(provider, { messages, model, temperature, timeoutMs, reasoningMode, format, think });
   }
 
-  const baseUrl = state.settings.llmUrl || 'http://127.0.0.1:11434';
+  // 🌐 유저가 고른 주소가 **먼저**다. `checkOllamaOnline`이 찾아 둔 대체 주소는
+  //    그게 비었을 때만 쓴다 — 설정을 덮지 않으면서 폴백은 살린다 (DECISIONS #213).
+  const baseUrl = state.settings.llmUrl || state._effectiveLlmUrl || 'http://127.0.0.1:11434';
   let targetModel = model || state.settings.llmModel || 'qwen3.5:4b';
   const mode = reasoningMode || state.settings.reasoningMode || 'fast';
   const isDeep = mode === 'deep';
