@@ -63,10 +63,24 @@ export function filterTheme(themeId) {
   renderGrimoire();
 }
 
+let _renderCount = 0;
+
 export function renderGrimoire() {
+  _renderCount++;
   renderActiveDeckSection();
   renderCollectionSection();
   if (window.lucide) window.lucide.createIcons();
+}
+
+// 🔁 필터 셀렉트(함정 조건·종족·카드군)는 **보관함이 바뀔 때만** 다시 만든다 (DECISIONS #226).
+//    🐛 렌더마다 세 번의 전수 스캔이 돌았는데, 그 내용은 검색어·정렬과 **무관**하다.
+//       서명(장수 + 마지막 카드 id + 카드군 수)이 같으면 건너뛴다 —
+//       카드를 얻거나 지우면 서명이 바뀌므로 그때는 다시 만든다.
+let _selectSig = null;
+function collectionSignature() {
+  const cards = state.cardsCollection || [];
+  const last = cards.length ? cards[0].id : '';
+  return `${cards.length}|${last}|${(state.archetypesList || []).length}`;
 }
 
 // ⚔️ 1. 현재 출전 덱 렌더러
@@ -224,9 +238,14 @@ function renderCollectionSection() {
   }
   filtered = sortCards(filtered, currentSort);
 
+  // 🔁 셀렉트 세 개는 보관함이 바뀔 때만 다시 만든다 (DECISIONS #226) — 검색어와 무관하다.
+  const sig = collectionSignature();
+  const rebuildSelects = sig !== _selectSig;
+  if (rebuildSelects) _selectSig = sig;
+
   // 함정 조건 셀렉트는 실제 보유 함정의 조건으로 채운다 (없는 조건은 고를 수 없게)
   const trapSelect = document.getElementById('trap-filter-select');
-  if (trapSelect) {
+  if (trapSelect && rebuildSelects) {
     const prev = trapSelect.value || 'all';
     const present = new Map();
     state.cardsCollection.forEach(c => { if (c.cardType === 'trap') { const t = skillOf(c).trapTrigger; if (t) present.set(t, (present.get(t) || 0) + 1); } });
@@ -238,7 +257,7 @@ function renderCollectionSection() {
   // 🧬 종족 셀렉트도 **보유한 종족만** 채운다. 옵션을 코드가 만들므로 플레이버 팩이
   //    이름을 바꾸면 필터에도 그대로 반영된다 (index.html에 박아 두면 안 바뀐다).
   const raceSelect = document.getElementById('race-filter-select');
-  if (raceSelect) {
+  if (raceSelect && rebuildSelects) {
     const prev = raceSelect.value || 'all';
     const present = new Map();
     state.cardsCollection.forEach(c => readRaces(c).forEach(r => present.set(r, (present.get(r) || 0) + 1)));
@@ -255,7 +274,7 @@ function renderCollectionSection() {
   if (countEl) countEl.innerText = filtered.length === state.cardsCollection.length ? '' : `${filtered.length} / ${state.cardsCollection.length}장`;
 
   const themeSelect = document.getElementById('theme-filter-select');
-  if (themeSelect) {
+  if (themeSelect && rebuildSelects) {
     const prevValue = themeSelect.value || 'all';
     // 기존 옵션 전부 제거 후 재구성
     themeSelect.innerHTML = '';
@@ -481,10 +500,26 @@ export function filterType(type) {
   renderGrimoire();
 }
 
+// ⌨️ 검색은 **입력이 멎은 뒤** 한 번만 그린다 (DECISIONS #226).
+//    🐛 예전엔 키 입력마다 `renderGrimoire()`가 통째로 돌았다. 실측(유저 규모 43장, base64 그림):
+//       **키 입력 한 번에 23~27ms · DOM 노드 1985개 재생성**. "홍련의검사단"을 치면 7번,
+//       약 170ms가 입력 중에 통째로 막힌다. 그리는 것은 마지막 한 번이면 충분하다.
+//    ⚠️ 필터 버튼(`filterTheme` 등)은 **즉시** 그린다 — 한 번 누르는 동작이라 지연이 손해다.
+const SEARCH_DEBOUNCE_MS = 150;
+let _searchTimer = null;
+
 export function searchCollection(query) {
   currentSearchQuery = (query || '').trim();
-  renderGrimoire();
+  if (_searchTimer) clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(() => { _searchTimer = null; renderGrimoire(); }, SEARCH_DEBOUNCE_MS);
 }
+
+/** 🧪 하네스 전용 — 몇 번 그렸는지 / 대기 중인 그리기가 있는지 */
+export const __test = {
+  renderCount: () => _renderCount,
+  searchPending: () => _searchTimer !== null,
+  flushSearch: () => { if (_searchTimer) { clearTimeout(_searchTimer); _searchTimer = null; renderGrimoire(); } }
+};
 
 // 🔎 상세 필터 세터 (DECISIONS #102)
 export function filterRarity(v) { currentRarityFilter = v || 'all'; renderGrimoire(); }
