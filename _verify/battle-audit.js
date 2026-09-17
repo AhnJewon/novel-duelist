@@ -5334,9 +5334,13 @@ async function suiteDamagePipeline() {
     const before = boss.hp;
     BE.__test.startTurn('boss');
     const after = BE.__test.sides().boss;
+    // 🛡️ 방어막은 **지속 피해에 흡수되지 않는다** — 그게 이 검사가 지키는 것이다.
+    //    ⚠️ 턴 시작에는 방어막이 풍화되므로(#239) 기대값을 그 상수에서 **유도**한다(규칙 70).
+    //       숫자를 박아 두면 풍화율을 만질 때마다 이 검사가 깨진다.
+    const 풍화후 = 50 - Math.ceil(50 * BR.SHIELD_DECAY_PCT);
     check(S, '지속 피해는 방어막·경감을 그대로 무시한다 (수치 불변)',
-      after.hp === before - 10 && after.shield === 50,
-      `체력 ${before}→${after.hp} (기대 ${before - 10}), 방어막 ${after.shield}`);
+      after.hp === before - 10 && after.shield === 풍화후,
+      `체력 ${before}→${after.hp} (기대 ${before - 10}), 방어막 ${after.shield} (기대 ${풍화후} — 풍화만)`);
   }
 
   // ── ② 감전 연쇄가 마법·광역에서도 도는가 (규칙 113) ────────
@@ -5715,6 +5719,59 @@ async function suiteFreeVariables() {
   }
   check(S, `공용 헬퍼를 쓰면서 가져오지 않은 모듈이 없다 (${files.length}개 검사)`,
     위반.length === 0, 위반.join(' · ') + ' — 그 함수를 부르는 순간 ReferenceError다');
+}
+
+// ============================================================
+// 🛡️ 본체 방어막은 **쌓이기만 하면 안 된다**  → DECISIONS #239
+// ============================================================
+// 유저 신고: *"본체에 방어막 주는 카드가 너무 op인데 방어막 때문에 죽질 않아. 그리고 본체는
+// 소환수가 있으면 공격 못 하니 계속 쌓이기만 해서 결판이 안 나."*
+function suiteShieldEconomy() {
+  const S = '방어막 경제';
+  const 상한있음 = typeof BR.SHIELD_CAP_RATIO === 'number' && BR.SHIELD_CAP_RATIO > 0;
+  const 감쇠있음 = typeof BR.SHIELD_DECAY_PCT === 'number' && BR.SHIELD_DECAY_PCT > 0;
+  check(S, '방어막 상한이 있다', 상한있음, String(BR.SHIELD_CAP_RATIO));
+  check(S, '방어막 감쇠가 있다', 감쇠있음, String(BR.SHIELD_DECAY_PCT));
+  if (!상한있음 && !감쇠있음) return;
+
+  // ⓐ 🧱 상한 — **최대 체력에 비례**한다 (보스 130 · 플레이어 100은 다른 몸이다)
+  resetBoard({ boss: { maxHp: 130, currentHp: 130, shield: 0 }, playerHp: 100, playerMaxHp: 100 });
+  const me = BE.__test.sides().player, foe = BE.__test.sides().boss;
+  me.shield = 9999;
+  foe.shield = 9999;
+  const 내상한 = Math.floor(me.maxHp * BR.SHIELD_CAP_RATIO);
+  const 적상한 = Math.floor(foe.maxHp * BR.SHIELD_CAP_RATIO);
+  check(S, `내 방어막이 최대 체력의 ${BR.SHIELD_CAP_RATIO * 100}%를 넘지 않는다`,
+    me.shield === 내상한, `${me.shield} (상한 ${내상한})`);
+  check(S, '상대 방어막도 자기 최대 체력 기준으로 묶인다',
+    foe.shield === 적상한 && 적상한 !== 내상한, `${foe.shield} (상한 ${적상한})`);
+  // 🐛 유저가 본 그것: 방어막이 **최대 체력보다 커지면 안 된다**
+  check(S, '방어막이 최대 체력을 넘지 못한다', foe.shield < foe.maxHp, `${foe.shield} vs ${foe.maxHp}`);
+
+  // ⓑ 🕰️ 감쇠 — **자기 턴 시작**에 녹는다 (내 턴에 친 방어막은 상대 공세를 한 번 막고 나서)
+  resetBoard({ boss: { maxHp: 130, currentHp: 130, shield: 0 }, playerHp: 100, playerMaxHp: 100, turnCount: 3 });
+  BE.__test.sides().player.shield = 40;
+  BE.__test.startTurn('player');
+  const 남은것 = BE.__test.sides().player.shield;
+  check(S, '자기 턴 시작에 방어막이 녹는다', 남은것 < 40 && 남은것 > 0, `40 → ${남은것}`);
+  check(S, '한 번에 다 녹지는 않는다 (한 공세는 막아 준다)',
+    남은것 >= Math.floor(40 * (1 - BR.SHIELD_DECAY_PCT)) - 1, `40 → ${남은것}`);
+
+  // ⓒ 0이면 로그도 안 찍고 음수로도 안 간다
+  resetBoard({ boss: { maxHp: 130, currentHp: 130, shield: 0 }, playerHp: 100, playerMaxHp: 100, turnCount: 3 });
+  BE.__test.sides().player.shield = 0;
+  BE.__test.startTurn('player');
+  check(S, '방어막이 0이면 음수가 되지 않는다', BE.__test.sides().player.shield === 0,
+    String(BE.__test.sides().player.shield));
+
+  // ⓓ 🔧 상한은 **세터 한 곳**에서 걸려야 한다 — 올리는 자리가 열 곳이 넘는다 (규칙 29·49)
+  //    콤보가 올리든 스텝이 올리든 같은 천장을 지나는지 본다.
+  resetBoard({ boss: { maxHp: 130, currentHp: 130, shield: 0 }, playerHp: 100, playerMaxHp: 100 });
+  const s2 = BE.__test.sides().player;
+  for (let i = 0; i < 20; i++) s2.shield = s2.shield + 20;   // 누적 400을 시도한다
+  check(S, '여러 번 나눠 올려도 천장을 넘지 못한다', s2.shield === 내상한, `${s2.shield} (상한 ${내상한})`);
+
+  BE.__test.reset();
 }
 
 // ============================================================
@@ -7413,7 +7470,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

@@ -42,7 +42,7 @@ import {
   registerPvpHandlers, slimCardForWire
 } from './pvp-battle.js';
 import { readDirectAttack, readFusionMaterials } from './card-keywords.js';
-import { SLOT_CAP, THORNS_TURNS, DRY_HAND_FLOOR, countUnits, countStructures, isStructureEntity, TRANSFORM_TOKEN } from './battle-rules.js';
+import { SLOT_CAP, THORNS_TURNS, DRY_HAND_FLOOR, SHIELD_DECAY_PCT, countUnits, countStructures, isStructureEntity, TRANSFORM_TOKEN } from './battle-rules.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // 전장 슬롯은 양 진영 동일 (battle-rules.js). 🐛 예전엔 보스만 3이었다 → DECISIONS #94
@@ -2450,6 +2450,19 @@ export function startTurn(side) {
     renderBattleUI();
     checkBattleStatus();
     return false;
+  }
+
+  // 🛡️ 본체 방어막 감쇠 — **양 진영 같은 규칙** (DECISIONS #239).
+  //    🐛 예전엔 감쇠도 상한도 없어서, 전장에 소환수가 있으면 본체를 못 치는 규칙(#84)과
+  //       맞물려 방어막이 **순수한 적립금**이 됐다. 실측으로 보스 방어막이 최대 체력(130)을
+  //       넘겨 165까지 갔고, 8턴 동안 상대 체력이 5밖에 안 줄었다 — 결판이 안 난다.
+  //    ⚠️ 자기 턴 시작에 녹는다: 내 턴에 친 방어막은 상대 공세를 **한 번 막아 준 뒤** 사라진다.
+  if (side.shield > 0) {
+    const 녹은것 = Math.ceil(side.shield * SHIELD_DECAY_PCT);
+    side.shield = Math.max(0, side.shield - 녹은것);
+    if (녹은것 > 0) {
+      addBattleLog(`<span class="text-slate-400">🛡️ ${escapeHtml(label)}의 방어막이 ${녹은것} 풍화되었습니다. <span class="text-slate-600">(잔여 ${side.shield})</span></span>`);
+    }
   }
 
   // 💎 정통 TCG 룰: 턴 수에 맞춰 마나 최대치가 1씩 성장 (턴 1: 1마나, 턴 2: 2마나...)

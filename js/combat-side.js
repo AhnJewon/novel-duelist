@@ -17,8 +17,25 @@
 
 import { state } from './storage.js';
 import { createStatusState } from './status-effects.js';
-import { SLOT_CAP, HAND_CAP, STRUCTURE_CAP, countUnits, countStructures } from './battle-rules.js';
+import { SLOT_CAP, HAND_CAP, STRUCTURE_CAP, SHIELD_CAP_RATIO, countUnits, countStructures } from './battle-rules.js';
 import { readFusionMaterials } from './card-keywords.js';   // 🔩 합체 재료 (card-keywords는 import 0)
+
+/**
+ * 🧱 본체 방어막 상한 (DECISIONS #239).
+ *
+ * 유저 신고: *"본체에 방어막 주는 카드가 너무 op인데 방어막 때문에 죽질 않아. 본체는 소환수가
+ * 있으면 공격 못 하니 계속 쌓이기만 해서 결판이 안 나."*
+ * 실측(5판·30턴): 보스 방어막 평균 **140.8** — 보스 **최대 체력 130보다 크다.**
+ *
+ * ⚠️ 최대 체력에 비례한다 — 보스(130)와 플레이어(100)는 다른 몸이다.
+ * ⚠️ `maxHp`를 못 읽는 시점(부팅 전)에는 **묶지 않는다.** 0으로 잘못 묶으면 방어막이
+ *    통째로 사라진다 — 모르는 것을 0으로 다루지 않는다.
+ */
+function capShield(v, maxHp) {
+  const val = Math.max(0, Math.floor(Number(v) || 0));
+  const cap = Math.floor((Number(maxHp) || 0) * SHIELD_CAP_RATIO);
+  return cap > 0 ? Math.min(val, cap) : val;
+}
 
 // ============================================================
 // 🎮 전투 모드 — 라벨과 `isPvp()` 판정만 담는다
@@ -93,7 +110,9 @@ function makePlayerSide(statuses, buffs, trapZones) {
     set maxHp(v) { state.playerMaxHp = v; },
 
     get shield() { return state.playerMaxShield; },
-    set shield(v) { state.playerMaxShield = v; },
+    // 🧱 상한은 **세터 한 곳**에서 건다 (DECISIONS #239) — 방어막을 올리는 자리가 열 곳이 넘어서
+    //    호출부마다 맞추게 두면 반드시 한 곳을 빠뜨린다 (규칙 29·49와 같은 사정).
+    set shield(v) { state.playerMaxShield = capShield(v, state.playerMaxHp); },
 
     get mana() { return state.playerMana; },
     set mana(v) { state.playerMana = v; },
@@ -151,7 +170,9 @@ function makeFoeSide(statuses, buffs, trapZones) {
     set maxHp(v) { if (state.currentBoss) state.currentBoss.maxHp = v; },
 
     get shield() { return (state.currentBoss && state.currentBoss.shield) || 0; },
-    set shield(v) { if (state.currentBoss) state.currentBoss.shield = v; },
+    set shield(v) {
+      if (state.currentBoss) state.currentBoss.shield = capShield(v, state.currentBoss.maxHp);
+    },
 
     get mana() { return Number.isFinite(state.bossMana) ? state.bossMana : 0; },
     set mana(v) { state.bossMana = v; },

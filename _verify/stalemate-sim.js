@@ -70,12 +70,19 @@ async function playOne(seed, turns) {
       seed, 턴: state.turnCount, 손시작, 낸장수, 손끝: me.hand.length,
       남은마나: me.mana, 최대마나: me.maxMana,
       내전장: me.minions.length, 상대손: foe.hand.length, 상대전장: foe.minions.length,
-      내HP: me.hp, 상대HP: foe.hp
+      내HP: me.hp, 상대HP: foe.hp,
+      // 🛡️ 방어막은 쓰이지 않으면 **쌓이기만** 한다 (DECISIONS #239) — 그래서 함께 잰다
+      내방어막: me.shield || 0, 상대방어막: foe.shield || 0
     });
     BE.__test.endTurn('player');
     if (BE.isGameOver()) break;
     await BE.__test.takeBotTurn({ pace: 0 });
   }
+  // 🏁 판의 끝은 **마지막 행이 아니라 지금 상태**에서 읽는다 (DECISIONS #239).
+  //    🐛 행은 봇 턴 **앞에서** 쌓이므로, 봇이 나를 죽인 판도 마지막 행에는 내 체력이 남아 있다 —
+  //       그대로 세면 패배가 전부 "무승부"로 찍힌다 (규칙 175: 재는 값이 답을 담고 있는지 볼 것).
+  const S = BE.__test.sides();
+  rows.끝 = (S.boss.hp <= 0) ? '승' : (S.player.hp <= 0 ? '패' : '무승부');
   return rows;
 }
 
@@ -95,7 +102,15 @@ export async function measure({ seeds = [101, 202, 303, 404, 505], turns = 14, l
     throw new Error(`[교착 실측] 부팅이 덜 됐다 — 출전 덱 ${덱장수}장 / 보유 ${보유}장. 새로고침 뒤 잠시 기다렸다 다시 재라.`);
   }
   const 턴별 = [];
-  for (const s of seeds) 턴별.push(...(await playOne(s, turns)));
+  // 🏁 **결판이 나는가** — 유저 신고의 핵심이다 (DECISIONS #239).
+  //    *"결판이 안 나"* 는 평균값이 아니라 **판의 끝**을 물어야 답이 나온다.
+  //    턴 상한에 걸려 끝났다 = 결판이 안 난 것이다.
+  const 결과 = { 승: 0, 패: 0, 무승부: 0 };
+  for (const s of seeds) {
+    const rows = await playOne(s, turns);
+    턴별.push(...rows);
+    결과[rows.끝 || '무승부']++;      // '무승부' = 턴 상한까지 갔다 = 결판이 안 났다
+  }
   BE.__test.reset();
   const 후반 = 턴별.filter(r => r.턴 >= lateFrom);
   return {
@@ -104,10 +119,12 @@ export async function measure({ seeds = [101, 202, 303, 404, 505], turns = 14, l
       보스: state.currentBoss && state.currentBoss.name,
       손패하한: DRY_HAND_FLOOR, 출전덱: 덱장수, 보유: 보유,
       판수: seeds.length, 총턴: 턴별.length, 후반턴: 후반.length,
+      '🏁 결판': `승 ${결과.승} · 패 ${결과.패} · 무승부(턴 상한) ${결과.무승부}`,
       '후반 손패끝': avg(후반, '손끝'), '후반 남은마나': avg(후반, '남은마나'),
       '후반 낸장수': avg(후반, '낸장수'), '후반 상대손': avg(후반, '상대손'),
       '후반 내전장': avg(후반, '내전장'), '후반 상대전장': avg(후반, '상대전장'),
       '후반 내HP': avg(후반, '내HP'), '후반 상대HP': avg(후반, '상대HP'),
+      '후반 내방어막': avg(후반, '내방어막'), '후반 상대방어막': avg(후반, '상대방어막'),
       '전체 손패끝': avg(턴별, '손끝'), '전체 남은마나': avg(턴별, '남은마나')
     }
   };
