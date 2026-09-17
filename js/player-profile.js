@@ -161,7 +161,11 @@ export async function generatePortrait(visualSeeds, element = 'fire') {
   }
 
   const raw = await generateNovelAIImage({
-    prompt: seeds,
+    // 🐛 수정: 예전엔 `prompt: seeds`(원본 시드)를 보냈다 (DECISIONS #222). 바로 위에서
+    //    `expandTagsDetailed`로 확장해 놓고 **그 결과를 버린** 것이다 — `generateNovelAIImage`가
+    //    내부에서 또 확장하므로 로컬 SLM 왕복(수십 초)이 통째로 낭비였고, 저장되는 `prompt`도
+    //    **실제로 보낸 것이 아니었다**(#151: 칸은 시드가 아니라 기록이다).
+    prompt: expanded.prompt || seeds,
     negativePrompt: expanded.negative,
     element,
     cardType: 'unit',

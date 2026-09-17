@@ -5375,6 +5375,50 @@ async function suiteReentry() {
 }
 
 // ============================================================
+// ⏱️ 낭비되는 LLM 왕복  → DECISIONS #222
+// ============================================================
+async function suiteLlmRoundTrips() {
+  const S = 'LLM 왕복';
+
+  // ── ① 설치된 모델 목록은 캐시한다 ────────────────────────
+  //    🐛 `callOllamaChat`이 **매 호출마다** `/api/tags`를 다시 받았다. 팩 한 번이면
+  //       기획 5 + 설명 5 + 심층 경로의 재귀까지 10~30 왕복이 **실제 요청 앞에** 붙는다.
+  //    ⚠️ 실제 네트워크에 기대지 않는다 — 세는 fetch를 **주입**해서 잰다 (규칙 153).
+  if (typeof AIS.getInstalledOllamaModels !== 'function') {
+    check(S, 'ai-service가 모델 목록 조회를 노출한다', false, '없음');
+  } else {
+    let calls = 0;
+    const fake = async () => { calls++; return { ok: true, json: async () => ({ models: [{ name: 'fake:1b' }] }) }; };
+    if (typeof AIS.__test?.resetModelCache === 'function') AIS.__test.resetModelCache();
+    const url = 'http://캐시시험:11434';
+    for (let i = 0; i < 5; i++) await AIS.getInstalledOllamaModels(url, { _fetch: fake });
+    check(S, '같은 주소를 연달아 물어도 왕복은 한 번이다',
+      calls === 1, `${calls}회 — 캐시가 없으면 팩 한 번에 10~30 왕복이 덧붙는다`);
+    // 주소가 바뀌면 다시 묻는다 (캐시가 틀린 답을 주면 안 된다)
+    await AIS.getInstalledOllamaModels('http://다른곳:11434', { _fetch: fake });
+    check(S, '주소가 바뀌면 다시 묻는다', calls === 2, `${calls}회`);
+    // 강제 새로고침 통로가 있어야 모델을 설치한 뒤 반영된다
+    await AIS.getInstalledOllamaModels(url, { _fetch: fake, force: true });
+    check(S, 'force로 캐시를 무시할 수 있다', calls === 3, `${calls}회`);
+  }
+
+  // ── ② 프로필 생성이 태그 SLM을 두 번 돌리고 한 번을 버린다 ──
+  //    🐛 `expandTagsDetailed(...)`로 확장해 놓고 `prompt: seeds`(원본 시드)를 보낸다.
+  //       `generateNovelAIImage`가 내부에서 **또** 확장하므로 첫 확장은 통째로 낭비다
+  //       (로컬 SLM 왕복 수십 초). 저장되는 `prompt`도 실제로 보낸 것이 아니다 (#151 위반).
+  const pp = await fetch('/js/player-profile.js', { cache: 'reload' }).then(r => r.text());
+  const body = pp.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  const expands = (body.match(/expandTagsDetailed\s*\(/g) || []).length;
+  if (expands > 0) {
+    check(S, '확장한 결과를 실제로 보낸다 (버리지 않는다)',
+      !/prompt:\s*seeds\b/.test(body),
+      'expandTagsDetailed를 돌려 놓고 prompt에 원본 시드를 보낸다 — 확장이 통째로 낭비다');
+  } else {
+    check(S, '프로필이 이중 확장을 하지 않는다', true, '확장 호출 없음');
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6703,7 +6747,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

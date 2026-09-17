@@ -50,20 +50,38 @@ export async function checkOllamaOnline(timeoutMs = 12000) {
   return false;
 }
 
-export async function getInstalledOllamaModels(baseUrl = 'http://127.0.0.1:11434') {
+// 📇 설치된 모델 목록 캐시 (DECISIONS #222).
+//    🐛 `callOllamaChat`이 **매 호출마다** `/api/tags`를 다시 받았다. 팩 한 번이면
+//       기획 5 + 설명 5 + 심층 경로의 재귀까지 **10~30 왕복**이 정작 중요한 요청 앞에 붙는다.
+//    ⚠️ 영구 캐시는 안 된다 — 모델을 새로 설치한 사람이 재시작해야 반영되면 안 되니까.
+//       짧은 TTL + `force` 통로 둘 다 둔다.
+const MODEL_LIST_TTL_MS = 60000;
+let _modelCache = { url: null, at: 0, models: null };
+
+export async function getInstalledOllamaModels(baseUrl = 'http://127.0.0.1:11434', { _fetch, force = false } = {}) {
+  const fresh = _modelCache.url === baseUrl && (Date.now() - _modelCache.at) < MODEL_LIST_TTL_MS;
+  if (!force && fresh && Array.isArray(_modelCache.models)) return _modelCache.models;
   try {
     // ⏱️ 제한 시간이 없으면 패킷을 삼키는 호스트에서 **영원히 기다린다** (DECISIONS #209)
-    const resp = await fetchWithTimeout(`${baseUrl}/api/tags`, {}, 4000);
+    const resp = await fetchWithTimeout(`${baseUrl}/api/tags`, {}, 4000, _fetch || fetch);
     if (resp.ok) {
       const data = await resp.json();
-      return (data.models || []).map(m => m.name);
+      const models = (data.models || []).map(m => m.name);
+      _modelCache = { url: baseUrl, at: Date.now(), models };
+      return models;
     }
   } catch (e) {
     // 🔇 조용히 넘기면 "Ollama가 꺼져 있다"와 "CORS·DNS로 못 닿는다"를 구별할 수 없다 (규칙 231)
     console.info(`[Ollama] 모델 목록을 못 받았습니다 (${baseUrl}): ${e.name === 'AbortError' ? '응답 없음(제한 시간 초과)' : e.message}`);
   }
+  // ⚠️ 실패는 캐시하지 않는다 — Ollama를 켜자마자 다시 물어야 한다.
   return [];
 }
+
+/** 🧪 하네스 전용 — 캐시를 비워 왕복 수를 처음부터 센다 */
+export const __test = {
+  resetModelCache: () => { _modelCache = { url: null, at: 0, models: null }; }
+};
 
 
 // ============================================================
