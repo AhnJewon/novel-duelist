@@ -5718,6 +5718,70 @@ async function suiteFreeVariables() {
 }
 
 // ============================================================
+// 🎨 속성 변경 — 장부에서 가장 많이 요청된 효과  → DECISIONS #236
+// ============================================================
+// 유저: *"이쯤해서 장부에서 미구현 기능들 구현하자."*
+// `elementShift`·`colorShift`·`colorResonance`·`color_mix`·`hueSync` 합쳐 **8건** — 규칙 269.
+function suiteElementShift() {
+  const S = '속성 변경';
+  const 있음 = !!(CFG.EFFECT_COSTS && CFG.EFFECT_COSTS.elementShift);
+
+  // ⓐ 표에 등록됐는가 — 안 넣으면 등급 제한 없이 아무 카드에나 붙는다 (금지사항 8)
+  check(S, 'EFFECT_COSTS에 등록됐다', 있음, Object.keys(CFG.EFFECT_COSTS || {}).join(',').slice(0, 80));
+  if (!있음) return;
+  // 검증기의 "구현된 필드"는 EFFECT_COSTS에서 **유도**된다 (규칙 270) — 사본이 없는지 확인
+  check(S, '검증기가 구현된 필드로 인정한다 (장부에 다시 안 쌓인다)',
+    CFG.knownSkillFields().has('elementShift') && CFG.knownSkillFields().has('elementShiftTo'));
+
+  // ⓑ 설명문이 실제 동작을 말하는가 (규칙 24·82)
+  const d1 = describeSkillFromData({ elementShift: 2, elementShiftTo: 'water' }, 'spell');
+  check(S, '설명문이 바꿀 속성을 한국어로 말한다', /내 소환수 2체/.test(d1) && /물/.test(d1) && !/water/.test(d1), d1);
+  // ⚠️ 조사 리터럴을 쓰지 않는다 (규칙 220) — "물(으)로"가 아니라 "물 속성으로"
+  check(S, '설명문에 조사 리터럴이 없다', !/\(으\)로|\(를\)|\(은\)/.test(d1), d1);
+  const d2 = describeSkillFromData({ elementShift: 1 }, 'spell');
+  check(S, '속성을 안 적으면 "이 카드의 속성"이라고 말한다', /이 카드의 속성/.test(d2), d2);
+
+  // ⓒ 🎯 이로운 효과다 — 빠뜨리면 targetSide가 'foe'로 교정돼 **상대의 다속성 연계를 켜 준다**
+  //    (규칙 249 · #141과 정확히 같은 사고)
+  const 교정 = sanitizeAndClampCardData({
+    name: '색을 나누다', cardType: 'spell', cost: 3, rarity: 'rare',
+    skills: [{ name: '색 나눔', elementShift: 1, elementShiftTo: 'fire', targetSide: 'foe' }]
+  }, 'rare');
+  check(S, '이로운 효과라 대상 진영이 상대로 남지 않는다',
+    !교정.skill ||교정.skill.targetSide !== 'foe', JSON.stringify(교정.skill && 교정.skill.targetSide));
+
+  // ⓓ 없는 속성은 지운다 — 남으면 설명문이 약속하는데 엔진은 다른 속성을 쓴다 (규칙 82·275)
+  const 엉터리 = sanitizeAndClampCardData({
+    name: '무지개', cardType: 'spell', cost: 3, rarity: 'rare',
+    skills: [{ name: '무지개', elementShift: 1, elementShiftTo: 'rainbow' }]
+  }, 'rare');
+  check(S, '없는 속성은 지운다', !(엉터리.skill && 엉터리.skill.elementShiftTo), JSON.stringify(엉터리.skill));
+
+  // ⓔ 🃏 바닐라로 오인되지 않는가 — 목록에 없으면 "효과 없음"으로 찍히면서 실제로는 동작한다 (#147)
+  if (CDR && typeof CDR.hasAnyEffect === 'function') {
+    check(S, '속성 변경만 가진 카드는 바닐라가 아니다', CDR.hasAnyEffect({ elementShift: 1 }) === true);
+  }
+
+  // ⓕ 🔧 **실제로 판 위의 속성이 바뀌는가** — 여기까지 재야 "표만 늘린" 수정을 안 한다 (규칙 175)
+  resetBoard({
+    playerMinions: [minion({ name: '아A', element: 'fire' }), minion({ name: '아B', element: 'fire' })],
+    bossMinions: [minion({ name: '적A', element: 'fire' })]
+  });
+  const me = BE.__test.sides().player;
+  applyPlayerSkillEffects({ name: '색 나눔', elementShift: 1, elementShiftTo: 'water', targetSide: 'ally' },
+    { card: { name: '색 나눔', element: 'dark' }, game: state, helpers: BE.__test.helpers() });
+  check(S, '내 소환수의 속성이 실제로 바뀐다',
+    me.minions.filter(m => m.element === 'water').length === 1,
+    me.minions.map(m => `${m.name}:${m.element}`).join(','));
+  // ⚠️ 상대 전장은 건드리지 않는다 (진영 고정)
+  check(S, '상대 소환수는 건드리지 않는다',
+    BE.__test.sides().boss.minions.every(m => m.element === 'fire'),
+    BE.__test.sides().boss.minions.map(m => `${m.name}:${m.element}`).join(','));
+
+  BE.__test.reset();
+}
+
+// ============================================================
 // 💥 취약은 **판을 먼저 본다** — 본체는 판이 비었을 때  → DECISIONS #232
 // ============================================================
 // 유저 지적: *"색채 카드군의 취약 적용 대상이 무조건 적 본체인데, 취약은 본체에 쓰는 건
@@ -7220,7 +7284,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

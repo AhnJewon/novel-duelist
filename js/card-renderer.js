@@ -87,6 +87,9 @@ const SKILL_BADGE_SPECS = [
   { key: 'evolve', tone: 'cyan', when: s => s.evolve > 0,
     label: s => (s.evolveInto ? `🧬 [${s.evolveInto}] 진화` : `🧬 ${s.evolve}체 진화`) },
   { key: 'transform', tone: 'purple', when: s => s.transform > 0, label: s => `🐑 ${s.transform}체 변신` },
+  // 🎨 속성 변경 — 화면에 보여야 덱을 짤 때 "무엇이 기여하는가"를 셀 수 있다 (규칙 71 · DECISIONS #236)
+  { key: 'elementShift', tone: 'purple', when: s => s.elementShift > 0,
+    label: s => `🎨 ${s.elementShift}체 속성 변경` },
   // 🧨 필드 전용 제거 — 화면에 보여야 덱을 짤 때 셀 수 있다 (규칙 71)
   { key: 'destroyStructure', tone: 'execute', when: s => s.destroyStructure > 0, label: s => `🧨 필드 ${s.destroyStructure}개 파괴` },
   { key: 'disableStructure', tone: 'purple', when: s => s.disableStructure > 0, label: s => `🚫 필드 ${s.disableStructure}개 무효화` },

@@ -50,6 +50,74 @@
    "proposed"
   ]
  },
+ "positionswap": {
+  "count": 1,
+  "firstSeen": "2026-09-16T08:26:32.158Z",
+  "key": "positionswap",
+  "label": "positionSwap",
+  "lastSeen": "2026-09-16T08:26:32.158Z",
+  "samples": [
+   {
+    "card": "검은 색채의 추적자 렌",
+    "note": "전장의 아군 소환수 한 체와 위치를 서로 바꾼다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "rootbind": {
+  "count": 1,
+  "firstSeen": "2026-09-17T05:16:00.821Z",
+  "key": "rootbind",
+  "label": "rootBind",
+  "lastSeen": "2026-09-17T05:16:00.821Z",
+  "samples": [
+   {
+    "card": "초록의 갈래로 생명을 <0xED><0x8B><0x94>우다",
+    "note": "대상 소환수가 다음 턴에 위치 변경이나 교체 효과(vanguard 등)를 받지 않도록 지면에 고정시킨다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "shieldshatter": {
+  "count": 1,
+  "firstSeen": "2026-09-17T06:14:47.626Z",
+  "key": "shieldshatter",
+  "label": "shieldShatter",
+  "lastSeen": "2026-09-17T06:14:47.626Z",
+  "samples": [
+   {
+    "card": "네 번째 전격 환류",
+    "note": "대상자가 보유한 모든 방어막 수치를 즉시 0으로 파괴한다",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "spectralecho": {
+  "count": 1,
+  "firstSeen": "2026-09-17T06:33:53.867Z",
+  "key": "spectralecho",
+  "label": "spectralEcho",
+  "lastSeen": "2026-09-17T06:33:53.867Z",
+  "samples": [
+   {
+    "card": "검은 색채의 파편 루미스",
+    "note": "이 소환수가 파괴될 때, 무작위 속성 하나를 부여받아 자신의 복제본을 덱 맨 아래에 추가합니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
  "spelldamageboost": {
   "count": 1,
   "firstSeen": "2026-09-16T05:07:23.019Z",
@@ -60,6 +128,108 @@
    {
     "card": "여섯 개의 불꽃 신호",
     "note": "이번 턴에 다음에 사용하는 주문의 피해량을 일정 수치만큼 증가시킨다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "spellreflection": {
+  "count": 1,
+  "firstSeen": "2026-09-16T08:12:31.456Z",
+  "key": "spellreflection",
+  "label": "spellReflection",
+  "lastSeen": "2026-09-16T08:12:31.456Z",
+  "samples": [
+   {
+    "card": "타오르는 수호의 벽",
+    "note": "발동시킨 상대의 주문 효과를 그대로 반사하여 상대에게 적용합니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "statsteal": {
+  "count": 1,
+  "firstSeen": "2026-09-16T08:24:13.691Z",
+  "key": "statsteal",
+  "label": "statSteal",
+  "lastSeen": "2026-09-16T08:24:13.691Z",
+  "samples": [
+   {
+    "card": "청록의 무투신",
+    "note": "대상 소환수의 공격력을 일정 수치만큼 흡수하여 자신의 공격력에 합산시킨다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "trapreflection": {
+  "count": 1,
+  "firstSeen": "2026-09-16T23:58:51.807Z",
+  "key": "trapreflection",
+  "label": "trapReflection",
+  "lastSeen": "2026-09-16T23:58:51.807Z",
+  "samples": [
+   {
+    "card": "차원균열의 성스러운 반동",
+    "note": "상대가 발동한 함정의 효과를 무효화하고 그 효과를 상대에게 그대로 되돌립니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "성운의보호막": {
+  "count": 1,
+  "firstSeen": "2026-09-17T06:21:26.862Z",
+  "key": "성운의보호막",
+  "label": "성운의 보호막",
+  "lastSeen": "2026-09-17T06:21:26.862Z",
+  "samples": [
+   {
+    "card": "색채의 집행자 아스테리온",
+    "note": "가한 피해량에 비례하여 아군 전체에게 보호막을 부여합니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "위상변이": {
+  "count": 1,
+  "firstSeen": "2026-09-17T06:21:26.861Z",
+  "key": "위상변이",
+  "label": "위상 변이",
+  "lastSeen": "2026-09-17T06:21:26.861Z",
+  "samples": [
+   {
+    "card": "색채의 집행자 아스테리온",
+    "note": "공격 시 일정 확률로 적의 공격을 완전히 회피합니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "천상성채의심판": {
+  "count": 1,
+  "firstSeen": "2026-09-17T06:41:16.712Z",
+  "key": "천상성채의심판",
+  "label": "천상 성채의 심판",
+  "lastSeen": "2026-09-17T06:41:16.712Z",
+  "samples": [
+   {
+    "card": "색채가 스며든 침묵의 성채",
+    "note": "모든 아군에게 거대 보호막을 부여하며, 보호막이 파괴될 때 흡수한 피해량의 150%를 광역 신성 피해로 방출한다.",
     "value": ""
    }
   ],

@@ -483,6 +483,8 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "evolve": 0-2,             // 🧬 내 소환수를 덱의 다른 카드로 진화
     "evolveInto": "카드 이름",  // 🧬 진화형 지정 (그 카드가 덱에 있어야 한다)
     "transform": 0-2,          // 🐑 상대 소환수를 약한 몸으로 (자리는 남는다)
+    "elementShift": 0-2,       // 🎨 **내** 소환수의 속성을 바꾼다 (다속성 연계 조건을 맞추는 수단)
+    "elementShiftTo": "fire|water|lightning|holy|dark|nature",  // 🎨 바꿀 속성. 비우면 이 카드의 속성
     "destroyStructure": 0-2,   // 🧨 상대 **필드(건축물)** 파괴 (소환수에는 안 통한다)
     "disableStructure": 0-2,   // 🚫 상대 필드 무효화 (자리는 그대로, 효과만 멎는다)
     "searchDeck": 0-3,
@@ -865,6 +867,9 @@ export function normalizeIncomingCardData(raw) {
   if (out.evolve !== undefined && s.evolve === undefined) s.evolve = out.evolve;
   if (out.evolveInto !== undefined && s.evolveInto === undefined) s.evolveInto = out.evolveInto;
   if (out.transform !== undefined && s.transform === undefined) s.transform = out.transform;
+  // 🎨 속성 변경 — 프롬프트가 요구하면 **읽어야** 한다 (규칙 42·283: 생성 경로가 둘이면 읽는 자리도 둘)
+  if (out.elementShift !== undefined && s.elementShift === undefined) s.elementShift = out.elementShift;
+  if (out.elementShiftTo !== undefined && s.elementShiftTo === undefined) s.elementShiftTo = out.elementShiftTo;
   // 🧨 필드 전용 제거 — 프롬프트가 요구하면 **읽어야** 한다 (규칙 42)
   if (out.destroyStructure !== undefined && s.destroyStructure === undefined) s.destroyStructure = out.destroyStructure;
   if (out.disableStructure !== undefined && s.disableStructure === undefined) s.disableStructure = out.disableStructure;

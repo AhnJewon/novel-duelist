@@ -15,6 +15,9 @@ import { readActivationCost, canPayActivation, payActivation, describeActivation
 import { SLOT_CAP, HAND_CAP, EXECUTE_MULT, countUnits } from './battle-rules.js';
 import { isCycleStatus } from './status-cycles.js';                 // 🔄 사이클 판정 (DECISIONS #104)
 import { canReceiveCycleStatus } from './cycle-roles.js';           // 🧬 숙주 자격 (DECISIONS #107)
+// 🎨 속성 표 — 로그에 한국어 이름을 찍으려면 필요하다 (규칙 47: 엔진 키를 화면에 쓰지 않는다).
+//    ⚠️ 사본을 만들지 않는다 (규칙 26). config.js는 skill-effects를 import하지 않아 순환이 없다.
+import { ELEMENT_CONFIG } from './config.js';
 
 /**
  * 공격 대상 선택. 실드 관통이면 전열을 무시하고 본체(null)를 노린다.
@@ -532,6 +535,34 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     // 🔇 조용히 불발하면 "효과가 고장났다"로 보인다 — 덱에 진화형이 없다는 것을 말해 준다
     if (횟수 === 0) {
       addBattleLog(`<span class="text-slate-400">진화할 대상이 없습니다 — 덱에 진화형이 있어야 합니다.</span>`);
+    }
+  }
+
+  // 🎨 속성 변경 — **내** 소환수의 속성을 갈아 끼운다 (DECISIONS #236).
+  //    장부에서 가장 많이 요청된 효과다(5개 이름으로 8건 — 규칙 269).
+  //    ⚠️ 진영이 고정이다: 상대에게 걸면 상대의 다속성 연계를 켜 주는 꼴이다(규칙 249).
+  //    ⚠️ 이미 그 속성인 것은 고르지 않는다 — 헛발동은 로그만 더럽힌다(규칙 212).
+  //    ⚠️ 필드(건축물)는 제외한다 — 오라의 기준이 되는 쪽이라, 기준을 바꾸면 자기 오라가
+  //       통째로 옮겨 다닌다. 진화·변신과 같은 범위다.
+  if (skill.elementShift > 0) {
+    const 목표 = ELEMENT_CONFIG[skill.elementShiftTo] ? skill.elementShiftTo : (card.element || 'nature');
+    const 후보 = (game.playerMinions || [])
+      .filter(m => m && m.currentHp > 0 && m.cardType !== 'structure' && m.element !== 목표);
+    const T = resolveEffectTargets(game, skill, opts.picked, { allowAoe });
+    const 지정 = (T.explicit ? T.minions : []).filter(m => 후보.includes(m));
+    const 고름 = 지정.length > 0 ? 지정 : 후보;
+    const cfg = ELEMENT_CONFIG[목표] || {};
+    let 횟수 = 0;
+    for (const m of 고름.slice(0, Math.max(1, skill.elementShift))) {
+      const 전 = ELEMENT_CONFIG[m.element] || {};
+      m.element = 목표;
+      횟수++;
+      addBattleLog(`<span class="text-fuchsia-300 font-bold">🎨 [${cardName}] ➔ [${escapeHtml(m.name)}]의 속성이 `
+        + `${전.icon || ''}${escapeHtml(전.name || m.element || '?')} → <b>${cfg.icon || ''} ${escapeHtml(cfg.name || 목표)}</b> (으)로 바뀌었습니다!</span>`);
+    }
+    // 🔇 조용히 불발하면 "효과가 고장났다"로 보인다 — 왜 안 됐는지 말한다 (규칙 193·196)
+    if (횟수 === 0) {
+      addBattleLog(`<span class="text-slate-400">속성을 바꿀 소환수가 없습니다 — 이미 ${escapeHtml(cfg.name || 목표)}이거나 전장이 비었습니다.</span>`);
     }
   }
 

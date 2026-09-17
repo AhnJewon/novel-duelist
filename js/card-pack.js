@@ -1095,6 +1095,8 @@ Return ONLY JSON:
   "evolve": 0-2,             // 🧬 내 소환수를 덱의 다른 카드로 진화시킨다
   "evolveInto": "카드 이름",  // 🧬 진화형을 지정할 때만. 그 카드가 덱에 있어야 발동한다
   "transform": 0-2,          // 🐑 상대 소환수를 약한 몸으로. 치우지 않아 자리는 남는다
+  "elementShift": 0-2,       // 🎨 **내** 소환수의 속성을 바꾼다 (다속성 연계 조건을 맞추는 수단)
+  "elementShiftTo": "fire|water|lightning|holy|dark|nature",  // 🎨 바꿀 속성. 비우면 이 카드의 속성
   "destroyStructure": 0-2,   // 🧨 상대 **필드(건축물)** 파괴. 소환수에는 안 통한다 — 그래서 싸다
   "disableStructure": 0-2,   // 🚫 상대 필드 무효화. 자리는 그대로 두고 효과만 멎는다
   "searchDeck": 0-3,
@@ -1306,7 +1308,7 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
         maxHpGain: 12, damageReduction: 60, attackDown: 12,
         destroy: 3, searchDeck: 3, summonToken: 3,
         destroyStructure: 2, disableStructure: 2,
-        evolve: 2, transform: 2
+        evolve: 2, transform: 2, elementShift: 2
       })) {
         const v = num(cardJson[key], cap);
         if (v > 0) llmEffects[key] = (key === 'multiHit') ? Math.round(v) : Math.round(v);
@@ -1314,6 +1316,12 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
       // 🧬 진화형 이름은 **문자열**이라 위 숫자 루프가 못 읽는다 (규칙 42 — 프롬프트에 요구했으면 읽어야 한다)
       if (typeof cardJson.evolveInto === 'string' && cardJson.evolveInto.trim() && llmEffects.evolve > 0) {
         llmEffects.evolveInto = cardJson.evolveInto.trim();
+      }
+      // 🎨 바꿀 속성도 문자열이다 (DECISIONS #236). 없는 속성이면 버린다 — 그러면 카드 자신의
+      //    속성으로 떨어지고, 설명문도 그렇게 적힌다(거짓말이 되지 않는다).
+      if (typeof cardJson.elementShiftTo === 'string' && ELEMENT_CONFIG[cardJson.elementShiftTo.trim()]
+          && llmEffects.elementShift > 0) {
+        llmEffects.elementShiftTo = cardJson.elementShiftTo.trim();
       }
       // 0~1 비율 계열 (LLM이 30처럼 퍼센트로 주기도 한다 — 1을 넘으면 100으로 나눈다)
       for (const key of ['lifestealPercent', 'critChance', 'executeThreshold']) {

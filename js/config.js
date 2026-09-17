@@ -3,7 +3,7 @@ import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
 import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
 import { normalizeTrigger } from './archetype-identity.js';   // ⏳ 진화 조건은 연계 발동조건 표를 쓴다 (DECISIONS #179)
 import { MAX_CARD_NAME_LEN } from './card-naming.js';   // 🧬 진화 대상 이름 길이 (card-naming은 import 0)
-import { STRUCTURE_CAP } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
+import { STRUCTURE_CAP, SLOT_CAP } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
 import { canHaveRaces } from './races.js';
 import { readFusionMaterials, FUSION_MAX_MATERIALS } from './card-keywords.js';   // 🔩 합체 재료 (DECISIONS #180)
 import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
@@ -146,6 +146,7 @@ export function knownSkillFields() {
     // 🎯 대상 규칙 — 효과가 아니라 **효과를 어디에 적용할지** 정하는 축이다
     'targetSide', 'targetScope', 'targetCount', 'hpTarget', 'damageTarget', 'condition',
     'evolveInto',        // 🧬 진화형 이름 (그 효과의 대상 지정)
+    'elementShiftTo',    // 🎨 바꿀 속성 (그 효과의 값 — DECISIONS #236)
     'passiveEffect',     // 🏛️ 건축물 패시브 ('aura'는 이 안에 들어간다)
     'flavorText', 'isVanilla', 'activationCost',
     'bodyStatus',        // 💫 본체 지정 상태이상 옵트인
@@ -221,6 +222,14 @@ export const EFFECT_COSTS = {
   // 🐑 변신 — 상대 소환수를 약한 몸으로. **자리는 남는다**(destroy와 다른 축).
   //    치우지 않으므로 전장이 안 열린다 — 그래서 파괴(5마나 epic)보다 싸다.
   transform:         { cost: 3, minRarity: 'rare',      label: '변신' },
+  // 🎨 속성 변경 — **내** 소환수의 속성을 갈아 끼운다 (DECISIONS #236).
+  //    장부에서 가장 많이 요청된 효과다(`elementShift`·`colorShift`·`colorResonance`·
+  //    `color_mix`·`hueSync` 합쳐 8건 — 규칙 269: 횟수가 곧 구현 우선순위).
+  //    ⚠️ 스탯을 건드리지 않는다. 값은 **속성을 읽는 두 기계**에서 나온다:
+  //       ① 연계 조건·비례 (`elementVariety`/`perElementKind` — #198)
+  //       ② 건축물 오라의 `scope:'element'` (같은 속성에만 걸린다)
+  //    그래서 좁다 — 그 둘을 안 쓰는 덱에서는 아무 일도 아니다. 좁은 효과는 싸다(규칙 244).
+  elementShift:      { cost: 2, minRarity: 'common',    label: '속성 변경' },
   // 🔍 덱 서치 — 드로우보다 강하다(무엇이 올지 고를 수 있다)
   searchDeck:        { cost: 3, minRarity: 'rare',      label: '덱 서치' },
   // 🃏 패 파기 — 상대 손패 무작위 1장. 보스 파워 카드가 쓰던 효과인데 보스 전용 해석기에만
@@ -289,6 +298,8 @@ export const EFFECT_MAGNITUDE = {
   // 🧬🐑 진화·변신도 개수형이다
   evolve:            { read: s => s.evolve || 0,                                  perUnit: 1 },
   transform:         { read: s => s.transform || 0,                               perUnit: 1 },
+  // 🎨 속성 변경도 개수형이다 — 스탯을 안 건드리므로 단위당 값이 작다
+  elementShift:      { read: s => s.elementShift || 0,                            perUnit: 1 },
   manaGain:          { read: s => s.manaGain || 0,                                perUnit: 1.5 },
   invulnerableTurns: { read: s => s.invulnerableTurns || 0,                        perUnit: 1 },
   // 확률·비율 계열은 0~1로 저장된다. 100을 곱해 퍼센트로 읽는다.
@@ -1185,6 +1196,16 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
       : `내 소환수 ${skill.evolve}체 진화 (덱의 상위 카드로)`);
   }
   if (skill.transform > 0) parts.push(`상대 소환수 ${skill.transform}체를 약한 몸으로 변신`);
+  // 🎨 속성 변경 — 대상이 "내 소환수"로 고정이다. 바꿀 속성은 카드가 말해야 한다
+  //    (안 적으면 이 카드 자신의 속성이 된다 — 그것도 카드에 적는다).
+  if (skill.elementShift > 0) {
+    const el = ELEMENT_CONFIG[skill.elementShiftTo];
+    // ⚠️ `(으)로` 같은 조사 리터럴을 쓰지 않는다 (규칙 220). 속성 이름 뒤에 **"속성"을 붙이면**
+    //    조사가 늘 `으로`로 고정된다 — "물(으)로"가 아니라 "물 속성으로".
+    parts.push(el
+      ? `내 소환수 ${skill.elementShift}체의 속성을 ${el.icon} ${el.name} 속성으로 변경`
+      : `내 소환수 ${skill.elementShift}체의 속성을 이 카드의 속성으로 변경`);
+  }
   // 🧨 필드 전용 제거 — 대상이 "상대 필드"로 고정이라 tgt를 쓰지 않는다 (DECISIONS #174)
   if (skill.destroyStructure > 0) parts.push(`상대 필드 ${skill.destroyStructure}개 파괴`);
   if (skill.disableStructure > 0) parts.push(`상대 필드 ${skill.disableStructure}개 무효화 (자리는 남는다)`);
@@ -1493,7 +1514,10 @@ function fixTargetSide(skill) {
     || harmfulStatus;
   // 🧬 진화는 **내 소환수**를 키운다 — targetSide가 'foe'로 교정되면 상대 소환수를
   //    진화시켜 주는 카드가 된다(규칙 141과 정확히 같은 사고).
-  const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || (skill.evolve || 0) > 0 || beneficialStatus;
+  // 🎨 속성 변경도 **내** 소환수에 건다 (DECISIONS #236) — 연계 조건을 맞추려고 쓰는 것이라
+  //    상대에게 걸면 상대의 다속성 연계를 켜 주는 꼴이다 (규칙 249와 정확히 같은 사고).
+  const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || (skill.evolve || 0) > 0
+    || (skill.elementShift || 0) > 0 || beneficialStatus;
 
   // 🌾 해로운 효과와 **이로운 상태이상**은 공존할 수 없다 — 대상 진영은 스킬에 하나뿐이다(규칙 31).
   //    🐛 섞이면 `targetSide`가 'foe'로 정해져 "적 1체에게 공생"이 되고, 공생은 숙주 편에 토큰을
@@ -1727,6 +1751,17 @@ export function sanitizeAndClampCardData(cardData) {
   if (skill.evolveInto !== undefined) {
     const nm = String(skill.evolveInto || '').trim().slice(0, MAX_CARD_NAME_LEN);
     if (nm && (skill.evolve || 0) > 0) skill.evolveInto = nm; else delete skill.evolveInto;
+  }
+  // 🎨 속성 변경 (DECISIONS #236) — 전장 슬롯 수를 넘을 이유가 없다
+  if (skill.elementShift !== undefined && skill.elementShift > 0) {
+    skill.elementShift = Math.min(SLOT_CAP, Math.max(1, parseInt(skill.elementShift) || 0));
+  }
+  // 🎨 바꿀 속성 — **실재하는 속성일 때만** 남긴다. 없는 값이 남으면 설명문이 그것을 약속하는데
+  //    엔진은 카드 자신의 속성으로 떨어져 텍스트가 거짓말이 된다 (규칙 82·275와 같은 사정).
+  if (skill.elementShiftTo !== undefined) {
+    const el = String(skill.elementShiftTo || '').trim();
+    if (ELEMENT_CONFIG[el] && (skill.elementShift || 0) > 0) skill.elementShiftTo = el;
+    else delete skill.elementShiftTo;
   }
   // 🧨 필드 제거는 **필드 존 칸 수**를 넘을 이유가 없다 (상한 2)
   if (skill.destroyStructure !== undefined && skill.destroyStructure > 0) {
