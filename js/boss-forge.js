@@ -524,7 +524,7 @@ export async function triggerLiveBossReaction(situationType, details = '') {
   }
 
   if (reactionText) {
-    addBattleLog(`<span class="text-amber-400 font-bold">💬 ${boss.name}: "${reactionText}"</span>`);
+    addBattleLog(`<span class="text-amber-400 font-bold">💬 ${escapeHtml(boss.name)}: "${escapeHtml(reactionText)}"</span>`);
   }
 }
 

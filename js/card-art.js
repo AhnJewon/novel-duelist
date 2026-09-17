@@ -91,3 +91,18 @@ export function describeActiveVariant() {
   const spec = ART_VARIANTS[activeArtVariant()];
   return spec ? spec.label : '기본';
 }
+
+/**
+ * 🖼️ 그림이 없을 때 쓸 **요청을 만들지 않는** 투명 1×1 (DECISIONS #224).
+ *
+ * 🐛 `src="${cardImage(card)}"`는 그림이 없으면 `src="undefined"`가 되어 **카드마다 404**를
+ *    불렀다. 이 앱은 전체 재렌더가 잦아(검색 키 입력·전투 이벤트마다) 그 수가 빠르게 는다.
+ * ⚠️ `src=""`로 바꾸면 안 된다 — 빈 값은 **현재 문서 URL로 해석돼** 오히려 페이지를 다시 받는다.
+ *    data URI만이 요청을 아예 만들지 않는다.
+ */
+export const BLANK_ART = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+/** 카드 그림 또는 투명 1×1 — `<img src>`에 바로 넣는다 */
+export function cardImageOrBlank(card) {
+  return cardImage(card) || BLANK_ART;
+}

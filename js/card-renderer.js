@@ -4,7 +4,7 @@ import { ELEMENT_CONFIG, RARITY_STYLE, CARD_TYPES } from './config.js';
 import { RACE_CONFIG, readRaces, describeRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { bodyBadge } from './card-sex.js';
 import { gateFor } from './cycle-roles.js';   // 🔄 표시 문구는 사이클 래퍼를 따른다 (DECISIONS #142)
-import { cardImage, cardCrop } from './card-art.js';   // 🖼️ 모드별 일러스트 (DECISIONS #143)
+import { cardImage, cardImageOrBlank, cardCrop } from './card-art.js';   // 🖼️ 모드별 일러스트 (DECISIONS #143)
 import { escapeHtml, escapeJsString } from './dom-utils.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (표에서 읽는다 — DECISIONS #179)
@@ -293,7 +293,9 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
     <!-- ⬛ 카드 일러스트 프레임 — 1:1. 🐛 예전엔 135px 고정(약 4:3)이라 카드 세로에 52px가 남아 justify-between이
          구역 사이를 빈 띠로 벌렸다("이미지와 효과 사이 베젤이 너무 넓다"). 정사각형이면 남는 세로가 거의 0이다 (DECISIONS #101) -->
     <div class="card-art-frame relative rounded-xl overflow-hidden border border-slate-700/80 bg-black aspect-square w-full shadow-inner shrink-0 group/frame">
-      <img class="card-art-img w-full h-full object-cover block pointer-events-none" style="${cropStyle}" src="${cardImage(card)}" alt="${safeName}">
+      <!-- 🖼️ 🐛 그림이 없으면 src="undefined"가 되어 **카드마다 404 요청**이 나갔다 (DECISIONS #224).
+           전체 재렌더가 잦은 앱이라 그 수가 빠르게 는다. 빈 문자열이면 브라우저가 요청하지 않는다. -->
+      <img class="card-art-img w-full h-full object-cover block pointer-events-none" style="${cropStyle}" src="${cardImageOrBlank(card)}" alt="${safeName}">
       <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none"></div>
 
       <!-- 더블 클릭 힌트 아이콘 (호버 시 살짝 표시) -->

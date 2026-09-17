@@ -2,6 +2,7 @@
 
 import { ELEMENT_CONFIG, PLAYER_BASE_HP, BOSS_ADD_RARITY, RARITY_BALANCE_CAPS, sanitizeAndClampCardData } from './config.js';
 import { audio } from './audio.js';
+import { BLANK_ART } from './card-art.js';   // 🖼️ 요청 없는 투명 1×1 (DECISIONS #224)
 import { state } from './storage.js';
 import { createCardElement } from './card-renderer.js';
 import { triggerLiveBossReaction } from './boss-forge.js';
@@ -715,7 +716,7 @@ export function renderBattleUI() {
   if (bLastCast) {
     if (state.bossLastCastCard) {
       const c = state.bossLastCastCard;
-      bLastCast.innerHTML = `<span>최근 사용:</span> <span class="font-bold ${c.isUserCard ? 'text-cyan-300' : 'text-amber-300'}">[${c.name}]</span>`;
+      bLastCast.innerHTML = `<span>최근 사용:</span> <span class="font-bold ${c.isUserCard ? 'text-cyan-300' : 'text-amber-300'}">[${escapeHtml(c.name)}]</span>`;
     } else {
       bLastCast.innerHTML = '';
     }
@@ -1038,7 +1039,7 @@ export function createMinionFieldElement(entity, slotIdx, synergyInfo = null) {
   //    🐛 수정: 예전에는 `entity.frozen`만 봐서 **기절은 화면에 표시되지 않았다.**
   const blockSpec = entity.blockedBy ? STATUS_EFFECTS[entity.blockedBy] : null;   // 🐛 frozen 플래그는 사라졌다 — 봉쇄는 blockedBy 하나 (DECISIONS #105)
   const frozenTag = blockSpec
-    ? `<div class="absolute inset-0 bg-slate-900/70 flex items-center justify-center font-black ${blockSpec.color} text-xs z-20">${blockSpec.icon} ${blockSpec.name}됨</div>`
+    ? `<div class="absolute inset-0 bg-slate-900/70 flex items-center justify-center font-black ${blockSpec.color} text-xs z-20">${blockSpec.icon} ${escapeHtml(blockSpec.name)}됨</div>`
     : '';
 
   // 🔥 나머지 상태이상(화상·맹독·감전·취약)은 아이콘 띠로 보여준다.
@@ -1065,7 +1066,7 @@ export function createMinionFieldElement(entity, slotIdx, synergyInfo = null) {
       <span>${typeIcon}</span>
     </div>
     <div class="relative w-full h-16 rounded-lg overflow-hidden border border-slate-700 bg-black">
-      <img src="${entity.imageUrl}" class="w-full h-full object-cover">
+      <img src="${entity.imageUrl || BLANK_ART}" class="w-full h-full object-cover">
       ${canAtk ? '<div class="absolute inset-0 bg-amber-500/20 flex items-center justify-center font-black text-amber-300 text-xs shadow-inner">공격 가능!</div>' : ''}
       ${isStructure ? '<div class="absolute bottom-0 inset-x-0 bg-black/70 text-[8px] text-amber-300 font-bold text-center">매 턴 패시브</div>' : ''}
     </div>
@@ -1662,7 +1663,7 @@ export function attackWithMinion(slotIdx) {
   //    ⚠️ 이건 편의일 뿐이고 진짜 강제는 resolveAttack이 한다(규칙 49) — 여기만 고치면 봇·PvP가 뚫린다.
   const forcedUi = resolveForcedTarget(sides[SIDE_PLAYER], sides[SIDE_BOSS], entity);
   if (forcedUi) {
-    addBattleLog(`<span class="${forcedUi.spec.color}">${forcedUi.spec.icon} [${escapeHtml(entity.name)}]은(는) ${forcedUi.spec.name} 상태 — [${escapeHtml(forcedUi.name)}]만 칠 수 있습니다.</span>`);
+    addBattleLog(`<span class="${forcedUi.spec.color}">${forcedUi.spec.icon} [${escapeHtml(entity.name)}]은(는) ${escapeHtml(forcedUi.spec.name)} 상태 — [${escapeHtml(forcedUi.name)}]만 칠 수 있습니다.</span>`);
     resolveMinionAttack(slotIdx, forcedUi.key);
     return;
   }
@@ -1729,7 +1730,7 @@ export function resolveAttack(side, slotIdx, targetKey = null, { attacker = null
   const forced = resolveForcedTarget(side, foe, entity);
   if (forced && forced.key !== targetKey) {
     if (side.key === SIDE_PLAYER) {
-      addBattleLog(`<span class="${forced.spec.color}">${forced.spec.icon} [${escapeHtml(entity.name)}]은(는) ${forced.spec.name} 상태 — [${escapeHtml(forced.name)}]을(를) 쳐야 합니다.</span>`);
+      addBattleLog(`<span class="${forced.spec.color}">${forced.spec.icon} [${escapeHtml(entity.name)}]은(는) ${escapeHtml(forced.spec.name)} 상태 — [${escapeHtml(forced.name)}]을(를) 쳐야 합니다.</span>`);
     }
     targetKey = forced.key;
   }
@@ -2123,7 +2124,7 @@ export function tickMinionStatuses(minions, label = '아군', foeMinions = null)
     //    수비력만 적용 대상이다 — 지속 피해는 수비력도 무시한다 (독은 갑옷을 뚫는다).
     for (const tick of collectDamageOverTime(m.statuses)) {
       m.currentHp -= tick.damage;
-      addBattleLog(`<span class="${tick.spec.color}">${tick.spec.icon} [${escapeHtml(m.name)}] ${tick.spec.name} 피해 -${tick.damage}</span>`);
+      addBattleLog(`<span class="${tick.spec.color}">${tick.spec.icon} [${escapeHtml(m.name)}] ${escapeHtml(tick.spec.name)} 피해 -${tick.damage}</span>`);
     }
     if (m.currentHp <= 0) {
       addBattleLog(`<span class="text-red-500">💀 [${escapeHtml(m.name)}] 상태이상으로 파괴!</span>`);
@@ -2135,7 +2136,7 @@ export function tickMinionStatuses(minions, label = '아군', foeMinions = null)
     const blocked = consumeBlockingStatus(m.statuses);
     if (blocked) {
       m.blockedBy = blocked.type;
-      addBattleLog(`<span class="${blocked.spec.color} font-bold">${blocked.spec.icon} [${escapeHtml(m.name)}]이(가) ${blocked.spec.name} 상태로 이번 턴 행동하지 못합니다!</span>`);
+      addBattleLog(`<span class="${blocked.spec.color} font-bold">${blocked.spec.icon} [${escapeHtml(m.name)}]이(가) ${escapeHtml(blocked.spec.name)} 상태로 이번 턴 행동하지 못합니다!</span>`);
     } else {
       // ⚠️ 봉쇄를 소모한 턴에는 감쇠를 **또** 하지 않는다
       const expired = decayStatuses(m.statuses);
@@ -2200,12 +2201,12 @@ function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, v
     const why = cycle && (minions || []).some(m => m && m.currentHp > 0)
       ? `${sideLabel} 전장에 숙주가 될 수 있는 소환수가 없어 불발.`
       : `${sideLabel} 전장이 비어 불발.`;
-    addBattleLog(`<span class="text-slate-500">${spec.icon} ${spec.name}은(는) 소환수 전용입니다 — ${why}</span>`);
+    addBattleLog(`<span class="text-slate-500">${spec.icon} ${escapeHtml(spec.name)}은(는) 소환수 전용입니다 — ${why}</span>`);
     return null;
   }
   if (!target.statuses) target.statuses = {};
   const applied = applyStatus(target.statuses, type, turns, value, meta);
-  addBattleLog(`<span class="${spec.color}">${spec.icon} [${escapeHtml(target.name)}]에게 ${spec.name} ${turns}턴 부여!</span>`);
+  addBattleLog(`<span class="${spec.color}">${spec.icon} [${escapeHtml(target.name)}]에게 ${escapeHtml(spec.name)} ${turns}턴 부여!</span>`);
   return applied;
 }
 
@@ -2486,7 +2487,7 @@ function applyDamageOverTime(statuses, { label, onDamage }) {
   const ticks = collectDamageOverTime(statuses);
   ticks.forEach(({ spec, damage }) => {
     onDamage(damage);
-    addBattleLog(`<span class="${spec.color} font-bold">${spec.icon} [${spec.name}] ${label}에게 ${damage} 지속 피해!</span>`);
+    addBattleLog(`<span class="${spec.color} font-bold">${spec.icon} [${escapeHtml(spec.name)}] ${label}에게 ${damage} 지속 피해!</span>`);
   });
   return ticks;
 }
@@ -2494,7 +2495,7 @@ function applyDamageOverTime(statuses, { label, onDamage }) {
 function reportExpiredStatuses(expired, label) {
   expired.forEach(({ spec }) => {
     if (!spec) return;
-    addBattleLog(`<span class="text-slate-400">${spec.icon} ${label}의 [${spec.name}] 효과가 해제되었습니다.</span>`);
+    addBattleLog(`<span class="text-slate-400">${spec.icon} ${label}의 [${escapeHtml(spec.name)}] 효과가 해제되었습니다.</span>`);
   });
 }
 
@@ -2534,7 +2535,7 @@ export function checkBattleStatus() {
   if (state.currentBoss && state.currentBoss.currentHp <= 0) {
     audio.playVictory();
     if (window.confetti) confetti({ particleCount: 120, spread: 80, origin: { y: 0.4 } });
-    addBattleLog(`<span class="text-yellow-400 font-black text-base">🎉 축하합니다! [${state.currentBoss.name}] 을(를) 격퇴했습니다!</span>`);
+    addBattleLog(`<span class="text-yellow-400 font-black text-base">🎉 축하합니다! [${escapeHtml(state.currentBoss.name)}] 을(를) 격퇴했습니다!</span>`);
     alert(`🎉 승리! [${state.currentBoss.name}] 을(를) 처치했습니다!`);
     return true;
   }
@@ -2767,6 +2768,6 @@ function resolveOnHitGains(attacker, target, side, owner) {
     applyStatus(who.statuses, g.gain.type, g.gain.turns || 2, g.gain.value || 0,
       { sourceId: (toSelf ? target : attacker) && ((toSelf ? target : attacker).instanceId || (toSelf ? target : attacker).id) || null,
         sourceSide: toSelf ? owner.key : side.key });
-    addBattleLog(`<span class="${spec.color}">${g.spec.icon} [${escapeHtml(who.name)}]이(가) ${g.spec.name}으로 <b>${spec.name}</b>을(를) 얻었습니다!</span>`);
+    addBattleLog(`<span class="${spec.color}">${g.spec.icon} [${escapeHtml(who.name)}]이(가) ${escapeHtml(g.spec.name)}으로 <b>${escapeHtml(spec.name)}</b>을(를) 얻었습니다!</span>`);
   }
 }

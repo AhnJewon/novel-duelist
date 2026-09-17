@@ -3,6 +3,7 @@
 import { state, saveCardsToStorage, saveActiveDeckToStorage, cloneStarterCards, MAX_DECK_SIZE, RECOMMENDED_DECK_SIZE, MAX_COPIES_PER_CARD } from './storage.js';
 import { createCardElement } from './card-renderer.js';
 import { DEFAULT_STARTER_CARDS } from './data.js';
+import { cardImage, cardImageOrBlank } from './card-art.js';   // 🖼️ 모드별 그림 (규칙 186 · DECISIONS #224)
 import { audio } from './audio.js';
 import { ELEMENT_CONFIG, CARD_TYPES } from './config.js';
 import { getCopies, getDust, MAX_CARD_COPIES } from './card-copies.js';
@@ -128,12 +129,14 @@ function renderActiveDeckSection() {
         <div class="flex items-center justify-between text-[10px] font-bold">
           <div class="flex items-center gap-1">
             <span class="w-4 h-4 rounded-full bg-cyan-500 text-black font-black flex items-center justify-center text-[9px]">${card.cost}</span>
-            <span class="truncate max-w-[70px] text-slate-200">${card.name}</span>
+            <span class="truncate max-w-[70px] text-slate-200">${escapeHtml(card.name)}</span>
           </div>
           <span>${elCfg.icon}</span>
         </div>
         <div class="relative w-full h-16 rounded-lg overflow-hidden my-1 bg-black border border-slate-800">
-          <img src="${card.imageUrl}" class="w-full h-full object-cover">
+          <!-- 🖼️ card.imageUrl을 직접 읽지 않는다 — cardImage(card)를 쓴다 (규칙 186 · DECISIONS #224).
+               직접 읽으면 성인 팩을 켜도 **이 칸만** 기본 그림이 나온다. 저장소에 남아 있던 마지막 직접 읽기였다. -->
+          <img src="${cardImageOrBlank(card)}" class="w-full h-full object-cover">
           <div class="absolute bottom-0.5 left-0.5 px-1 rounded text-[7.5px] font-bold border ${typeCfg.badge}">
             ${typeCfg.icon} ${typeCfg.name}
           </div>
