@@ -15,6 +15,8 @@ import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptions
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건 라벨 (DECISIONS #179)
 import { readThemeKeywords, readArchetypeConcept, readSubKeywords } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206) · 📝 자연어 설계 컨셉 (#183)
+import { trapTriggerEnum } from './trap-system.js';      // 🪤 발동조건 enum은 표에서 (규칙 199 · #225)
+import { statusTypeEnum } from './status-effects.js';    // 💫 상태이상 enum도 표에서 (#225)
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
@@ -1070,7 +1072,7 @@ Return ONLY JSON:
   "searchDeck": 0-3,
   "summonToken": 0-3,
   "hpTarget": "body|minion",
-  "statusEffect": { "type": "none|stun|freeze|charm|corrosion|burn|shock|poison|vulnerable|parasite|symbiosis${flavorStatusTypes().map(t => '|' + t).join('')}", "duration": 1-3, "value": 0-10 },
+  "statusEffect": { "type": "${statusTypeEnum()}${flavorStatusTypes().map(t => '|' + t).join('')}", "duration": 1-3, "value": 0-10 },
   "passiveEffect": "건축물(structure)일 때만. 아래 🏛️ 규칙 참고. 다른 타입이면 null"
 }
 

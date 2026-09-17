@@ -342,3 +342,12 @@ export function getForcedTargetRule(statuses) {
   return null;
 }
 
+
+/**
+ * 💫 프롬프트 스키마에 실을 상태이상 목록 — **표에서 파생한다** (규칙 199 · DECISIONS #225).
+ * 🐛 손으로 적어 두어 `gestation`·`fruition`(버프 사이클)이 빠져 있었다 — 모델이 못 고른다.
+ *    `none`은 "상태이상 없음"이라 표에 없지만 선택지에는 필요하다.
+ */
+export function statusTypeEnum() {
+  return ['none', ...Object.keys(STATUS_EFFECTS)].join('|');
+}

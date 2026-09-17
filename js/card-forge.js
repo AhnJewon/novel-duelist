@@ -11,6 +11,8 @@ import { findMatchingArchetype, registerNewArchetype, buildArchetypePayload, get
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
+import { trapTriggerEnum } from './trap-system.js';      // 🪤 발동조건 enum은 표에서 (규칙 199 · #225)
+import { statusTypeEnum } from './status-effects.js';    // 💫 상태이상 enum도 표에서 (#225)
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
 import { coerceCardRaces, RACE_CONFIG, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
@@ -436,7 +438,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   "name": "컨셉을 살린 독창적이고 자연스러운 한국어 카드명",
   "title": "Clean English Title",
   "cardType": "${targetType}",
-  "trapTrigger": "cardType이 trap일 때만: foePlaysUnit|foePlaysSpell|foePlaysElement|foePlaysArchetype|foePlaysKeyword|foeAttacks|selfLowHp",
+  "trapTrigger": "cardType이 trap일 때만: ${trapTriggerEnum()}",
   "condition": { "element": "또는 archetype 또는 keyword — trapTrigger가 요구할 때만" },
   "element": "fire|water|lightning|holy|dark|nature",
   "visualSeeds": "이 카드의 그림을 묘사하는 영어 구절. 완성된 태그 목록이 아니라 핵심만 (아래 그림 지시를 따를 것)",
@@ -468,10 +470,10 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "isVanilla": "효과 없는 바닐라 소환수일 때만 true (드물다). 그러면 아래 수치는 전부 0/생략.",
     "flavorText": "카드의 분위기 한 줄 (40자 이내). ⚠️ 효과·수치를 쓰지 마라 — 규칙 텍스트는 시스템이 데이터에서 만든다.",
     "cost": 1-3,
-    "damage": 0-22,
+    "damage": 0-24,
     "shield": 0-16,
     "heal": 0-16,
-    "multiHit": 1,
+    "multiHit": 1-3,
     "drawCards": 0-2,
     "hpTarget": "body|minion",
     "damageReduction": 0-60,
@@ -491,7 +493,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "activationCost": "${activationCostEnum()}",
   "damageTarget": "body|field|any",
     "statusEffect": {
-      "type": "none|stun|freeze|charm|corrosion|burn|shock|poison|vulnerable|parasite|symbiosis${flavorStatusTypes().map(t => '|' + t).join('')}",
+      "type": "${statusTypeEnum()}${flavorStatusTypes().map(t => '|' + t).join('')}",
       "duration": 1-2,
       "value": 0-8
     },
@@ -1396,7 +1398,13 @@ export async function completeForgedCard(name, element, rarity, prompt, imageUrl
     id: `custom-${Date.now()}`,
     cardType: cardType,
     name: finalName,
-    title: `${rarity.toUpperCase()} ${cardType.toUpperCase()}`,
+    // 🏷️ 화면의 영문 제목 칸을 **읽는다** (DECISIONS #225).
+    //    🐛 예전엔 `${rarity} ${cardType}`으로 하드코딩했다. `#forge-title`은 편집 가능한
+    //       입력이고 LLM이 지은 제목이 거기 쓰이는데, 저장은 그걸 **버렸다** —
+    //       스키마 칸이 매 호출 토큰을 쓰고 화면은 편집까지 시키면서 결과에 안 남았다
+    //       (규칙 92의 죽은 UI). 비어 있을 때만 예전 규칙으로 떨어진다.
+    title: (document.getElementById('forge-title') || {}).value?.trim()
+      || `${rarity.toUpperCase()} ${cardType.toUpperCase()}`,
     element: finalElement,
     races: finalRaces,
     cycleRole: isCycleRole(plannedCard.cycleRole) ? plannedCard.cycleRole : undefined,   // 📜 유산 (DECISIONS #140)

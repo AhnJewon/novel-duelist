@@ -461,6 +461,13 @@ export async function callOllamaChat({ messages, model = null, temperature = 0.7
       console.warn(`[LLM] ✂️ 응답이 토큰 예산에서 잘렸습니다 (num_predict). `
         + `본문 ${raw.length}자 · 생각 ${thinkingText.length}자 — JSON이 불완전할 수 있습니다.`);
       window.__lastTruncated = { at: new Date().toISOString(), rawLen: raw.length, thinkLen: thinkingText.length };
+    } else {
+      // 🚩 **깃발을 내린다** (DECISIONS #225).
+      //    🐛 세우기만 하고 아무도 지우지 않았다. 카드팩의 폴백 안내가 이 값을 읽으므로,
+      //       세션 중 **한 번이라도** 잘리면 이후 모든 폴백이 `num_predict`를 범인으로 지목했다.
+      //       게다가 팩은 한 칸 앞서 기획하므로(#177) "직전 응답"은 대개 **다른 카드**의 것이다.
+      //       #200이 "조용하지 않게" 넣은 진단이 거짓말이 되어 있었다.
+      window.__lastTruncated = null;
     }
 
     // format이 없으면 자유 텍스트를 그대로 반환 (추론 1단계 등).

@@ -156,3 +156,14 @@ export function renderTrapZone(zone, { revealed = false } = {}) {
     : `<span class="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-600 text-[10px] font-bold text-slate-400">🂠 세트</span>`
   ).join(' ');
 }
+
+/**
+ * 🪤 프롬프트 스키마에 실을 발동조건 목록 — **표에서 파생한다** (규칙 199 · DECISIONS #225).
+ *
+ * 🐛 예전엔 두 프롬프트가 7종을 **손으로** 적어 두어, 표에 있는
+ *    `foePlaysStructure`·`foeTrapActivates`·`foeShielded` 셋을 모델이 **영영 고를 수 없었다.**
+ *    `rollTrapTrigger`는 그 셋도 굴리므로, 지시문과 스키마가 서로 다른 말을 하고 있었다.
+ */
+export function trapTriggerEnum() {
+  return Object.keys(TRAP_TRIGGERS).join('|');
+}
