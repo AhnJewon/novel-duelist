@@ -215,9 +215,22 @@ export function createBossController(ops) {
     // 🔥 스텝 강화는 **소환수당 한 번**이다 (stepBuffed). 영구 중첩이면 minion_buff +4와 만석 +3이 2~3턴마다
     //    쌓여 10턴에 +7~12가 됐다 — 대응 수단이 없는 눈덩이였다 (실측 #95: 토큰 공격력 23·27).
     //    minion_buff는 7단계 전까지 죽은 코드였으므로 이 중첩은 #87 기준선에 없던 힘이다.
+    // 🧱 `attackCeiling`이 있는 몸(= 보스 전용 부하)은 **그 위로 못 오른다** (DECISIONS #228).
+    //    🐛 유저 재신고 "보스만 소환하는 소환수 공격력이 너무 강하다" — #217의 천장이
+    //       소환 시점에만 걸려 여기 +4가 그 위에 얹혔다(실측 15 → 19).
+    //    ⚠️ 강화 자체를 없애지 않는다(규칙 102의 설계). 천장 안에서만 오른다.
+    //    ⚠️ 보스가 **카드로** 낸 소환수에는 천장이 없다 — 그건 유저 보관함에서 빌려 간
+    //       유저 자신의 카드라 다른 축이다(#217). 유저도 그건 문제로 꼽지 않았다.
     const buffOnce = (minions, amount) => {
       let n = 0;
-      for (const bm of minions) { if (bm.stepBuffed) continue; bm.attack += amount; bm.stepBuffed = true; n++; }
+      for (const bm of minions) {
+        if (bm.stepBuffed) continue;
+        const ceil = Number.isFinite(bm.attackCeiling) ? bm.attackCeiling : Infinity;
+        const before = bm.attack;
+        bm.attack = Math.min(ceil, bm.attack + amount);
+        bm.stepBuffed = true;
+        if (bm.attack > before) n++;
+      }
       return n;
     };
     // 💥 콤보 딜 하향 — 마나 제한을 받지 않는 유일한 딜이라 여기 한 곳에서 줄인다 (DECISIONS #87)

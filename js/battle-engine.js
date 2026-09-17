@@ -168,6 +168,10 @@ function summonBossAdd(side, add) {
   //       공격력 0인 지원형 부하는 **의도된 설계**다.
   const ceil = (v, range) => Math.min(Number(v) || 0, range[1]);
   const hp = ceil(add.maxHp != null ? add.maxHp : add.hp, caps.hpRange);
+  // 🧱 천장은 **몸의 성질**이지 소환 순간의 일이 아니다 (DECISIONS #228).
+  //    🐛 #217은 소환 시점에만 걸어서, 콤보 강화(`minion_buff`, 바알 +4)가 그 위에 얹혔다 —
+  //       실측 15 → **19**. 플레이어 rare 상한을 넘고, 공짜고, 대응 수단이 없다.
+  //       강화를 없애지는 않는다(규칙 102의 설계) — **천장 안에서만** 오르게 한다.
   const entity = makeFieldEntity(side, {
     ...add,
     id: add.id || 'boss-add',
@@ -181,6 +185,7 @@ function summonBossAdd(side, add) {
     skills: Array.isArray(add.skills) && add.skills.length ? add.skills : [{}]
   });
   entity.isBossAdd = true;
+  entity.attackCeiling = caps.atkRange[1];   // 🧱 강화도 이 위로는 못 간다 (#228)
   side.minions.push(entity);
   return entity;
 }

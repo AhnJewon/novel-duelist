@@ -1482,6 +1482,14 @@ export async function rebalanceExistingCards({ dryRun = false, silent = false } 
         : targetChanged ? '대상 교정'
         : (effectsChanged || statsChanged) ? '효과/스탯 교정'
         : '설명문 교정',
+      // 🔍 **어느 축이 달랐는지 전부** 적는다 (DECISIONS #228).
+      //    🐛 `사유`는 우선순위 하나만 말해서, "매 부팅 또 뜬다"는 신고가 왔을 때
+      //       무엇이 되쓰이지 않는지 알 수가 없었다 — #208을 고치고도 재발했다.
+      //       되쓰기(`applyRebalanceFix`)가 못 고치는 축이 있으면 여기 이름이 남는다.
+      축: [before.overBudget && '예산초과', before.illegal.length > 0 && '등급위반',
+           costChanged && '코스트', effectsChanged && '효과수', statsChanged && '스탯',
+           targetChanged && '대상', descChanged && '설명문', trapChanged && '함정조건',
+           racesChanged && '종족'].filter(Boolean).join('+'),
       제거됨: before.effects.filter(e => !after.effects.some(a => a.key === e.key)).map(e => e.label).join(', ')
     });
     touched.push({ card, fixed });
