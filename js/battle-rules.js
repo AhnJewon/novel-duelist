@@ -132,6 +132,32 @@ export const TRANSFORM_TOKEN = { name: '양', icon: '🐑', attack: 1, defense: 
  */
 export const THORNS_TURNS = 2;
 
+/**
+ * ⚡ **충전 문턱** — `charged` 발동조건이 요구하는 충전량 (DECISIONS #240).
+ *
+ * 여기 사는 이유: `archetype-identity`(조건 판정)와 `archetype-combos`(액션 구현)가 **둘 다**
+ * 읽는데, combos → identity 방향으로만 import가 있어 한쪽에 두면 순환이 된다.
+ * 이 파일은 import 0이라 양쪽이 같은 값을 본다 (규칙 26 — 사본을 만들지 않는다).
+ *
+ * 🐛 문턱이 1이던 시절: 카드군이 연계를 **하나만** 가질 수 있어서 `stockpile`과 `charged`가
+ *    서로 다른 카드군에 있었고 1로도 뜻이 있었다. 한 카드군이 생산과 소비를 함께 갖게 되자
+ *    (#240) "1 쌓고 바로 터뜨리기"가 매 턴 반복돼 **언제 터뜨릴지 고르는 재미**(#154)가
+ *    사라졌다 — 실측으로 매 턴 1충전 3 피해였다.
+ */
+export const CHARGED_THRESHOLD = 3;
+
+/** `overload`가 스스로 방출하기까지 필요한 발동 횟수. 문턱과 같은 값이어야 두 축이 같은 감각이다. */
+export const OVERLOAD_THRESHOLD = CHARGED_THRESHOLD;
+
+/**
+ * ⚡ 충전 상한 (DECISIONS #154). 무한 축적은 눈덩이가 된다 —
+ * 상한에 닿으면 `stockpile`은 **발동하지 않는다**(헛발동으로 로그만 더럽히지 않는다).
+ */
+export const CHARGE_CAP = 5;
+
+/** `discharge` 충전 1당 피해. 상한 5 × 6 = 30 — overload 1회 방출(30)과 같은 천장이다. */
+export const DISCHARGE_PER_CHARGE = 6;
+
 /** 🤖 봇이 액션 사이에 두는 간격(ms) — 사람이 로그를 따라 읽을 수 있게. 하네스는 0을 넘긴다. */
 export const BOT_PACE_MS = 400;
 

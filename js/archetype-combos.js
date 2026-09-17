@@ -25,8 +25,8 @@ import { escapeHtml } from './dom-utils.js';
 import { isGrantableKeyword, describeCardKeyword } from './card-keywords.js';
 import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope,
          readThemeConceptKeywords,
-         normalizeComboStatus } from './archetype-identity.js';
-import { SLOT_CAP, HAND_CAP, countUnits } from './battle-rules.js';
+         normalizeComboStatus, readThemeCombos, comboCountMult } from './archetype-identity.js';
+import { SLOT_CAP, HAND_CAP, countUnits, OVERLOAD_THRESHOLD, CHARGE_CAP, DISCHARGE_PER_CHARGE } from './battle-rules.js';
 // 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
 import { isCycleStatus } from './status-cycles.js';
 import { canReceiveCycleStatus, gateFor } from './cycle-roles.js';
@@ -115,16 +115,11 @@ function statusGoesToSelf(type) {
 /** 상태이상 지속 턴. 봉쇄는 애초에 선택지에 없으므로(archetype-identity) 한 값이다. */
 const COMBO_STATUS_TURNS = 2;
 
-// ⚡ 새 축 액션의 상수. 액션 정의보다 **앞에** 둔다 — 뒤에 두면 TDZ를 밟기 쉽다.
-/** overload가 방출되기까지 필요한 발동 횟수 */
-export const OVERLOAD_THRESHOLD = 3;
-/**
- * ⚡ 충전 상한 (DECISIONS #154). 무한 축적은 눈덩이가 된다 —
- * 상한에 닿으면 `stockpile`은 **발동하지 않는다**(헛발동으로 로그만 더럽히지 않는다).
- */
-export const CHARGE_CAP = 5;
-/** `discharge` 충전 1당 피해. 상한 5 × 6 = 30 — overload 1회 방출(30)과 같은 천장이다. */
-export const DISCHARGE_PER_CHARGE = 6;
+// ⚡ 충전 경제 상수는 `battle-rules.js`(import 0)가 **단일 소스**다 (DECISIONS #240) —
+//    발동조건을 판정하는 `archetype-identity`도 같은 값을 읽어야 하는데, 그쪽에서 이 파일을
+//    import하면 순환이다(이 파일이 identity를 import한다). 재수출은 기존 호출부·하네스를 위해 남긴다.
+//    ⚠️ 사본을 만들지 마세요 (규칙 26) — 문턱이 갈리면 "쌓였다"의 뜻이 두 개가 됩니다.
+export { OVERLOAD_THRESHOLD, CHARGE_CAP, DISCHARGE_PER_CHARGE } from './battle-rules.js';
 /**
  * 🔁 반향이 되풀이할 때의 위력 배수 (DECISIONS #155).
  * 1.0이면 그냥 두 번 터지는 것이라 밸런스를 잡을 수 없다 — 되풀이는 **덤**이어야 한다.
@@ -1166,40 +1161,59 @@ export function inferComboActionFromText(text = '') {
  * 조건이 안 맞으면 발동하지 않는다 — 이게 덱 빌딩의 재미를 만든다.
  */
 export function runArchetypeCombo(theme, card, game, helpers) {
-  const rawAction = theme.comboAction || (theme.synergy && theme.synergy.type);
-  const action = normalizeComboAction(rawAction);
-  if (!action) return null;
-
-  const impl = ARCHETYPE_COMBO_ACTIONS[action].run;
-  if (typeof impl !== 'function') return null;
+  // 🎭 카드군은 연계를 **여럿** 가질 수 있다 (DECISIONS #240). 읽기는 `readThemeCombos` 한 곳이다
+  //    (규칙 206 — `theme.comboAction`을 직접 읽으면 첫째만 본다).
+  const combos = readThemeCombos(theme).filter(c => {
+    const a = normalizeComboAction(c.action);
+    return a && typeof (ARCHETYPE_COMBO_ACTIONS[a] || {}).run === 'function';
+  });
+  if (combos.length === 0) return null;
 
   // 같은 카드군 아군 수 (트리거·스케일링 양쪽이 쓴다). "내 전장"은 뷰의 playerMinions다.
   const field = game.playerMinions || [];
   const allies = field.filter(m => m !== card && (m.instanceId || m.id) !== (card.instanceId || card.id) && belongsToTheme(m, theme)).length;
   const ctx = { theme, card, game, helpers, allies };
+  // ⚖️ 조건이 맞는 것이 **전부** 터지므로 각각의 위력을 깎는다 — 안 깎으면 많이 단 쪽이 그냥 세다
+  const 배수 = comboCountMult(combos.length);
 
-  // 🔁 발동 조건은 **양 진영에 똑같이** 적용된다 — 같은 코드, 뒤집힌 뷰.
-  const trig = checkTrigger(theme, ctx);
-  if (!trig.passed) {
-    helpers.addBattleLog(
-      `<div class="p-1 rounded-lg bg-slate-900/80 border border-slate-700 text-[10.5px] text-slate-400 my-0.5">` +
-      `⚜️ [${escapeHtml(who(theme, helpers))}] 연계 대기 — 조건: ${trig.spec.label}</div>`
-    );
-    return null;
-  }
-
-  try {
-    const out = impl({ ...ctx, scale: (base) => applyScaling(theme, scopeAdjustedBase(theme, tierAdjustedBase(action, base)), ctx) });
-    // 🔁 무엇이 터졌는지 기억한다 — `echo`가 되풀이할 대상이다 (DECISIONS #155).
-    //    ⚠️ `echo` 자신은 기록하지 않는다: 남기면 "반향의 반향"이 되어 되풀이가 영원히 돈다.
-    //    ⚠️ 불발(null)도 기록하지 않는다 — 터지지 않은 것을 되풀이할 수는 없다.
-    if (out && action !== 'echo' && helpers && helpers.recall) {
-      helpers.recall.set(theme.id, action);
+  const 결과 = [];
+  const 대기 = [];
+  for (const c of combos) {
+    const action = normalizeComboAction(c.action);
+    // 🔁 발동 조건은 **연계마다 따로**다 (유저 결정: "조건이 맞는 것만").
+    //    양 진영에 똑같이 적용된다 — 같은 코드, 뒤집힌 뷰.
+    const trig = checkTrigger({ ...theme, comboTrigger: c.trigger }, ctx);
+    if (!trig.passed) { 대기.push(trig.spec.label); continue; }
+    try {
+      const out = ARCHETYPE_COMBO_ACTIONS[action].run({
+        ...ctx,
+        scale: (base) => Math.max(1, Math.round(
+          applyScaling({ ...theme, comboScaling: c.scaling },
+            scopeAdjustedBase(theme, tierAdjustedBase(action, base)), ctx) * 배수))
+      });
+      if (!out) continue;
+      결과.push(out);
+      // 🔁 무엇이 터졌는지 기억한다 — `echo`가 되풀이할 대상이다 (DECISIONS #155).
+      //    ⚠️ `echo` 자신은 기록하지 않는다: 남기면 "반향의 반향"이 되어 되풀이가 영원히 돈다.
+      //    ⚠️ 불발(null)도 기록하지 않는다 — 터지지 않은 것을 되풀이할 수는 없다.
+      if (action !== 'echo' && helpers && helpers.recall) helpers.recall.set(theme.id, action);
+    } catch (e) {
+      console.warn(`[Archetype Combo] '${action}' 실행 중 오류:`, e);
     }
-    return out;
-  } catch (e) {
-    console.warn(`[Archetype Combo] '${action}' 실행 중 오류:`, e);
+  }
+
+  // 하나도 못 터졌고 **조건 때문**이면 왜 대기인지 말한다 (조용한 불발은 고장으로 보인다)
+  if (결과.length === 0) {
+    if (대기.length > 0) {
+      helpers.addBattleLog(
+        `<div class="p-1 rounded-lg bg-slate-900/80 border border-slate-700 text-[10.5px] text-slate-400 my-0.5">` +
+        `⚜️ [${escapeHtml(who(theme, helpers))}] 연계 대기 — 조건: ${대기.join(' / ')}</div>`
+      );
+    }
     return null;
   }
+  // 여럿이 터졌어도 **하나의 결과**로 돌려준다 — 호출부는 "터졌는가"만 본다
+  return 결과.length === 1 ? 결과[0]
+    : { name: 결과.map(r => r.name).join(' + '), triggered: true, parts: 결과.length };
 }
 

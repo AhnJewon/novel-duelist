@@ -12,7 +12,7 @@ import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, comboStatusList, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
-         sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, demoteChargeAxes, sanitizeSubKeywords } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
+         sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, demoteChargeAxes, readThemeCombos, sanitizeSubKeywords } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
          EMBED_SIM_MERGE, EMBED_SIM_GRAY } from './embedding-service.js';
@@ -459,6 +459,13 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
       || inferPlaystyle({ ...themeData, comboAction }),
 
     // ⚡ 고유 연계 = 액션 × 발동조건 × 증가방식
+    // 🎭 **연계는 여럿일 수 있다** (DECISIONS #240). 평평한 세 필드는 **대표(첫째)**이고
+    //    `combos`가 목록이다 — `keyword`/`keywords`와 같은 패턴(규칙 206).
+    //    읽기는 `readThemeCombos` 한 곳이므로, 목록이 비면 대표에서 한 칸을 만든다.
+    combos: readThemeCombos({
+      combos: themeData.combos || themeData.themeCombos,
+      comboAction, comboTrigger: themeData.comboTrigger, comboScaling: themeData.comboScaling
+    }),
     comboAction: comboAction,
     // 🔑 키워드가 1종이면 다양성 축(keywordVariety·perKeywordKind)은 **영원히 거짓**이다 —
     //    아래 `varietyFix`가 내려 준다 (DECISIONS #196). 값은 그 뒤에 덮어쓴다.
@@ -504,6 +511,7 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
   const chargeFix = demoteChargeAxes(newTheme);
   if (chargeFix.demoted) {
     console.info(`[카드군] ⚡ ${newTheme.name}: ${chargeFix.demoted}`);
+    newTheme.combos = chargeFix.combos;     // 🎭 목록이 권위, 평평한 필드는 대표다 (#240)
     newTheme.comboAction = chargeFix.comboAction;
     newTheme.comboTrigger = chargeFix.comboTrigger;
     newTheme.comboScaling = chargeFix.comboScaling;
@@ -1229,6 +1237,7 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       arc.keywords = fixedKeywords;
       arc.comboStatus = fixedStatus;
       // ⚡ 충전 보정이 **액션까지** 옮길 수 있다 (#238) — 그래서 `fixedAction`이 아니라 여기 값을 쓴다
+      arc.combos = charge.combos;            // 🎭 목록이 권위다 (#240)
       arc.comboAction = charge.comboAction;
       arc.comboTrigger = charge.comboTrigger;      // 🔑 못 쓰는 다양성·충전 축은 내려간다 (#196·#238)
       arc.comboScaling = charge.comboScaling;

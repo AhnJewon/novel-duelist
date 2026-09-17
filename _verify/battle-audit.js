@@ -1023,7 +1023,8 @@ async function suiteCombos() {
       { theme: { comboKeywords: ['pierceShield'] }, myCards: [{ name: '맨몸병', skills: [{}] }] }
     ],
     // ⚡ 충전이 쌓였을 때만 (DECISIONS #154) — stockpile이 쌓은 것을 조건으로 읽는다
-    charged: [{ charge: 2 }, { charge: 0 }]
+    //    ⚠️ 문턱을 숫자로 박지 않는다 (규칙 70) — #240이 1 → 3으로 올렸고, 박아 뒀으면 여기서 깨진다
+    charged: [{ charge: BR.CHARGED_THRESHOLD }, { charge: BR.CHARGED_THRESHOLD - 1 }]
   };
   // 조건 표에 항목을 추가하면 **검사 케이스도** 있어야 한다 — 없으면 조용히 안 재진다
   check(S, '모든 발동조건에 검사 케이스가 있다',
@@ -5722,6 +5723,105 @@ async function suiteFreeVariables() {
 }
 
 // ============================================================
+// 🎭 카드군은 연계를 **여러 개** 가질 수 있다  → DECISIONS #240
+// ============================================================
+// 유저 지적: *"아니 하나 말고 여러 개 갖는 걸 허용하면 되잖아."*
+// 유저 결정: **조건이 맞는 것만** 터진다 (각 연계가 자기 발동조건을 갖는다).
+function suiteMultiCombo() {
+  const S = '다중 연계';
+  if (typeof AI.readThemeCombos !== 'function') {
+    check(S, '카드군 연계 목록 읽기가 노출된다', false, '없음 — 카드군이 연계를 하나만 가진다');
+    return;
+  }
+
+  // ⓐ 읽기는 한 곳 — 옛 카드군(평평한 필드)도 한 칸짜리 목록으로 읽힌다 (규칙 206)
+  const 옛것 = AI.readThemeCombos({ comboAction: 'chainDamage', comboTrigger: 'lowHp', comboScaling: 'perAlly' });
+  check(S, '옛 카드군은 한 칸짜리 목록으로 읽힌다',
+    옛것.length === 1 && 옛것[0].action === 'chainDamage' && 옛것[0].trigger === 'lowHp'
+      && 옛것[0].scaling === 'perAlly', JSON.stringify(옛것));
+  const 새것 = AI.readThemeCombos({ combos: [
+    { action: 'stockpile', trigger: 'always', scaling: 'flat' },
+    { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }
+  ] });
+  check(S, '목록을 가진 카드군은 전부 읽힌다',
+    새것.length === 2 && 새것[1].action === 'discharge' && 새것[1].trigger === 'charged',
+    JSON.stringify(새것));
+  check(S, '같은 액션을 두 번 담지 않는다',
+    AI.readThemeCombos({ combos: [{ action: 'draw' }, { action: 'draw' }] }).length === 1);
+  check(S, '상한을 넘지 않는다',
+    AI.readThemeCombos({ combos: ['draw', 'stockpile', 'discharge', 'overload', 'echo'] }).length
+      <= AI.MAX_THEME_COMBOS);
+
+  // ⓑ ⚡ **충전 경제가 성립한다** — 생산+소비를 함께 담으면 더 이상 내리지 않는다 (#238 해소)
+  const 짝 = AI.demoteChargeAxes({ combos: [
+    { action: 'stockpile', trigger: 'always', scaling: 'flat' },
+    { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }
+  ] });
+  check(S, '생산+소비를 함께 가지면 축을 내리지 않는다',
+    !짝.demoted && 짝.combos.some(c => c.action === 'discharge'), JSON.stringify(짝));
+  // 🔗 소비만 있으면 **생산을 붙여 준다** — 축을 바꾸는 것보다 모자란 쪽을 채우는 게 컨셉을 지킨다
+  const 혼자 = AI.demoteChargeAxes({ combos: [{ action: 'discharge', trigger: 'charged', scaling: 'perCharge' }] });
+  check(S, '소비만 있으면 stockpile을 짝으로 붙인다',
+    !!혼자.demoted && 혼자.combos.length === 2
+      && 혼자.combos.some(c => c.action === 'stockpile' && c.trigger === 'always')
+      && 혼자.combos.some(c => c.action === 'discharge'), JSON.stringify(혼자));
+  // 자리가 없으면(상한까지 찼으면) 닫힌 형태로 옮긴다
+  const 만석 = AI.demoteChargeAxes({ combos: [
+    { action: 'discharge', trigger: 'charged', scaling: 'perCharge' },
+    { action: 'draw', trigger: 'always', scaling: 'flat' },
+    { action: 'shieldHeal', trigger: 'always', scaling: 'flat' }
+  ] });
+  check(S, '자리가 없으면 overload로 옮긴다',
+    만석.combos.some(c => c.action === 'overload') && !만석.combos.some(c => c.action === 'discharge'),
+    JSON.stringify(만석.combos.map(c => c.action)));
+
+  // ⓒ ⚖️ 조건이 맞는 것이 **전부** 터지므로 위력을 깎는다 — 안 깎으면 많이 단 쪽이 그냥 세다
+  check(S, '연계가 늘면 각각의 위력 배수가 내려간다',
+    AI.comboCountMult(1) === 1 && AI.comboCountMult(2) < 1 && AI.comboCountMult(3) < AI.comboCountMult(2),
+    `${AI.comboCountMult(1)} / ${AI.comboCountMult(2)} / ${AI.comboCountMult(3)}`);
+  check(S, '늘수록 합계 이득은 줄어든다 (2개 < 2배)',
+    2 * AI.comboCountMult(2) < 2 && 3 * AI.comboCountMult(3) < 3 * AI.comboCountMult(2) + 1,
+    `합계 ${(2 * AI.comboCountMult(2)).toFixed(2)} / ${(3 * AI.comboCountMult(3)).toFixed(2)}`);
+
+  // ⓓ 🔧 **실기** — 유저의 [태양폭풍의 잔영]을 생산+소비로 세우면 실제로 터지고 피해가 들어간다
+  const 세우기 = (theme) => {
+    resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 0 },
+      playerMinions: [minion({ name: '태양 A', themeId: 't_sun' }), minion({ name: '태양 B', themeId: 't_sun' })] });
+    const 전 = state.currentBoss.currentHp;
+    let 터짐 = 0;
+    for (let i = 0; i < 6; i++) {
+      if (AC.runArchetypeCombo(theme, card({ name: '시전', themeId: 't_sun', instanceId: 'sun#1' }),
+        state, BE.__test.helpers('player'))) 터짐++;
+    }
+    return { 터짐, 피해: 전 - state.currentBoss.currentHp };
+  };
+  const 태양 = { id: 't_sun', name: '태양폭풍의 잔영', keyword: '태양폭풍', comboScope: 'archetype',
+    comboStatus: 'shock', comboValue: 8, elements: ['lightning', 'fire'],
+    combos: [{ action: 'stockpile', trigger: 'always', scaling: 'flat' },
+             { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }] };
+  const 결 = 세우기(태양);
+  check(S, '생산+소비 카드군이 실제로 터지고 피해가 들어간다', 결.터짐 > 0 && 결.피해 > 0, JSON.stringify(결));
+  // 🚫 조건이 안 맞는 연계는 **안 터진다** (유저 결정: "조건이 맞는 것만")
+  const 안맞음 = 세우기({ ...태양,
+    combos: [{ action: 'discharge', trigger: 'charged', scaling: 'flat' },
+             { action: 'stockpile', trigger: 'boardEmpty', scaling: 'flat' }] });
+  check(S, '조건이 안 맞는 연계는 터지지 않는다 (전장이 비어야 쌓는 카드군)',
+    안맞음.피해 === 0, JSON.stringify(안맞음));
+
+  // ⓔ 🌐 PvP — 목록을 안 실으면 내 화면의 거울이 대표 하나만 돌린다 (규칙 172)
+  if (typeof PSS.slimTheme === 'function') {
+    const slim = PSS.slimTheme(태양);
+    check(S, 'PvP 전송에 연계 목록이 실린다',
+      Array.isArray(slim.combos) && slim.combos.length === 2, JSON.stringify(slim.combos));
+    check(S, '거울이 원본과 같은 연계를 읽는다',
+      JSON.stringify(AI.readThemeCombos(slim)) === JSON.stringify(AI.readThemeCombos(태양)),
+      JSON.stringify(AI.readThemeCombos(slim)));
+  }
+
+  BE.__test.reset();
+}
+
+// ============================================================
 // 🛡️ 본체 방어막은 **쌓이기만 하면 안 된다**  → DECISIONS #239
 // ============================================================
 // 유저 신고: *"본체에 방어막 주는 카드가 너무 op인데 방어막 때문에 죽질 않아. 그리고 본체는
@@ -5786,13 +5886,16 @@ function suiteChargeEconomy() {
     return;
   }
 
-  // ⓐ 순수 소비(discharge)는 **닫힌 형태로 옮긴다** — 죽이지 않는다 (규칙 292)
+  // ⓐ 순수 소비(discharge)는 죽이지 않는다 — **생산을 짝으로 붙인다** (#240이 #238을 대체).
+  //    유저의 [태양폭풍의 잔영]이 바로 이 모양이었다.
   const 옮김 = AI.demoteChargeAxes({ comboAction: 'discharge', comboTrigger: 'archetypePair', comboScaling: 'perCharge' });
-  check(S, 'discharge는 overload로 옮긴다 (컨셉을 버리지 않는다)',
-    옮김.comboAction === 'overload' && !!옮김.demoted, JSON.stringify(옮김));
-  // 옮긴 뒤에는 overload가 잔고를 만드므로 perCharge가 **살아난다**
-  check(S, '옮긴 뒤에는 perCharge를 내리지 않는다 (overload가 충전한다)',
-    옮김.comboScaling === 'perCharge', 옮김.comboScaling);
+  check(S, 'discharge 카드군에는 stockpile이 붙는다 (컨셉을 버리지 않는다)',
+    !!옮김.demoted && 옮김.combos.some(c => c.action === 'stockpile')
+      && 옮김.combos.some(c => c.action === 'discharge'), JSON.stringify(옮김.combos));
+  // 🐛 짝을 **먼저** 붙여야 한다 — 뒤에 붙이면 살릴 수 있던 `perCharge`를 이미 내려 버린 뒤다
+  check(S, '짝을 붙인 뒤라 perCharge가 살아 있다',
+    (옮김.combos.find(c => c.action === 'discharge') || {}).scaling === 'perCharge',
+    JSON.stringify(옮김.combos));
 
   // ⓑ 잔고를 만들지 못하는 액션에서는 충전을 **읽는** 축을 내린다
   const 내림 = AI.demoteChargeAxes({ comboAction: 'chainDamage', comboTrigger: 'charged', comboScaling: 'perCharge' });
@@ -5800,11 +5903,17 @@ function suiteChargeEconomy() {
   check(S, '충전을 안 쌓는 액션이면 perCharge → flat', 내림.comboScaling === 'flat', 내림.comboScaling);
 
   // ⓒ 쌓는 액션은 그대로 둔다 (음성 통제 — 멀쩡한 카드군을 건드리면 안 된다)
-  const 그대로 = AI.demoteChargeAxes({ comboAction: 'stockpile', comboTrigger: 'charged', comboScaling: 'perCharge' });
+  const 그대로 = AI.demoteChargeAxes({ comboAction: 'stockpile', comboTrigger: 'always', comboScaling: 'perCharge' });
   check(S, 'stockpile 카드군은 건드리지 않는다',
-    !그대로.demoted && 그대로.comboTrigger === 'charged' && 그대로.comboScaling === 'perCharge', JSON.stringify(그대로));
-  const 과부하 = AI.demoteChargeAxes({ comboAction: 'overload', comboTrigger: 'charged', comboScaling: 'perCharge' });
+    !그대로.demoted && 그대로.comboTrigger === 'always' && 그대로.comboScaling === 'perCharge', JSON.stringify(그대로));
+  const 과부하 = AI.demoteChargeAxes({ comboAction: 'overload', comboTrigger: 'always', comboScaling: 'perCharge' });
   check(S, 'overload 카드군도 건드리지 않는다', !과부하.demoted, JSON.stringify(과부하));
+
+  // ⓒ-2 🔁 **쌓는 연계가 "쌓였을 때"를 조건으로 가지면 영영 시작하지 못한다** (DECISIONS #240).
+  //     잔고를 만들려면 먼저 잔고가 있어야 하는 꼴이다 — 조건이 자기 자신을 막는다.
+  const 부트 = AI.demoteChargeAxes({ comboAction: 'stockpile', comboTrigger: 'charged', comboScaling: 'flat' });
+  check(S, '쌓는 연계의 charged 조건은 풀어 준다 (부트스트랩)',
+    !!부트.demoted && 부트.comboTrigger === 'always', JSON.stringify(부트));
 
   // ⓓ 🔧 **실제로 연계가 터지는가** — 유저가 본 그 카드군을 그대로 세워 잰다 (규칙 175)
   //    ⚠️ `runArchetypeCombo`의 3번째 인자는 **게임 뷰**(`playerMinions`를 가진 것)이지
@@ -7470,7 +7579,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
@@ -8918,8 +9027,9 @@ async function suiteEffectRequests() {
         const 적힌것 = JSON.stringify(out || []);
         check(S, '부팅 정산이 못 쓰는 **다양성** 축을 찾아낸다',
           /keywordVariety/.test(적힌것), 적힌것.slice(0, 200));
-        check(S, '부팅 정산이 못 쓰는 **충전** 축을 찾아낸다 (#238)',
-          /discharge/.test(적힌것) && /overload/.test(적힌것), 적힌것.slice(0, 260));
+        // #240 이후: 소비만 있는 카드군은 **stockpile을 짝으로 받는다**(옛 동작은 overload 전환)
+        check(S, '부팅 정산이 못 쓰는 **충전** 축을 찾아낸다 (#238·#240)',
+          /stockpile/.test(적힌것) || /overload/.test(적힌것), 적힌것.slice(0, 300));
       } finally {
         // 🧹 시험 카드군이 섞였으면 걷어낸다 (규칙 122·134)
         state.archetypesList = (원래 || []).filter(a => !/^시험 /.test(a.name || ''));

@@ -146,7 +146,7 @@ export function coerceCardElement(theme, requestedElement) {
  * 🐛 예전엔 { player: 7, boss: 5 }로 보스만 작았다. 양 진영 한 값 — battle-rules.js가 단일 소스.
  *    (이 파일은 원래 import가 없어 순환 걱정이 없는 상수 모듈만 끌어온다)
  */
-import { HAND_CAP as HAND_LIMIT, SLOT_CAP, countUnits } from './battle-rules.js';
+import { HAND_CAP as HAND_LIMIT, SLOT_CAP, countUnits, CHARGED_THRESHOLD } from './battle-rules.js';
 export const HAND_CAP = { player: HAND_LIMIT, boss: HAND_LIMIT };
 
 /** `deckLow` 조건의 기준. 덱이 이만큼 남으면 "막바지"다. */
@@ -502,10 +502,15 @@ export const COMBO_TRIGGERS = {
   },
   // ⚡ 충전이 쌓였을 때만 (DECISIONS #154). `stockpile`이 쌓은 것을 조건으로 읽는다 —
   //    액션끼리 자원을 주고받는 고리다.
+  // ⚡ 🐛 **문턱이 1이면 은행이 안 찬다** (DECISIONS #240). 카드군이 연계를 하나만 가질 때는
+  //    `stockpile`과 `charged`가 서로 다른 카드군에 있었으니 1로도 뜻이 있었다. 그런데 한
+  //    카드군이 생산과 소비를 함께 갖게 되자(#240) "1 쌓고 바로 터뜨리기"가 매 턴 반복돼
+  //    **언제 터뜨릴지 고르는** 재미(#154)가 통째로 사라졌다 — 실측: 매 턴 1충전 3 피해.
+  //    문턱은 `OVERLOAD_THRESHOLD`(과부하가 터지는 값)에서 **유도**한다 (규칙 70).
   charged: {
-    label: '충전이 쌓였을 때',
-    desc: '이 카드군의 충전이 1 이상일 때만 (stockpile이 쌓는다)',
-    test: (ctx) => chargeOf(ctx) >= 1
+    label: `충전이 ${CHARGED_THRESHOLD} 이상 쌓였을 때`,
+    desc: `이 카드군의 충전이 ${CHARGED_THRESHOLD} 이상일 때만 (stockpile이 쌓는다)`,
+    test: (ctx) => chargeOf(ctx) >= CHARGED_THRESHOLD
   }
 };
 
@@ -796,6 +801,68 @@ export function demoteKeywordVarietyAxes(theme = {}) {
 }
 
 /**
+ * 🎭 **이 카드군이 가진 연계들.** 하나일 수도 여럿일 수도 있다. (DECISIONS #240)
+ *
+ * 유저 지적: *"아니 하나 말고 여러 개 갖는 걸 허용하면 되잖아."* — 맞다. #238에서 `discharge`
+ * 카드군이 죽은 이유는 **한 카드군이 연계를 하나만 가질 수 있어서** 생산과 소비를 함께 담지
+ * 못했기 때문이다. 축을 내리는 것보다 그릇을 넓히는 쪽이 옳다.
+ *
+ * 저장 모양은 `keyword`/`keywords`·`element`/`elements`와 **같은 패턴**이다 (규칙 206):
+ * 평평한 `comboAction`/`comboTrigger`/`comboScaling`이 **대표(첫째)**이고, `combos`가 목록이다.
+ * 옛 카드군은 `combos`가 없으므로 평평한 필드에서 한 칸짜리 목록을 만든다.
+ *
+ * ⚠️ **읽기는 여기 한 곳이다.** `theme.comboAction`을 직접 읽으면 다중 연계 카드군에서
+ *    첫째만 보게 된다 (규칙 116·206이 종족·키워드에서 이미 겪은 그것).
+ * ⚠️ 대표는 늘 첫째다 — 어긋나면 화면과 규칙이 갈린다.
+ *
+ * @returns {Array<{action, trigger, scaling}>} 최소 1칸. 못 쓰는 액션은 걸러진다.
+ */
+export function readThemeCombos(theme = {}) {
+  const 만들기 = (a, t, s) => ({
+    action: a,
+    trigger: normalizeTrigger(t),
+    scaling: normalizeScaling(s)
+  });
+  const list = Array.isArray(theme.combos) ? theme.combos : null;
+  const out = [];
+  if (list) {
+    for (const c of list) {
+      if (!c) continue;
+      const a = typeof c === 'string' ? c : c.action;
+      if (!a) continue;
+      out.push(만들기(a, (c && c.trigger) || 'always', (c && c.scaling) || 'flat'));
+    }
+  }
+  if (out.length === 0) {
+    out.push(만들기(theme.comboAction || (theme.synergy && theme.synergy.type),
+      theme.comboTrigger, theme.comboScaling));
+  }
+  // 같은 액션을 두 번 담지 않는다 — 같은 일을 두 번 하는 것은 축이 아니라 배수다(규칙 169)
+  const 본것 = new Set();
+  return out.filter(c => c.action && !본것.has(c.action) && 본것.add(c.action))
+            .slice(0, MAX_THEME_COMBOS);
+}
+
+/**
+ * 한 카드군이 가질 수 있는 연계 수 상한.
+ * ⚠️ 늘리기 전에 생각할 것: 조건이 맞는 것이 **전부** 터지므로, 늘리면 한 번의 발동이
+ *    하는 일이 늘어난다. 위력은 `comboCountMult`가 깎지만 **복잡도는 안 깎인다.**
+ */
+export const MAX_THEME_COMBOS = 3;
+
+/**
+ * ⚖️ 연계가 여럿일 때 **각각의 위력 배수** (DECISIONS #240).
+ *
+ * 조건이 맞는 것이 전부 터지므로, 안 깎으면 연계를 많이 단 카드군이 그냥 강해진다.
+ * ⚠️ 조건이 **진짜 제약**이라는 점은 인정한다 — 그래서 반으로 자르지는 않는다.
+ *    둘이면 각 80%, 셋이면 각 65%다 (합계 1.6 / 1.95 — 늘수록 이득이 줄어든다).
+ */
+export function comboCountMult(n) {
+  if (!(n > 1)) return 1;
+  return n === 2 ? 0.8 : 0.65;
+}
+
+/**
  * ⚡ **충전 경제가 성립하는가** — 잔고를 만드는 액션이 있어야 쓰는 축이 산다. (DECISIONS #238)
  *
  * 🐛 유저 카드군 [태양폭풍의 잔영]이 `discharge`(충전을 **쓰기만** 한다) + `perCharge`였다.
@@ -821,26 +888,54 @@ const CHARGE_PRODUCERS = new Set(['stockpile', 'overload']);
  *    조건·비례는 액션을 고친 **다음에** 판정한다.
  */
 export function demoteChargeAxes(theme = {}) {
-  const action = String(theme.comboAction || '');
-  const trigger = normalizeTrigger(theme.comboTrigger);
-  const scaling = normalizeScaling(theme.comboScaling);
-
+  const combos = readThemeCombos(theme);
   const 바뀐것 = [];
-  let a = action, t = trigger, s = scaling;
 
-  // ① 순수 소비 액션은 잔고를 만들지 못한다 → 닫힌 형태로 옮긴다
-  if (a === 'discharge') {
-    a = 'overload';
-    바뀐것.push('연계 discharge → overload (스스로 충전한다)');
+  // ⚡ **카드군 전체에** 잔고를 만드는 연계가 하나라도 있으면 소비·조건·비례가 전부 산다.
+  //    (DECISIONS #240) 🐛 예전엔 연계가 하나뿐이라 `stockpile`과 `discharge`를 함께 담을 수
+  //    없었고, 그래서 `discharge`를 `overload`로 **옮겨야만** 했다. 이제 그릇이 넓어졌으므로
+  //    둘을 함께 가진 카드군은 **그대로 둔다** — 그게 유저가 원한 모양이다.
+  // ⚠️ **순서가 중요하다.** 짝을 먼저 붙이고, 그 결과로 "잔고가 생기는가"를 판정해야 한다.
+  //    🐛 반대로 하면 `perCharge`를 먼저 내려 버린 뒤에 생산을 붙여, 살릴 수 있던 축을
+  //       죽인 채로 남는다 (실측으로 유저 카드군이 그렇게 flat이 됐다).
+  let 고친것 = combos.slice();
+
+  // ① 🔗 **소비만 있으면 생산을 붙여 준다** (DECISIONS #240).
+  //    유저 지적: *"하나 말고 여러 개 갖는 걸 허용하면 되잖아."* — 축을 내리거나 다른 액션으로
+  //    바꾸는 것보다 **모자란 쪽을 채우는** 것이 카드군의 컨셉을 그대로 지킨다(규칙 292의 한 걸음 앞).
+  //    쌓는 쪽은 `always`여야 시작할 수 있고(아래 ②와 같은 사정), 소비는 자기 조건을 지킨다.
+  const 소비만 = 고친것.some(c => c.action === 'discharge')
+    && !고친것.some(c => CHARGE_PRODUCERS.has(c.action));
+  if (소비만 && 고친것.length < MAX_THEME_COMBOS) {
+    고친것.unshift({ action: 'stockpile', trigger: 'always', scaling: 'flat' });
+    바뀐것.push('충전을 쌓는 연계(stockpile)를 짝으로 붙였습니다');
+  } else if (소비만) {
+    // 자리가 없으면 닫힌 형태로 옮긴다 (규칙 292 — 죽이기 전에 옮길 곳을 본다)
+    고친것 = 고친것.map(c => (c.action === 'discharge' ? { ...c, action: 'overload' } : c));
+    바뀐것.push('연계 discharge → overload (자리가 없어 닫힌 형태로)');
   }
-  // ② 액션을 고친 뒤에도 잔고를 만들지 못하면, 충전을 **읽는** 축이 영원히 빈손이다
-  const 잔고있나 = CHARGE_PRODUCERS.has(a);
-  if (!잔고있나 && t === 'charged') { t = 'always'; 바뀐것.push('발동조건 charged → always'); }
-  if (!잔고있나 && s === 'perCharge') { s = 'flat'; 바뀐것.push('증가방식 perCharge → flat'); }
 
-  if (!바뀐것.length) return { comboAction: a, comboTrigger: t, comboScaling: s };
-  return { comboAction: a, comboTrigger: t, comboScaling: s,
-           demoted: `충전을 쌓는 액션이 없어 축을 고쳤습니다 (${바뀐것.join(', ')})` };
+  const 생산있나 = 고친것.some(c => CHARGE_PRODUCERS.has(c.action));
+  고친것 = 고친것.map(c => {
+    let { action, trigger, scaling } = c;
+    // ② **쌓는 연계가 "충전이 쌓였을 때"를 조건으로 가지면 영영 시작하지 못한다.**
+    //    잔고를 만들려면 먼저 잔고가 있어야 하는 꼴이다 — 부트스트랩이 안 된다.
+    //    (#196·#238과 같은 모양: 조건이 자기 자신을 막는다)
+    if (CHARGE_PRODUCERS.has(action) && trigger === 'charged') {
+      trigger = 'always';
+      바뀐것.push(`발동조건 charged → always (${action}은 잔고를 **만드는** 쪽이라 스스로를 막는다)`);
+    }
+    // ③ 그래도 잔고가 없으면 충전을 **읽는** 축이 영원히 빈손이다
+    if (!생산있나 && trigger === 'charged') { trigger = 'always'; 바뀐것.push('발동조건 charged → always'); }
+    if (!생산있나 && scaling === 'perCharge') { scaling = 'flat'; 바뀐것.push('증가방식 perCharge → flat'); }
+    return { action, trigger, scaling };
+  });
+
+  // 대표(첫째)는 평평한 필드로도 돌려준다 — 호출부·저장 호환 (규칙 206)
+  const 대표 = 고친것[0] || { action: theme.comboAction, trigger: 'always', scaling: 'flat' };
+  const out = { combos: 고친것, comboAction: 대표.action, comboTrigger: 대표.trigger, comboScaling: 대표.scaling };
+  if (!바뀐것.length) return out;
+  return { ...out, demoted: `충전을 쌓는 연계가 없어 축을 고쳤습니다 (${바뀐것.join(', ')})` };
 }
 
 /** 발동 조건 판정 */
