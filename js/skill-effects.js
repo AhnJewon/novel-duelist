@@ -689,12 +689,3 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
   }
 }
 
-/**
- * 상태이상 부여 + 표준 로그. 보스/플레이어 양쪽에서 쓴다.
- */
-export function applyStatusWithLog(statuses, type, turns, value, { addBattleLog, targetLabel = '보스' }) {
-  const applied = applyStatus(statuses, type, turns, value);
-  if (!applied) return null;
-  addBattleLog(`<span class="text-yellow-400">⚡ ${targetLabel}에게 [${type}] 상태이상 부여! (${applied.turns}턴)</span>`);
-  return applied;
-}

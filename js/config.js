@@ -15,14 +15,6 @@ import { targetCostMultiplier, readTargetSpec, MAX_TARGET_COUNT, TARGET_SCOPES, 
          HP_TARGETS, readHpTarget, hpTargetCostMultiplier,
          DAMAGE_TARGETS, readDamageTarget, damageTargetCostMultiplier } from './effect-targets.js';
 
-export const ELEMENT_SVG_ART = {
-  fire: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="%23ea580c"/><stop offset="60%" stop-color="%23991b1b"/><stop offset="100%" stop-color="%231a0505"/></radialGradient></defs><rect width="400" height="400" fill="url(%23g)"/><circle cx="200" cy="200" r="90" fill="%23fef08a" opacity="0.25"/><text x="200" y="240" font-size="110" text-anchor="middle">🔥</text></svg>`,
-  water: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="%2338bdf8"/><stop offset="60%" stop-color="%230369a1"/><stop offset="100%" stop-color="%23041926"/></radialGradient></defs><rect width="400" height="400" fill="url(%23g)"/><circle cx="200" cy="200" r="90" fill="%23e0f2fe" opacity="0.25"/><text x="200" y="240" font-size="110" text-anchor="middle">💧</text></svg>`,
-  lightning: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="%23facc15"/><stop offset="60%" stop-color="%23a16207"/><stop offset="100%" stop-color="%231c1202"/></radialGradient></defs><rect width="400" height="400" fill="url(%23g)"/><circle cx="200" cy="200" r="90" fill="%23fef9c3" opacity="0.25"/><text x="200" y="240" font-size="110" text-anchor="middle">⚡</text></svg>`,
-  holy: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="%23fef08a"/><stop offset="60%" stop-color="%23d97706"/><stop offset="100%" stop-color="%23261202"/></radialGradient></defs><rect width="400" height="400" fill="url(%23g)"/><circle cx="200" cy="200" r="90" fill="%23ffffff" opacity="0.3"/><text x="200" y="240" font-size="110" text-anchor="middle">✨</text></svg>`,
-  dark: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="%23a855f7"/><stop offset="60%" stop-color="%23581c87"/><stop offset="100%" stop-color="%230d0417"/></radialGradient></defs><rect width="400" height="400" fill="url(%23g)"/><circle cx="200" cy="200" r="90" fill="%23f3e8ff" opacity="0.25"/><text x="200" y="240" font-size="110" text-anchor="middle">🌑</text></svg>`,
-  nature: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="%2334d399"/><stop offset="60%" stop-color="%23047857"/><stop offset="100%" stop-color="%23021a14"/></radialGradient></defs><rect width="400" height="400" fill="url(%23g)"/><circle cx="200" cy="200" r="90" fill="%23dcfce7" opacity="0.25"/><text x="200" y="240" font-size="110" text-anchor="middle">🌿</text></svg>`
-};
 
 export const ELEMENT_CONFIG = {
   fire: { name: '불', icon: '🔥', text: 'text-red-400', border: 'border-red-500/80', badge: 'bg-red-950/90 text-red-200 border-red-500', glow: 'shadow-red-500/40', bg: 'from-amber-950/90 via-red-950/80 to-black' },
@@ -1075,108 +1067,6 @@ export function enforcePowerBudget(cardData, skill) {
   return { skill: out, cost, attack: atk, hp, defense: def, removed, costRaised, costLowered, trimmedValues, powerDebt: 0 };
 }
 
-// 🛡️ 카드 데이터 정수화 및 등급별 엄격한 밸런스 클램핑 처리기 (% 표기 완전 제거)
-/**
- * 설명문의 숫자를 스킬의 **실제 값**과 일치시킨다.
- *
- * LLM은 "200 피해"처럼 마음대로 큰 수를 쓴다. 수치는 클램프되지만 설명문은
- * 그대로 남아 카드가 거짓말을 하게 된다. 여기서 뒤늦게 맞춰준다.
- *
- * ⚠️ 피해·방어막·회복 **단어에 바로 붙은 숫자만** 바꾼다.
- *    "체력 35 이하일 때" 같은 조건문의 숫자까지 건드리면 효과 설명이 망가진다.
- */
-/**
- * @param cardData 있으면 설명문의 "N 공격" 같은 **스탯 수치**도 맞춘다.
- *   🐛 예전에는 스킬 수치만 맞췄다. 그래서 폴백 생성기가 쓴
- *      "암흑 마력을 실어 15 공격을 가합니다"가 예산이 공격력을 11로 깎은 뒤에도
- *      15로 남았다 (실측으로 발견). 카드에 적힌 수치와 실제가 달랐다.
- */
-export function syncDescriptionNumbers(desc, skill, cardData = null) {
-  let out = String(desc || '');
-
-  // ⚠️ `%`가 붙은 숫자는 건드리지 않는다.
-  //    "피해를 50% 줄인다"의 50은 피해량이 아니라 **비율**이다.
-  //    바꿔버리면 "피해를 24% 줄인다"처럼 엉뚱한 뜻이 된다.
-  // ⚠️ 숫자와 명사 사이에 **조사가 낀다**: "15를 회복", "20의 피해", "10만큼 회복"
-  //    이걸 허용하지 않으면 조사가 붙은 순간 동기화가 통째로 실패한다.
-  const JOSA = '(?:\\s*(?:을|를|이|가|의|만큼|정도)?)';
-  // 🐛 연타(multiHit)는 **총량**을 써야 한다. 여기만 개별 타격값(skill.damage)을
-  //    쓰고 있어서, "12씩 3연타로 총 36 피해"를 "총 12 피해"로 고쳐 썼다.
-  //    describeSkillFromData와 card-validator는 둘 다 총량을 쓴다 — 여기가 어긋났다.
-  const totalDamage = skill.multiHit > 1 ? skill.damage * skill.multiHit : skill.damage;
-
-  // ⚠️ 숫자 뒤 경계는 `(?![\d%])`로 잡는다.
-  //    🐛 예전에는 `(?!\s*%)`였다. 정규식은 되추적하므로 "30%"에서 "30"이 막히면
-  //       **"3"으로 물러나 매치**된다. 실측: "상대 체력 30% 이하면 처형"이
-  //       "상대 체력 +3 이하면 처형"으로 깨졌다. 비율이 통째로 망가진다.
-  const NOT_NUM_OR_PCT = '(?![\\d%])';
-
-  const rules = [
-    [totalDamage, new RegExp(`(\\d+)${NOT_NUM_OR_PCT}(${JOSA}\\s*(?:추가\\s*)?(?:고정\\s*)?(?:피해|데미지|damage))`, 'gi')],
-    [skill.shield, new RegExp(`(\\d+)${NOT_NUM_OR_PCT}(${JOSA}\\s*(?:방어막|실드|보호막|shield))`, 'gi')],
-    [skill.heal,   new RegExp(`(\\d+)${NOT_NUM_OR_PCT}(${JOSA}\\s*(?:회복|치유|heal))`, 'gi')],
-    // 🐛 드로우·마나 수급이 빠져 있었다. 예산이 값을 깎아 drawCards가 3→1이
-    //    되어도 설명문은 "카드 3장을 뽑는다"로 남았다. 카드가 거짓말을 한다.
-    //    ⚠️ "카드 3장" / "3장의 카드" 두 어순을 모두 본다.
-    [skill.drawCards, new RegExp(`(\\d+)${NOT_NUM_OR_PCT}(\\s*장)`, 'gi')],
-    [skill.manaGain,  new RegExp(`(\\d+)${NOT_NUM_OR_PCT}(${JOSA}\\s*(?:마나|mana))`, 'gi')]
-  ];
-
-  // 🗡️ 연타 표기는 엔진이 "N씩 M연타(총 T)" 형태로 쓴다.
-  //    🐛 위 규칙은 `숫자 + 조사 + 피해`만 보므로 괄호가 끼면 못 잡았다.
-  //       그래서 **엔진이 자기가 만든 문장을 동기화하지 못했다** —
-  //       등급 하한이 피해를 8→18로 올려도 문장은 "8씩 3연타(총 24)"로 남았다.
-  if (skill.multiHit > 1 && skill.damage > 0) {
-    out = out.replace(/(\d+)\s*씩\s*(\d+)\s*연타\s*\(\s*총\s*(\d+)\s*\)/g,
-      () => `${skill.damage}씩 ${skill.multiHit}연타(총 ${skill.damage * skill.multiHit})`);
-  }
-
-  for (const [value, re] of rules) {
-    if (!Number.isFinite(value) || value <= 0) continue;
-    out = out.replace(re, (_m, _num, tail) => `${value}${tail}`);
-  }
-
-  // 어순이 뒤집힌 표기도 있다: "방어막 99를 얻는다", "체력 15 회복", "방어막 +12"
-  // 위 규칙은 `숫자 + 명사`만 잡으므로 `명사 + 숫자`도 따로 본다.
-  // ⚠️ `+`를 허용해야 한다. 🐛 엔진이 스스로 "본체 방어막 +12"라고 쓰는데
-  //    규칙이 `+`를 몰라서 **자기가 만든 문장을 동기화하지 못했다**
-  //    (등급 하한이 방어막을 16으로 올려도 문장은 12로 남았다).
-  const reverse = [
-    [totalDamage, new RegExp(`((?:피해|데미지)\\s*\\+?\\s*)(\\d+)${NOT_NUM_OR_PCT}`, 'gi')],
-    [skill.shield, new RegExp(`((?:방어막|실드|보호막)\\s*\\+?\\s*)(\\d+)${NOT_NUM_OR_PCT}`, 'gi')],
-    [skill.heal,   new RegExp(`((?:체력)\\s*\\+?\\s*)(\\d+)${NOT_NUM_OR_PCT}`, 'gi')],
-    [skill.drawCards, /((?:카드)\s*)(\d+)(?=\s*장)/gi],
-    [skill.manaGain,  new RegExp(`((?:마나)\\s*\\+?\\s*)(\\d+)${NOT_NUM_OR_PCT}`, 'gi')]
-  ];
-  for (const [value, re] of reverse) {
-    if (!Number.isFinite(value) || value <= 0) continue;
-    out = out.replace(re, (_m, head) => `${head}${value}`);
-  }
-
-  // 🗡️ 스탯 수치 동기화 — "15 공격을 가합니다" 같은 문장.
-  //    예산이 공격력을 깎으면 이 숫자도 따라가야 한다.
-  if (cardData) {
-    const statRules = [
-      [parseInt(cardData.attack) || 0, new RegExp(`(\\d+)${NOT_NUM_OR_PCT}(${JOSA}\\s*공격)`, 'gi')],
-      [parseInt(cardData.attack) || 0, new RegExp(`((?:공격력)\\s*\\+?\\s*)(\\d+)${NOT_NUM_OR_PCT}`, 'gi')]
-    ];
-    for (const [value, re] of statRules) {
-      if (!(value > 0)) continue;
-      out = out.replace(re, (m, a, b) => (/^\d+$/.test(a) ? `${value}${b}` : `${a}${value}`));
-    }
-  }
-
-  // 위 규칙에 안 걸린 비상식적인 큰 수는 남겨두면 오해를 부른다.
-  // (예: "적 방어막을 100 무시하고") — 세 자리 이상은 두 자리로 눌러 표기만 정리한다.
-  // ⚠️ %가 붙은 숫자는 비율이므로 건드리지 않는다
-  //    ("100% 무효"가 "10% 무효"로 바뀌면 뜻이 완전히 달라진다)
-  out = out.replace(/\b(\d{3,})\b(?![\d%])/g, (m) => {
-    const n = parseInt(m, 10);
-    return String(Math.min(99, Math.max(1, Math.round(n / 10))));
-  });
-
-  return out;
-}
 
 /**
  * 설명문의 "체력"이 **플레이어 본체**임을 못박는다.

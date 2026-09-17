@@ -47,12 +47,6 @@ export function moveArenaTo(where) {
   return true;
 }
 
-/** 지금 전장이 어느 탭에 있는지 */
-export function arenaLocation() {
-  const node = arena();
-  if (!node || !node.parentElement) return null;
-  return node.parentElement.id === PVP_SLOT ? 'pvp' : 'pve';
-}
 
 /**
  * 전장의 "보스" 표현을 모드에 맞게 바꾼다.

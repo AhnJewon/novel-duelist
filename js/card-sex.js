@@ -158,10 +158,6 @@ export function canBeHost(card) {
   return isLivingBody(card);
 }
 
-/** 화면에 보일 한 낱말. 유저에게 필요한 것은 4분류가 아니라 이것뿐이다. */
-export function describeHostability(card) {
-  return canBeHost(card) ? HOST_LABELS.host.name : HOST_LABELS.immune.name;
-}
 
 /**
  * 카드에 찍을 몸 뱃지. **유저에게는 4분류가 아니라 한 낱말만** 보인다 —
@@ -189,11 +185,6 @@ export const HOST_LABELS = {
   immune: { name: '숙주 불가', icon: '⊘' }
 };
 
-/** 성인 팩 등에서 4분류를 그대로 보여줄 때 */
-export function describeCardSex(card) {
-  const spec = CARD_SEXES[readCardSex(card)];
-  return spec ? `${spec.icon} ${spec.name}` : '';
-}
 
 /**
  * 그림에 실을 성별 태그.

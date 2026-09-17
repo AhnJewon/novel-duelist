@@ -725,11 +725,3 @@ export function composeImagePrompt({ artists = [], body = '', flavorTags = [] } 
   return out.join(', ');
 }
 
-/**
- * 하위 호환 래퍼 — 프롬프트 문자열만 필요할 때.
- * 네거티브까지 쓰려면 expandTagsDetailed를 쓰세요.
- */
-export async function expandTags(seeds, element = 'fire', cardType = 'unit', targetLength = 28) {
-  const { prompt } = await expandTagsDetailed(seeds, element, cardType, targetLength);
-  return prompt;
-}

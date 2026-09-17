@@ -6,17 +6,7 @@
 
 export const $ = (id) => document.getElementById(id);
 
-export function setText(id, text) {
-  const el = $(id);
-  if (el) el.innerText = text;
-  return el;
-}
 
-export function setHtml(id, html) {
-  const el = $(id);
-  if (el) el.innerHTML = html;
-  return el;
-}
 
 // HTML 본문에 값을 넣을 때
 export function escapeHtml(value) {
@@ -40,22 +30,5 @@ export function escapeJsString(value) {
     .replace(/[\r\n]+/g, ' ');
 }
 
-export function openModal(id) {
-  const modal = $(id);
-  if (!modal) return null;
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
-  return modal;
-}
 
-export function closeModal(id) {
-  const modal = $(id);
-  if (!modal) return null;
-  modal.classList.add('hidden');
-  modal.classList.remove('flex');
-  return modal;
-}
 
-export function refreshIcons() {
-  if (window.lucide) window.lucide.createIcons();
-}

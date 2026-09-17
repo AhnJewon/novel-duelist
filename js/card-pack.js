@@ -3,12 +3,12 @@
 import { state, saveCardsToStorage, saveActiveDeckToStorage, saveSettingsToStorage, optimizeCardImage, MAX_DECK_SIZE } from './storage.js';
 import { createCardElement } from './card-renderer.js';
 import { audio } from './audio.js';
-import { rollRandomRarity, rollCardCost, RARITY_BALANCE_CAPS, RARITY_STYLE, ELEMENT_CONFIG, sanitizeAndClampCardData, buildStructurePassive, describeStructurePassive, normalizeStructurePassive } from './config.js';
+import { rollRandomRarity, RARITY_BALANCE_CAPS, RARITY_STYLE, ELEMENT_CONFIG, sanitizeAndClampCardData, buildStructurePassive, describeStructurePassive, normalizeStructurePassive } from './config.js';
 
 import { checkOllamaOnline, callOllamaChat, generateNovelAIImage } from './ai-service.js';
 import { createPromptSpec, recordUsedPrompt } from './image-prompt.js';   // 🖼️ 프롬프트 명세 (DECISIONS #120)
-import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
-import { registerNewArchetype, buildArchetypePayload, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
+import { buildVisualPromptFromCard } from './dan-tag-gen.js';
+import { registerNewArchetype, buildArchetypePayload, findMatchingArchetype, getRelevantArchetypesPrompt, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
 import { escapeHtml } from './dom-utils.js';
 import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
@@ -17,14 +17,14 @@ import { COMBO_TRIGGERS } from './archetype-identity.js';   // ⏳ 진화 조건
 import { readThemeKeywords, readArchetypeConcept, readSubKeywords } from './archetype-identity.js';   // 🔑 이름 키워드는 여러 개일 수 있다 (규칙 206) · 📝 자연어 설계 컨셉 (#183)
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
-import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
+import { coerceCardRaces, RACE_CONFIG, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
 import { activationCostEnum, activationCostGuide, isActivationCost } from './activation-cost.js';
 import { cardKeywordEnum } from './card-keywords.js';
 import { isCardSex } from './card-sex.js';        // ⚥ 성별 축 (DECISIONS #140)
 import { buildNamingRule, nameMatchesType, fixCardName, conceptTypeHint, retuneNameToElement, MAX_CARD_NAME_LEN, rollNameShape, ELEMENT_NAME_WORDS } from './card-naming.js';
-import { battleRng, seedBattleRng } from './rng.js';
-import { acquireCard, pickExistingCardForDuplicate, getCopies, getDust, MAX_CARD_COPIES } from './card-copies.js';
+import { battleRng } from './rng.js';
+import { acquireCard, pickExistingCardForDuplicate, getDust } from './card-copies.js';
 import { applyLlmDescription } from './card-describe.js';
 import { cardTypeRules, cardTypeVisualRule } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
@@ -36,7 +36,7 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollElementPolicy, rollElementSet, elementPolicyDirective,
          rollKeywordInName, keywordInNameDirective, subKeywordDirective, newArchetypeNameDirective } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
-import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
+import { registerNewRace } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { readProposedEffects } from './card-validator.js';   // 🗒️ 제안된 효과 읽기 (DECISIONS #191)
 import { recordEffectRequest } from './effect-requests.js';   // 🗒️ 미구현 효과 장부 (DECISIONS #186)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩

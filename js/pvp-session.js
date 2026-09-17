@@ -248,10 +248,3 @@ export function createPvpSession({ send, isHost = false, onStart = null, onFoeAc
   };
 }
 
-/** 로컬 테스트용 — 두 세션을 메모리에서 직접 연결한다 */
-export function createLoopbackPair({ onStartA, onStartB, onActionA, onActionB } = {}) {
-  let a, b;
-  a = createPvpSession({ send: (m) => b.receive(m), isHost: true, onStart: onStartA, onFoeAction: onActionA });
-  b = createPvpSession({ send: (m) => a.receive(m), isHost: false, onStart: onStartB, onFoeAction: onActionB });
-  return { a, b };
-}

@@ -11,11 +11,11 @@
 import { state } from './storage.js';
 import { callOllamaChat } from './ai-service.js';
 import {
-  resolveArchetype, resolveArchetypeAsync, compareArchetypeIdentity, stringSimilarity,
+  resolveArchetypeAsync, stringSimilarity,
   normalizeArchetypeName, sanitizeArchetypeKeyword,
   ARCHETYPE_SIM_STRONG
 } from './archetype-service.js';
-import { findSimilarArchetypes, EMBED_SIM_MERGE } from './embedding-service.js';
+import { findSimilarArchetypes } from './embedding-service.js';
 
 /**
  * 신규 카드군 후보와 겹칠 만한 기존 카드군을 찾는다.

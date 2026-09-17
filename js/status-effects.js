@@ -160,9 +160,6 @@ export function hasStatus(statuses, type) {
   return !!(statuses && statuses[type] && statuses[type].turns > 0);
 }
 
-export function getStatusValue(statuses, type) {
-  return hasStatus(statuses, type) ? (statuses[type].value || 0) : 0;
-}
 
 export function clearStatus(statuses, type) {
   if (statuses) delete statuses[type];
@@ -345,6 +342,3 @@ export function getForcedTargetRule(statuses) {
   return null;
 }
 
-export function hasForcedTarget(statuses) {
-  return !!getForcedTargetRule(statuses);
-}

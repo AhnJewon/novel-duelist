@@ -7,13 +7,13 @@ import { callOllamaChat, generateNovelAIImage, getLastImageRequest } from './ai-
 import { createPromptSpec, recordUsedPrompt } from './image-prompt.js';                        // 🖼️ 프롬프트 명세 (DECISIONS #120)
 import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (크롭 모달과 한 벌)
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
-import { findMatchingArchetype, registerNewArchetype, buildArchetypePayload, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName } from './archetype-service.js';
+import { findMatchingArchetype, registerNewArchetype, buildArchetypePayload, getRelevantArchetypesPrompt, enforceKeywordInName } from './archetype-service.js';
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
 import { comboStatusGuide, comboStatusEnum, comboTriggerEnum, comboScalingEnum, comboScopeEnum,
          comboTriggerGuide, comboScalingGuide, comboScopeGuide } from './archetype-identity.js';
-import { coerceCardRaces, RACE_CONFIG, RACE_KEYS, raceImageTags, MAX_RACES_PER_CARD, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
+import { coerceCardRaces, RACE_CONFIG, getAllowedRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { isCycleRole, CYCLE_ROLES } from './cycle-roles.js';   // 📜 유산 역할 (DECISIONS #107)
 import { isCardSex } from './card-sex.js';                     // ⚥ 성별 축 (DECISIONS #140)
 import { activationCostEnum, activationCostGuide, isActivationCost } from './activation-cost.js';
@@ -30,7 +30,7 @@ import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
-import { registerNewRace, racesForPrompt } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
+import { registerNewRace } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
 import { getDust, spendDust, dustForExcessPower } from './card-copies.js';
 
@@ -171,22 +171,6 @@ export function shuffleConceptInput() {
   }
 }
 
-export function cleanPromptTags(raw) {
-  if (!raw) return '';
-  let p = raw.trim();
-  const egMatch = p.match(/\(e\.g\.?,?\s*([^)]+)\)/i);
-  if (egMatch && egMatch[1]) {
-    p = egMatch[1];
-  }
-  p = p.replace(/^(High quality English Danbooru tags|English Danbooru tags|Danbooru tags|Tags|Prompt|Visual tags)[^:]*:\s*/i, '');
-  p = p.replace(/^High quality [^,]+,\s*/i, '');
-  p = p.replace(/^e\.g\.?,?\s*/i, '');
-  p = p.replace(/^Danbooru tags for [^,]+,\s*/i, '');
-  p = p.replace(/[\(\)]/g, '');
-  p = p.replace(/_/g, ' '); // ⚡ NovelAI 규격: 언더스코어를 스페이스로 변환
-  p = p.replace(/^[^a-zA-Z0-9 ]+/g, '').replace(/^[, ]+/, '').trim();
-  return p;
-}
 
 export function setForgeType(type) {
   currentForgeCardType = type;

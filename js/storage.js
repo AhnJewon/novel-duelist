@@ -93,7 +93,6 @@ const STARTER_V1_TEXT = {
 
 // 덱 규칙. 중복을 허용하되 같은 카드는 MAX_COPIES까지만 (유희왕식 3장 제한)
 export const MAX_DECK_SIZE = 20;
-export const MIN_DECK_SIZE = 4;
 export const RECOMMENDED_DECK_SIZE = 16;
 export const MAX_COPIES_PER_CARD = 3;
 

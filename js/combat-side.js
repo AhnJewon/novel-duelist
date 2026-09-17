@@ -43,13 +43,7 @@ export function setBattleMode(mode) {
   return _mode;
 }
 
-export function getBattleMode() {
-  return _mode;
-}
 
-export function modeConfig() {
-  return BATTLE_MODES[_mode] || BATTLE_MODES.pve;
-}
 
 export function isPvp() {
   return _mode === 'pvp';

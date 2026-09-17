@@ -30,10 +30,6 @@ export function isFlavorActive() {
   return !!_pack && _enabled;
 }
 
-/** 적용 중인 팩의 이름 (없으면 null) */
-export function flavorPackName() {
-  return isFlavorActive() ? (_pack.label || _pack.id || 'local') : null;
-}
 
 /**
  * 규칙 텍스트의 낱말을 팩 사전으로 바꾼다.

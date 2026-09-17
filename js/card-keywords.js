@@ -145,7 +145,3 @@ export function readFusionMaterials(card) {
   return out;
 }
 
-/** 이 카드가 합체 소환을 요구하는가 */
-export function needsFusion(card) {
-  return readFusionMaterials(card).length > 0;
-}

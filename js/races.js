@@ -145,10 +145,3 @@ export function describeRaces(card) {
   return list.map(k => `${RACE_CONFIG[k].icon} ${RACE_CONFIG[k].name}`).join(' · ');
 }
 
-/** 두 카드가 종족을 공유하는가 — 연계 판정의 바닥 */
-export function sharesRace(a, b) {
-  const ra = readRaces(a);
-  if (ra.length === 0) return false;
-  const rb = readRaces(b);
-  return ra.some(x => rb.includes(x));
-}

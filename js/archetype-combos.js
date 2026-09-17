@@ -1203,7 +1203,3 @@ export function runArchetypeCombo(theme, card, game, helpers) {
   }
 }
 
-// 상태이상 부여를 status-effects 모듈로 위임하는 표준 헬퍼
-export function makeStatusSetter(statusState) {
-  return (type, turns, value) => applyStatus(statusState, type, turns, value);
-}

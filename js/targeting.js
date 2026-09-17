@@ -15,7 +15,6 @@ let _mode = null;   // { kind, valid:Set<string>, onPick, onCancel, hint }
 
 /** 지금 대상 선택 중인가 */
 export function isTargeting() { return !!_mode; }
-export function targetingKind() { return _mode ? _mode.kind : null; }
 
 /**
  * 대상 선택 시작.

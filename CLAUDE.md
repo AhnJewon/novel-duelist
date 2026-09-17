@@ -205,8 +205,11 @@ await A.runAll({ only: ['카드팩 추첨', '효과 요청 장부'] });
     총량(damage × multiHit)으로 값을 냅니다. 이중 청구가 됩니다.
     → [DECISIONS #70](docs/DECISIONS.md)
 
-24. **효과 수치를 깎는 코드를 추가하면 `syncDescriptionNumbers`도 다시 돌리세요.**
+24. **효과 수치를 깎으면 설명문을 `describeSkillFromData`로 다시 쓰세요.**
     안 하면 카드에 28이라 적혀 있는데 20이 들어갑니다.
+    📜 예전엔 `syncDescriptionNumbers`(산문의 숫자만 갈아 끼우기)를 돌리라고 적혀 있었지만,
+       규칙 82·83이 산문 수리를 걷어낸 뒤 **아무도 부르지 않는 함수**로 남아 있다가 삭제됐습니다.
+       규칙 텍스트는 이제 `describeSkillFromData`가 **다시 만듭니다** (DECISIONS #223).
     → [DECISIONS #70](docs/DECISIONS.md)
 
 25. **소환수 상태이상을 두 곳에서 소모하지 마세요.** `tickMinionStatuses()`가

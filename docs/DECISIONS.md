@@ -10161,3 +10161,34 @@ const raw = await generateNovelAIImage({ prompt: seeds, ... });          // ← 
 `state._effectiveLlmModel`은 **첫 호출 전까지 비어 있다.** 그래서 세션 첫 팩의 슬롯 0은
 여전히 stale한 `settings.llmModel`로 등급을 판정한다(#187이 믿지 말라고 한 값).
 부팅 때 한 번 데워 두면 되지만 그건 부팅에 네트워크를 더하는 것이라 축이 다르다 — 남긴다.
+
+---
+
+## 223. 🧹 아무도 부르지 않던 것들 (그리고 부르는데 없던 것)
+
+전수 조사 P6. 유저 결정: *"진짜 안 쓰는 것만 삭제."*
+
+기계적으로 셌다: `js/`·`index.html`·`_verify/`의 모든 식별자를 토큰화해 export 이름과 대조.
+**어디서도 참조되지 않는 export 25개 · 죽은 import 18개 = 235줄** 삭제.
+
+가장 큰 것은 `config.js`의 `syncDescriptionNumbers`(86줄)였다. 규칙 82·83이 "산문 수리"를
+걷어낸 뒤 **마지막 생존자**로 남아 있었다. 규칙 24가 아직 "다시 돌리세요"라고 가리키고
+있었으므로 규칙도 함께 고쳤다 — **코드를 지우면 그 코드를 가리키는 문서도 지워야 한다.**
+
+### 🚫 지우지 않은 둘 — 스캐너가 볼 수 없는 호출자
+
+기계 목록에 있었지만 **콘솔이 부른다**:
+
+- `race-service.resetCustomRaces` — CLAUDE.md가 `(콘솔: resetCustomRaces())`로 안내한다.
+- `battle-engine.describeBattleSides` — CONVENTIONS.md가 디버깅 스니펫으로 적어 뒀다
+  (`be.describeBattleSides()` — 동적 import라 `window` 바인딩 없이도 된다).
+
+**"참조가 없다"가 "안 쓴다"는 뜻은 아니다.** 콘솔·문서·유저의 손이 호출자일 수 있다.
+지우기 전에 `CLAUDE.md`와 `docs/`를 함께 grep하는 것이 이 저장소의 절차가 되어야 한다 —
+실제로 이 조사에서 셋이 걸렸고 둘은 살렸다.
+
+### 검증
+
+삭제 뒤 하네스 **1604 그대로**, 2회 초록. 부팅 실패 0.
+`모듈 계약` 스위트(62개 모듈의 이름 import 805개를 export 선언과 대조 — 규칙 245)가
+**삭제가 import를 깨뜨리지 않았다**는 것을 보장한다. 그게 이 작업을 안전하게 만든 유일한 이유다.

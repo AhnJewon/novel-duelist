@@ -2097,16 +2097,6 @@ export function auraDamageReduction(side = sides.player) {
   return Math.min(75, sum);
 }
 
-/** 오라 정보를 UI/카드 상세에 보여주기 위한 요약 */
-export function describeActiveAuras(side = sides.player) {
-  return collectAuras(side).map(a => ({
-    from: a.src.name,
-    scope: a.scope,
-    attackBonus: a.attackBonus || 0,
-    defenseBonus: a.defenseBonus || 0,
-    damageReduction: a.damageReduction || 0
-  }));
-}
 
 // ============================================================
 // 💫 소환수 상태이상 처리 — 한 진영의 턴이 시작될 때 한 번
