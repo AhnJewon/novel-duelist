@@ -795,6 +795,54 @@ export function demoteKeywordVarietyAxes(theme = {}) {
              : `이름 키워드가 1종이라 다양성 축을 내렸습니다 (${바뀐것.join(', ')})` };
 }
 
+/**
+ * ⚡ **충전 경제가 성립하는가** — 잔고를 만드는 액션이 있어야 쓰는 축이 산다. (DECISIONS #238)
+ *
+ * 🐛 유저 카드군 [태양폭풍의 잔영]이 `discharge`(충전을 **쓰기만** 한다) + `perCharge`였다.
+ *    그런데 충전을 **만드는** 것은 `stockpile` 하나이고 카드군은 `comboAction`을 **하나만**
+ *    가진다 — 잔고가 영원히 0이라 `discharge`가 매번 `null`로 빠졌다.
+ *    실측: 조건을 채우고 5번 발동해도 전부 불발, 상대 체력 130 → 130.
+ *    화면에는 "축적된 충전량에 비례해 강력한 뇌염 피해"라고 멀쩡히 적혀 있었다.
+ *    #196(키워드 1종에 다양성 축)과 **같은 모양**이다 — 규칙 290이 경고한 그것이다.
+ *
+ * 충전을 **스스로 쌓는** 액션은 둘뿐이다:
+ *   · `stockpile` — 쌓기만 한다 (소비는 다른 카드가 한다)
+ *   · `overload`  — 쌓다가 임계치에서 스스로 터진다 (**닫힌** 형태)
+ */
+const CHARGE_PRODUCERS = new Set(['stockpile', 'overload']);
+
+/**
+ * 못 쓰는 충전 축을 **옮기거나 내린다.** (DECISIONS #238)
+ *
+ * ⚠️ `discharge`는 죽이지 않고 **`overload`로 옮긴다** (규칙 292: 옮길 곳이 있으면 옮겨라).
+ *    둘 다 "충전을 모아 한 번에 터뜨린다"는 같은 컨셉이고, `overload`는 생산과 소비를 겸한
+ *    닫힌 형태라 **혼자서도 돈다.** 내리면 카드군의 컨셉을 통째로 버리게 된다.
+ * ⚠️ 옮긴 뒤에는 `charged`·`perCharge`가 **살아난다**(overload가 잔고를 만든다) — 그래서
+ *    조건·비례는 액션을 고친 **다음에** 판정한다.
+ */
+export function demoteChargeAxes(theme = {}) {
+  const action = String(theme.comboAction || '');
+  const trigger = normalizeTrigger(theme.comboTrigger);
+  const scaling = normalizeScaling(theme.comboScaling);
+
+  const 바뀐것 = [];
+  let a = action, t = trigger, s = scaling;
+
+  // ① 순수 소비 액션은 잔고를 만들지 못한다 → 닫힌 형태로 옮긴다
+  if (a === 'discharge') {
+    a = 'overload';
+    바뀐것.push('연계 discharge → overload (스스로 충전한다)');
+  }
+  // ② 액션을 고친 뒤에도 잔고를 만들지 못하면, 충전을 **읽는** 축이 영원히 빈손이다
+  const 잔고있나 = CHARGE_PRODUCERS.has(a);
+  if (!잔고있나 && t === 'charged') { t = 'always'; 바뀐것.push('발동조건 charged → always'); }
+  if (!잔고있나 && s === 'perCharge') { s = 'flat'; 바뀐것.push('증가방식 perCharge → flat'); }
+
+  if (!바뀐것.length) return { comboAction: a, comboTrigger: t, comboScaling: s };
+  return { comboAction: a, comboTrigger: t, comboScaling: s,
+           demoted: `충전을 쌓는 액션이 없어 축을 고쳤습니다 (${바뀐것.join(', ')})` };
+}
+
 /** 발동 조건 판정 */
 /**
  * ⚠️ 조건·비례는 `ctx.theme`을 읽을 수 있다 (keywordVariety·perKeywordKind가 그렇다).

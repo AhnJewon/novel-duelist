@@ -5718,6 +5718,69 @@ async function suiteFreeVariables() {
 }
 
 // ============================================================
+// ⚡ 충전을 **쓰기만** 하는 카드군은 영원히 불발한다  → DECISIONS #238
+// ============================================================
+// 유저의 [태양폭풍의 잔영]이 `discharge` + `perCharge`였는데 충전을 만드는 액션이 없었다.
+// 실측: 조건을 채우고 5회 발동해도 전부 불발, 상대 체력 130 → 130. 화면에는 멀쩡히 적혀 있었다.
+function suiteChargeEconomy() {
+  const S = '충전 경제';
+  if (typeof AI.demoteChargeAxes !== 'function') {
+    check(S, '충전 축 보정이 노출된다', false, '없음 — discharge 카드군이 영원히 불발한다');
+    return;
+  }
+
+  // ⓐ 순수 소비(discharge)는 **닫힌 형태로 옮긴다** — 죽이지 않는다 (규칙 292)
+  const 옮김 = AI.demoteChargeAxes({ comboAction: 'discharge', comboTrigger: 'archetypePair', comboScaling: 'perCharge' });
+  check(S, 'discharge는 overload로 옮긴다 (컨셉을 버리지 않는다)',
+    옮김.comboAction === 'overload' && !!옮김.demoted, JSON.stringify(옮김));
+  // 옮긴 뒤에는 overload가 잔고를 만드므로 perCharge가 **살아난다**
+  check(S, '옮긴 뒤에는 perCharge를 내리지 않는다 (overload가 충전한다)',
+    옮김.comboScaling === 'perCharge', 옮김.comboScaling);
+
+  // ⓑ 잔고를 만들지 못하는 액션에서는 충전을 **읽는** 축을 내린다
+  const 내림 = AI.demoteChargeAxes({ comboAction: 'chainDamage', comboTrigger: 'charged', comboScaling: 'perCharge' });
+  check(S, '충전을 안 쌓는 액션이면 charged → always', 내림.comboTrigger === 'always', 내림.comboTrigger);
+  check(S, '충전을 안 쌓는 액션이면 perCharge → flat', 내림.comboScaling === 'flat', 내림.comboScaling);
+
+  // ⓒ 쌓는 액션은 그대로 둔다 (음성 통제 — 멀쩡한 카드군을 건드리면 안 된다)
+  const 그대로 = AI.demoteChargeAxes({ comboAction: 'stockpile', comboTrigger: 'charged', comboScaling: 'perCharge' });
+  check(S, 'stockpile 카드군은 건드리지 않는다',
+    !그대로.demoted && 그대로.comboTrigger === 'charged' && 그대로.comboScaling === 'perCharge', JSON.stringify(그대로));
+  const 과부하 = AI.demoteChargeAxes({ comboAction: 'overload', comboTrigger: 'charged', comboScaling: 'perCharge' });
+  check(S, 'overload 카드군도 건드리지 않는다', !과부하.demoted, JSON.stringify(과부하));
+
+  // ⓓ 🔧 **실제로 연계가 터지는가** — 유저가 본 그 카드군을 그대로 세워 잰다 (규칙 175)
+  //    ⚠️ `runArchetypeCombo`의 3번째 인자는 **게임 뷰**(`playerMinions`를 가진 것)이지
+  //       Side 객체가 아니다. Side를 넘기면 `field`가 빈 배열이 되어 `archetypePair`가
+  //       영영 거짓이고, 그러면 **음성 통제까지 헛통과**한다 (규칙 175).
+  const 세우기 = (axes) => {
+    resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 0 },
+      playerMinions: [minion({ name: '태양 A', themeId: 't_sun' }), minion({ name: '태양 B', themeId: 't_sun' })] });
+    const theme = { id: 't_sun', name: '태양폭풍의 잔영', keyword: '태양폭풍', icon: '⚜️',
+      comboScope: 'archetype', comboStatus: 'shock', comboValue: 8,
+      elements: ['lightning', 'fire'], ...axes };
+    const 전 = state.currentBoss.currentHp;
+    let 터짐 = 0;
+    for (let i = 0; i < 5; i++) {
+      if (AC.runArchetypeCombo(theme, card({ name: '시전', themeId: 't_sun', instanceId: 'sun#1' }),
+        state, BE.__test.helpers('player'))) 터짐++;
+    }
+    return { 터짐, 피해: 전 - state.currentBoss.currentHp, 전제: 2 };
+  };
+  // 고치기 전의 축 그대로면 **한 번도 안 터진다** — 이게 유저가 본 상태다
+  const 날것 = 세우기({ comboAction: 'discharge', comboTrigger: 'archetypePair', comboScaling: 'perCharge' });
+  check(S, '(음성) 순수 discharge 카드군은 5회 모두 불발한다',
+    날것.터짐 === 0 && 날것.피해 === 0, JSON.stringify(날것));
+  // 보정을 지난 축이면 **실제로 터지고 피해가 들어간다**
+  const 보정 = AI.demoteChargeAxes({ comboAction: 'discharge', comboTrigger: 'archetypePair', comboScaling: 'perCharge' });
+  const 고침 = 세우기(보정);
+  check(S, '보정을 지나면 연계가 터지고 피해가 들어간다',
+    고침.터짐 > 0 && 고침.피해 > 0, JSON.stringify(고침));
+
+  BE.__test.reset();
+}
+
+// ============================================================
 // 🌵 카드가 거는 가시 반사 — 엔진은 있었고 **입구만** 없었다  → DECISIONS #237
 // ============================================================
 // 유저: *"카드도 걸 수 있게 해줘."* (장부의 `damageReflection`)
@@ -7350,7 +7413,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
@@ -8779,8 +8842,32 @@ async function suiteEffectRequests() {
     const asrc = (await fetch('/js/archetype-service.js', { cache: 'reload' }).then(r => r.text()))
       .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
     check(S, '등록이 다양성 축을 내린다', /demoteKeywordVarietyAxes\(newTheme\)/.test(asrc));
-    check(S, '부팅 정산도 다양성 축을 내린다',
-      /arc\.comboTrigger = variety\.comboTrigger/.test(asrc), '저장된 카드군은 영원히 죽은 채 남는다');
+    check(S, '등록이 충전 축도 고친다 (DECISIONS #238)', /demoteChargeAxes\(newTheme\)/.test(asrc));
+    // 🐛 예전엔 `arc.comboTrigger = variety.comboTrigger`라는 **소스 문자열**을 찾았다.
+    //    #238이 그 줄을 `charge.comboTrigger`로 바꾸자 헛실패했다 — 규칙 260이 말한 그것이다.
+    //    이제 **동작**을 잰다: 죽은 축을 가진 카드군을 세워 두고 정산이 그걸 찾아내는가.
+    if (typeof ARS.repairArchetypeRecords === 'function') {
+      const 원래 = state.archetypesList;
+      try {
+        state.archetypesList = [
+          { id: 't_dead1', name: '시험 단색군', keyword: '단색', keywords: ['단색'], element: 'fire',
+            elements: ['fire'], comboAction: 'chainDamage', comboTrigger: 'keywordVariety',
+            comboScaling: 'perKeywordKind', comboScope: 'archetype' },
+          { id: 't_dead2', name: '시험 방전군', keyword: '방전', keywords: ['방전'], element: 'lightning',
+            elements: ['lightning'], comboAction: 'discharge', comboTrigger: 'archetypePair',
+            comboScaling: 'perCharge', comboScope: 'archetype' }
+        ];
+        const out = await ARS.repairArchetypeRecords({ dryRun: true, silent: true });
+        const 적힌것 = JSON.stringify(out || []);
+        check(S, '부팅 정산이 못 쓰는 **다양성** 축을 찾아낸다',
+          /keywordVariety/.test(적힌것), 적힌것.slice(0, 200));
+        check(S, '부팅 정산이 못 쓰는 **충전** 축을 찾아낸다 (#238)',
+          /discharge/.test(적힌것) && /overload/.test(적힌것), 적힌것.slice(0, 260));
+      } finally {
+        // 🧹 시험 카드군이 섞였으면 걷어낸다 (규칙 122·134)
+        state.archetypesList = (원래 || []).filter(a => !/^시험 /.test(a.name || ''));
+      }
+    }
 
     // 🔑 **이름이 소속을 말하는가** (DECISIONS #197)
     //    유저: *"홍련의 검사단이면 홍련의 어쩌구 이런 식으로 네이밍 되어야 하는 거 아니야?

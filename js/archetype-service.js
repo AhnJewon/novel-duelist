@@ -12,7 +12,7 @@ import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, comboStatusList, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
-         sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, sanitizeSubKeywords } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
+         sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, demoteChargeAxes, sanitizeSubKeywords } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
 import { findSimilarArchetypes, compareArchetypeSemantics, ensureArchetypeEmbeddings,
          refreshArchetypeEmbedding, clearAllEmbeddings, resetEmbeddingCache,
          EMBED_SIM_MERGE, EMBED_SIM_GRAY } from './embedding-service.js';
@@ -498,6 +498,16 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
     console.info(`[카드군] 🔑 ${newTheme.name}: ${varietyFix.demoted}`);
     newTheme.comboTrigger = varietyFix.comboTrigger;
     newTheme.comboScaling = varietyFix.comboScaling;
+  }
+  // ⚡ 충전을 **쓰기만** 하는 축도 같은 이유로 못 쓴다 (DECISIONS #238).
+  //    ⚠️ 다양성 축 **뒤에** 판정한다 — 액션을 옮기면 조건·비례의 가부가 달라진다.
+  const chargeFix = demoteChargeAxes(newTheme);
+  if (chargeFix.demoted) {
+    console.info(`[카드군] ⚡ ${newTheme.name}: ${chargeFix.demoted}`);
+    newTheme.comboAction = chargeFix.comboAction;
+    newTheme.comboTrigger = chargeFix.comboTrigger;
+    newTheme.comboScaling = chargeFix.comboScaling;
+    if (newTheme.synergy) newTheme.synergy.type = chargeFix.comboAction;
   }
 
   // 🧪 `persist: false`는 **공유 목록도 건드리지 않는다** (DECISIONS #234).
@@ -1203,17 +1213,26 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
     const variety = demoteKeywordVarietyAxes({ ...arc, keyword: fixedKeyword, keywords: fixedKeywords });
     if (variety.demoted) changes.push(variety.demoted);
 
+    // ⚡ 충전을 쓰기만 하는 축도 이미 저장된 카드군에서 고친다 (DECISIONS #238 · 규칙 242).
+    //    실측: [태양폭풍의 잔영]이 `discharge` + `perCharge`인데 충전을 만드는 액션이 없어
+    //    **연계가 한 번도 안 터졌다**(5회 발동 전부 불발). #196과 같은 모양이다.
+    //    ⚠️ 다양성 축 뒤에 돌린다 — 액션을 옮기면 조건·비례의 가부가 달라진다.
+    const charge = demoteChargeAxes({ ...arc, comboAction: fixedAction,
+      comboTrigger: variety.comboTrigger, comboScaling: variety.comboScaling });
+    if (charge.demoted) changes.push(charge.demoted);
+
     if (changes.length === 0) continue;
 
     if (!dryRun) {
       arc.name = fixedName;
       arc.keyword = fixedKeyword;
       arc.keywords = fixedKeywords;
-      arc.comboAction = fixedAction;
       arc.comboStatus = fixedStatus;
-      arc.comboTrigger = variety.comboTrigger;     // 🔑 못 쓰는 다양성 축은 내려간다 (#196)
-      arc.comboScaling = variety.comboScaling;
-      if (arc.synergy) arc.synergy.type = fixedAction;
+      // ⚡ 충전 보정이 **액션까지** 옮길 수 있다 (#238) — 그래서 `fixedAction`이 아니라 여기 값을 쓴다
+      arc.comboAction = charge.comboAction;
+      arc.comboTrigger = charge.comboTrigger;      // 🔑 못 쓰는 다양성·충전 축은 내려간다 (#196·#238)
+      arc.comboScaling = charge.comboScaling;
+      if (arc.synergy) arc.synergy.type = charge.comboAction;
     }
     log.push({ 카드군: before.name, 수정: changes.join(' / ') });
   }
