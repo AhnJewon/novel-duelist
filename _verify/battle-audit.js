@@ -5067,6 +5067,79 @@ async function suiteSavePath() {
 }
 
 // ============================================================
+// 👾 보스 부하도 같은 예산을 지난다  → DECISIONS #216
+// ============================================================
+// 유저 신고: *"보스만 갖는 소환수가 너무 오버 밸런스인 것도 한번 확인해줘"*
+// 🐛 실측: `ELEMENT_BOSS_MINIONS` 18기가 **어떤 예산도 지나지 않고** 그대로 전장에 섰다.
+//    3기는 *레전더리* 수비 상한(14)마저 넘었고(16·16·18), 7기가 에픽 이상, 평균 11.2/7.9/26.2.
+//    콤보 스텝은 마나를 안 낸다(규칙 65) — 즉 **공짜**다. 플레이어가 같은 일을 하려면
+//    카드 1장 + 마나 + 효과예산 3점을 내고 **4/2/10**을 받는다.
+async function suiteBossAddBudget() {
+  const S = '보스 부하 예산';
+  if (!BE.__test.summonBossAdd) {
+    check(S, '엔진이 보스 부하 소환을 노출한다', false, '없음 — 부하가 예산을 지나는지 잴 수 없다');
+    return;
+  }
+  const D = await import('/js/data.js');
+  const caps = CFG.RARITY_BALANCE_CAPS[CFG.BOSS_ADD_RARITY];
+  check(S, '보스 부하 등급 상한이 선언돼 있다', !!CFG.BOSS_ADD_RARITY && !!caps,
+    `BOSS_ADD_RARITY=${CFG.BOSS_ADD_RARITY}`);
+  if (!caps) return;
+
+  BE.__test.reset();
+  const side = BE.__test.sides().boss;
+  const over = [];
+  for (const [el, list] of Object.entries(D.ELEMENT_BOSS_MINIONS)) {
+    for (const m of list) {
+      side.minions.length = 0;
+      const e = BE.__test.summonBossAdd(side, { ...m, element: el });
+      if (!e) { over.push(`${m.name}: 몸이 안 만들어짐`); continue; }
+      if (e.attack > caps.atkRange[1]) over.push(`${m.name} 공격 ${e.attack}>${caps.atkRange[1]}`);
+      if (e.defense > caps.defRange[1]) over.push(`${m.name} 수비 ${e.defense}>${caps.defRange[1]}`);
+      if (e.maxHp > caps.hpRange[1]) over.push(`${m.name} 체력 ${e.maxHp}>${caps.hpRange[1]}`);
+    }
+  }
+  check(S, `보스 부하 18기가 전부 ${CFG.BOSS_ADD_RARITY} 상한 안이다`,
+    over.length === 0, over.join(' · '));
+
+  // 🚫 **음성 통제** — 천장만 내리고 바닥은 올리지 않는다.
+  //    🐛 처음엔 `sanitizeAndClampCardData`를 그냥 태웠다가 등급 **하한**까지 걸려
+  //       약한 부하가 오히려 세졌다: `화염의 저주 토템 8/0/20 → 14/6/26`,
+  //       `초전도 충전탑`의 공격력 0 → 14. 문제는 "약하다"가 아니라 "세다"였다 (규칙 126).
+  const buffed = [];
+  for (const [el, list] of Object.entries(D.ELEMENT_BOSS_MINIONS)) {
+    for (const m of list) {
+      side.minions.length = 0;
+      const e = BE.__test.summonBossAdd(side, { ...m, element: el });
+      if (e.attack > m.attack || e.defense > m.defense || e.maxHp > m.maxHp) {
+        buffed.push(`${m.name} ${m.attack}/${m.defense}/${m.maxHp} → ${e.attack}/${e.defense}/${e.maxHp}`);
+      }
+    }
+  }
+  check(S, '정산이 약한 부하를 **세게 만들지 않는다** (천장만 내린다)',
+    buffed.length === 0, buffed.join(' · '));
+  // 공격력 0인 지원형 부하는 의도된 설계다 — 그대로 남아야 한다
+  side.minions.length = 0;
+  const tower = BE.__test.summonBossAdd(side, D.ELEMENT_BOSS_MINIONS.lightning[0]);
+  check(S, '공격력 0인 지원형 부하는 0으로 남는다',
+    tower.attack === 0, `${tower.attack} — 하한이 걸리면 지원형이 딜러가 된다`);
+
+  // 몸을 세우는 곳은 한 군데여야 한다 (규칙 250) — 소환 후유증이 한 쌍으로 붙는지로 확인한다.
+  side.minions.length = 0;
+  const one = BE.__test.summonBossAdd(side, D.ELEMENT_BOSS_MINIONS.fire[0]);
+  check(S, '보스 부하도 소환 후유증을 진다 (makeFieldEntity를 지난다)',
+    one && one.canAttack === false && Number.isFinite(one.summonedTurn),
+    `canAttack=${one && one.canAttack} summonedTurn=${one && one.summonedTurn}`);
+  check(S, '보스 부하도 상태이상 칸을 갖는다', !!(one && one.statuses), '');
+
+  // 🃏 표의 `desc`는 장식이다 — 없는 효과를 만들어 주지 않는다 (규칙 82).
+  const all = Object.values(D.ELEMENT_BOSS_MINIONS).flat();
+  check(S, '부하 표는 효과(skills)를 약속하지 않는다 (desc는 장식)',
+    all.every(m => !m.skills || !m.skills.length || !Object.keys(m.skills[0] || {}).length),
+    'skills가 생겼다면 설명문·예산과 함께 다시 봐야 한다');
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6395,7 +6468,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

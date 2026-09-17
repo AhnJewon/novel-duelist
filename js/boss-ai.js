@@ -231,19 +231,14 @@ export function createBossController(ops) {
       const pool = (ELEMENT_BOSS_MINIONS && ELEMENT_BOSS_MINIONS[el]) ? ELEMENT_BOSS_MINIONS[el] : BOSS_ADD_POOL;
       if (side.minions.length < minionCapThisTurn()) {
         const add = battleRng().pick(pool);
-        // 공용 공격·오라 코드가 읽는 필드를 채운다 (skills·instanceId·statuses). 소환 후유증 포함.
-        side.minions.push({
-          ...add,
-          cardType: add.cardType || 'unit',
-          instanceId: `${add.id || 'boss-add'}#step${state.turnCount}-${side.minions.length}`,
-          skills: Array.isArray(add.skills) ? add.skills : [{}],
-          statuses: {},
-          currentHp: add.maxHp,
-          canAttack: false,
-          summonedTurn: state.turnCount
-        });
+        // 👾 몸은 엔진이 만든다 — `makeFieldEntity` 한 곳(규칙 250)이고, 그 앞에서
+        //    **플레이어와 같은 정산기**를 지난다 (DECISIONS #216).
+        //    🐛 예전엔 여기서 `{...add}`로 표의 수치를 그대로 밀어 넣어, 어떤 예산도 지나지
+        //       않은 몸이 공짜로 전장에 섰다 (실측 3기는 레전더리 수비 상한마저 넘었다).
+        const made = ops.summonBossAdd(side, add);
         audio.playSummon();
-        ops.addBattleLog(`<span class="text-purple-400 font-bold">👾 [스텝/소환] ${nameOf(side)}이(가) [${escapeHtml(add.name)}] 을(를) 소환했습니다!</span>`);
+        ops.addBattleLog(`<span class="text-purple-400 font-bold">👾 [스텝/소환] ${nameOf(side)}이(가) [${escapeHtml(made.name)}] 을(를) 소환했습니다! `
+          + `<span class="text-slate-400 font-normal">(${made.attack}/${made.defense}/${made.maxHp})</span></span>`);
       } else {
         const n = buffOnce(side.minions, 3);
         ops.addBattleLog(n > 0

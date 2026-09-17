@@ -1,6 +1,6 @@
 // battle-engine.js - 정통 카드 배틀 엔진 (소환수 / 주문 / 건축물 & 보스 멀티액션)
 
-import { ELEMENT_CONFIG, PLAYER_BASE_HP, sanitizeAndClampCardData } from './config.js';
+import { ELEMENT_CONFIG, PLAYER_BASE_HP, BOSS_ADD_RARITY, RARITY_BALANCE_CAPS, sanitizeAndClampCardData } from './config.js';
 import { audio } from './audio.js';
 import { state } from './storage.js';
 import { createCardElement } from './card-renderer.js';
@@ -136,8 +136,48 @@ const botController = createBossController({
   checkBattleStatus: () => checkBattleStatus(),
   isGameOver: () => isGameOver(),
   viewFor: (side) => viewFor(side),
-  triggerLiveBossReaction: (kind) => triggerLiveBossReaction(kind)
+  triggerLiveBossReaction: (kind) => triggerLiveBossReaction(kind),
+  summonBossAdd: (side, card) => summonBossAdd(side, card)
 });
+
+/**
+ * 👾 보스 콤보 스텝이 부르는 부하를 **전장에 세운다** (DECISIONS #216).
+ *
+ * 🐛 예전엔 `boss-ai.js`가 표의 스탯 뭉치를 `{...add}`로 그대로 밀어 넣었다. 그 몸은
+ *    **어떤 예산도 지나지 않았다** — 실측으로 18기 중 3기가 *레전더리* 수비 상한(14)마저
+ *    넘었고(16·16·18), 7기가 에픽 이상이었다. 게다가 콤보 스텝은 마나를 안 낸다(규칙 65).
+ *    플레이어가 같은 일을 하려면 카드 한 장 + 마나 + 효과예산 3점을 내고 **4/2/10**을 받는다.
+ *    보스 부하 평균은 **11.2/7.9/26.2**이고 공짜다.
+ *
+ * ⚠️ 몸은 `makeFieldEntity` 한 곳에서 만든다(규칙 250). 그 앞에 **같은 정산기**를 세워,
+ *    표를 나중에 누가 고쳐도 상한을 넘을 수 없게 한다 — 수치를 손으로 맞추면 또 어긋난다(규칙 125).
+ * ⚠️ 보스의 힘은 **콤보와 체력**에서 온다(규칙 99·101). 몸으로 주면 플레이어가 대응할 수단이 없다.
+ */
+function summonBossAdd(side, add) {
+  const caps = RARITY_BALANCE_CAPS[BOSS_ADD_RARITY];
+  // ⚠️ **상한만** 건다. `sanitizeAndClampCardData`를 그냥 태우면 등급의 **하한**까지 적용돼
+  //    약한 부하가 오히려 세진다 (규칙 126 — 등급별 하한이 값을 밀어올린다).
+  //    🐛 실제로 한 번 그렇게 짰다: `화염의 저주 토템 8/0/20 → 14/6/26`, `초전도 충전탑`의
+  //       공격력이 0 → 14가 됐다. 문제는 "약하다"가 아니라 "세다"이므로 천장만 내린다.
+  //       공격력 0인 지원형 부하는 **의도된 설계**다.
+  const ceil = (v, range) => Math.min(Number(v) || 0, range[1]);
+  const hp = ceil(add.maxHp != null ? add.maxHp : add.hp, caps.hpRange);
+  const entity = makeFieldEntity(side, {
+    ...add,
+    id: add.id || 'boss-add',
+    cardType: 'unit',
+    element: (state.currentBoss && state.currentBoss.element) || add.element || 'fire',
+    attack: ceil(add.attack, caps.atkRange),
+    defense: ceil(add.defense, caps.defRange),
+    hp,
+    // 🃏 표의 `desc`는 **장식이다** — 이 부하들은 `skills`가 없다(실측 0/18).
+    //    없는 효과를 만들어 주지 않는다. 몸만 세운다 (규칙 82: 텍스트가 규칙이 아니다).
+    skills: Array.isArray(add.skills) && add.skills.length ? add.skills : [{}]
+  });
+  entity.isBossAdd = true;
+  side.minions.push(entity);
+  return entity;
+}
 
 // 🎯 슬롯을 눌러 소환할 때의 목표 위치. 카드를 그냥 클릭하면 null(맨 뒤).
 let _pendingSummonSlot = null;
@@ -306,6 +346,8 @@ export const __test = {
   /** ⚥ 강제 대상 해석 (매혹) — 성별 축으로 옮긴 뒤 검사할 수 있게 노출 (DECISIONS #140) */
   forcedTarget: (sideKey, entity) =>
     resolveForcedTarget(sides[sideKey], sides[opponentOf(sideKey)], entity),
+  /** 👾 보스 부하 소환 — 플레이어와 같은 정산기를 지나는지 (DECISIONS #216) */
+  summonBossAdd: (side, card) => summonBossAdd(side, card),
   /** 보스 콤보 스텝 하나 (봇 컨트롤러의 실행기) */
   bossStep: (step) => botController.executeStep(step),
   /** 봇 턴 하나를 다음 턴 예약 없이 돈다 — 하네스용 */
