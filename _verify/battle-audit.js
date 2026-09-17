@@ -3685,9 +3685,13 @@ async function suiteCardArt() {
   // ⑧ 렌더러가 **직접** imageUrl을 읽지 않는가 (읽으면 팩을 켜도 기본 그림이 나온다)
   for (const path of ['/js/card-renderer.js']) {
     const src = await fetch(path, { cache: 'reload' }).then(r => r.text());
-    check(S, `${path.split('/').pop()}가 cardImage()로 그림을 고른다`,
-      src.includes('cardImage(') && !/src="\$\{card\.imageUrl\}"/.test(src),
-      `cardImage=${src.includes('cardImage(')} 직접읽기=${/src="\$\{card\.imageUrl\}"/.test(src)}`);
+    // 📝 `cardImageOrBlank()`도 통과시킨다 — 그건 `cardImage()`를 부른 뒤 그림이 없을 때만
+    //    투명 1×1을 돌려주는 얇은 껍데기다 (DECISIONS #224). 중요한 것은 **직접 읽지 않는 것**이다.
+    const usesAccessor = /cardImage\(|cardImageOrBlank\(/.test(src);
+    const readsDirect = /src="\$\{card\.imageUrl\}"/.test(src);
+    check(S, `${path.split('/').pop()}가 모드별 접근자로 그림을 고른다`,
+      usesAccessor && !readsDirect,
+      `접근자=${usesAccessor} 직접읽기=${readsDirect}`);
   }
 }
 
@@ -5143,6 +5147,27 @@ async function suiteBossAddBudget() {
     all.every(m => !m.skills || !m.skills.length || !Object.keys(m.skills[0] || {}).length),
     'skills가 생겼다면 설명문·예산과 함께 다시 봐야 한다');
 
+  // ── 천장은 **소환 뒤에도** 유지된다 (DECISIONS #228) ──────
+  //    🐛 유저 재신고: *"역시 보스만 소환하는 소환수들의 공격력이 너무 강해"*.
+  //       #217의 천장은 **소환 시점에만** 걸렸다. 콤보 스텝의 강화(`minion_buff`,
+  //       바알은 `buffAtk: 4`)가 그 뒤에 얹혀 실측 **15 → 19**가 됐다 —
+  //       플레이어의 rare 상한(15)을 넘고, 공짜이며, 대응 수단이 없다.
+  {
+    BE.__test.reset();
+    const side2 = BE.__test.sides().boss;
+    side2.minions.length = 0;
+    const hound = BE.__test.summonBossAdd(side2, D.ELEMENT_BOSS_MINIONS.fire[1]);   // 지옥불 사냥개
+    const 소환시 = hound.attack;
+    // 콤보 강화 스텝을 실제로 돌린다 (바알의 +4)
+    BE.__test.bossStep({ type: 'minion_buff', name: '시험 강화', buffAtk: 4 });
+    const after = BE.__test.sides().boss.minions.find(m => m.isBossAdd) || hound;
+    check(S, `강화를 받아도 보스 부하는 ${CFG.BOSS_ADD_RARITY} 공격 상한(${caps.atkRange[1]})을 넘지 않는다`,
+      after.attack <= caps.atkRange[1],
+      `${소환시} → ${after.attack} — 천장이 소환 시점에만 걸리면 강화가 그걸 넘는다`);
+    check(S, '전제: 강화 스텝이 실제로 돌았다', !!after.stepBuffed,
+      '안 돌았으면 위 검사는 아무것도 증명하지 못한다 (규칙 175)');
+  }
+
   // 🃏 **설명문이 없는 효과를 약속하면 안 된다** (규칙 82·43 · DECISIONS #216).
   //    🐛 예전엔 18기 전부가 지속 효과를 약속했는데 하나도 발동하지 않았다.
   //       효과를 실제로 구현하면 `skills`가 생기므로 이 검사도 함께 풀린다.
@@ -5415,6 +5440,281 @@ async function suiteLlmRoundTrips() {
       'expandTagsDetailed를 돌려 놓고 prompt에 원본 시드를 보낸다 — 확장이 통째로 낭비다');
   } else {
     check(S, '프로필이 이중 확장을 하지 않는다', true, '확장 호출 없음');
+  }
+}
+
+// ============================================================
+// 🔤 LLM·PvP 문자열이 화면에 그대로 들어가는 곳  → DECISIONS #224
+// ============================================================
+// 금지사항 3: LLM이 만든 문자열을 이스케이프 없이 HTML에 넣지 마세요.
+// 🐛 카드·보스 이름은 전부 LLM이 짓고, PvP에서는 **상대가 보낸 값**이다.
+async function suiteHtmlEscaping() {
+  const S = '이스케이프';
+  const files = ['battle-engine', 'deck-builder', 'boss-forge', 'card-renderer', 'card-detail'];
+  const srcs = await Promise.all(files.map(f =>
+    fetch(`/js/${f}.js`, { cache: 'reload' }).then(r => r.text())));
+
+  const 위험 = [];
+  for (const [i, f] of files.entries()) {
+    const lines = srcs[i].split('\n');
+    lines.forEach((l, n) => {
+      if (/^\s*(\/\/|\*|\/\*)/.test(l)) return;
+      // innerHTML·addBattleLog로 들어가는 템플릿에서 이름을 **맨몸으로** 박는 자리
+      const intoHtml = /innerHTML\s*=|addBattleLog\(`|`\s*<(span|div|img)/.test(l);
+      if (!intoHtml) return;
+      const raw = l.match(/\$\{\s*[A-Za-z_$][\w.$]*\.name\s*\}/g) || [];
+      for (const m of raw) 위험.push(`${f}.js:${n + 1} ${m.trim()}`);
+    });
+  }
+  check(S, 'LLM·PvP 이름이 이스케이프 없이 HTML에 들어가지 않는다',
+    위험.length === 0, 위험.join(' · '));
+
+  // 🖼️ `card.imageUrl`을 직접 읽지 않는다 — `cardImage(card)`를 쓴다 (규칙 186).
+  //    직접 읽으면 성인 팩을 켜도 그 화면만 기본 그림이 나온다.
+  const direct = [];
+  for (const [i, f] of files.entries()) {
+    srcs[i].split('\n').forEach((l, n) => {
+      if (/^\s*(\/\/|\*|\/\*)/.test(l)) return;
+      if (/\$\{\s*(card|c)\.imageUrl\s*\}/.test(l)) direct.push(`${f}.js:${n + 1}`);
+    });
+  }
+  check(S, '그림은 cardImage(card)로만 읽는다 (규칙 186)',
+    direct.length === 0, direct.join(' · '));
+
+  // 🚫 그림이 없는 카드가 `src="undefined"`로 렌더되면 **카드마다 404 요청**이 나간다.
+  //    전체 재렌더가 잦은 이 앱에서는 그 수가 빠르게 는다.
+  const CR = await import('/js/card-renderer.js');
+  const el = CR.createCardElement({ id: 'no-art', name: '그림 없는 카드', cardType: 'unit',
+    element: 'fire', rarity: 'common', cost: 1, attack: 5, defense: 2, hp: 12, skills: [{}] });
+  const imgs = [...el.querySelectorAll('img')];
+  const bad = imgs.filter(im => {
+    const s = im.getAttribute('src');
+    return s === 'undefined' || s === 'null' || s === '';
+  });
+  check(S, '그림이 없는 카드는 빈 src로 렌더되지 않는다',
+    bad.length === 0, `${bad.length}개 — src="undefined"는 카드마다 404를 부른다`);
+}
+
+// ============================================================
+// 📋 프롬프트 enum은 표에서 파생한다 (규칙 199)  → DECISIONS #225
+// ============================================================
+async function suitePromptEnumsDerived() {
+  const S = '프롬프트 enum';
+  const [forgeSrc, packSrc] = await Promise.all(['/js/card-forge.js', '/js/card-pack.js']
+    .map(f => fetch(f, { cache: 'reload' }).then(r => r.text())));
+  const TS = await import('/js/trap-system.js');
+  const SEm = await import('/js/status-effects.js');
+
+  // ⚠️ 규칙 260대로 **둘로 나눈다**: ⓐ 유도 함수의 **출력**이 표를 전부 담는가
+  //    ⓑ 프롬프트 템플릿이 그 함수를 **부르는가**. 소스에서 값 목록을 찾으면
+  //    함수로 뺀 순간 검사가 헛실패한다 — 실제로 이 검사가 한 번 그렇게 빨개졌다.
+
+  // ① 함정 발동조건 — 손으로 적으면 표에 추가한 조건이 **영영 안 나온다** (규칙 92·199)
+  const trapKeys = Object.keys(TS.TRAP_TRIGGERS || {});
+  if (typeof TS.trapTriggerEnum !== 'function') {
+    check(S, 'trap-system이 trapTriggerEnum을 노출한다', false, '없음 — 손으로 적고 있다');
+  } else {
+    const listed = TS.trapTriggerEnum().split('|');
+    const missing = trapKeys.filter(k => !listed.includes(k));
+    check(S, `trapTriggerEnum이 표 ${trapKeys.length}종을 전부 준다`,
+      missing.length === 0, `빠진 것: ${missing.join(', ')}`);
+  }
+  for (const [label, src] of [['연성소', forgeSrc], ['카드팩', packSrc]]) {
+    if (!/"trapTrigger"/.test(src)) continue;
+    check(S, `${label} 프롬프트가 trapTriggerEnum()을 부른다`,
+      /trapTriggerEnum\(\)/.test(src), '값을 손으로 적으면 표와 갈라진다 (규칙 199)');
+  }
+
+  // ② 상태이상 종류 — 표에 있는데 선택지에 없으면 같은 문제다
+  const stKeys = Object.keys(SEm.STATUS_EFFECTS || {});
+  if (typeof SEm.statusTypeEnum !== 'function') {
+    check(S, 'status-effects가 statusTypeEnum을 노출한다', false, '없음 — 손으로 적고 있다');
+  } else {
+    const listed = SEm.statusTypeEnum().split('|');
+    const missing = stKeys.filter(k => !listed.includes(k));
+    check(S, `statusTypeEnum이 표 ${stKeys.length}종을 전부 준다`,
+      missing.length === 0, `빠진 것: ${missing.join(', ')}`);
+    check(S, 'statusTypeEnum에 "none"(상태이상 없음)이 있다',
+      listed.includes('none'), '표에 없는 값이지만 선택지에는 필요하다');
+  }
+  for (const [label, src] of [['연성소', forgeSrc], ['카드팩', packSrc]]) {
+    check(S, `${label} 프롬프트가 statusTypeEnum()을 부른다`,
+      /statusTypeEnum\(\)/.test(src), '값을 손으로 적으면 표와 갈라진다 (규칙 199)');
+  }
+
+  // ③ 두 프롬프트가 **같은 상한**을 말한다 (한쪽만 고치면 카드가 경로마다 달라진다)
+  const grab = (src, key) => {
+    const m = src.match(new RegExp('"' + key + '":\\s*([0-9]+)\\s*-\\s*([0-9]+)'))
+           || src.match(new RegExp('"' + key + '":\\s*([0-9]+)'));
+    return m ? (m[2] ? `${m[1]}-${m[2]}` : m[1]) : '(없음)';
+  };
+  for (const key of ['damage', 'multiHit']) {
+    const a = grab(forgeSrc, key), b = grab(packSrc, key);
+    check(S, `연성소와 카드팩의 '${key}' 범위가 같다`, a === b, `연성소 ${a} / 카드팩 ${b}`);
+  }
+}
+
+// ============================================================
+// 🧹 유령과 도달 불가  → DECISIONS #225
+// ============================================================
+async function suiteGhostCode() {
+  const S = '유령 코드';
+  const [packSrc, forgeSrc, naming] = await Promise.all(
+    ['/js/card-pack.js', '/js/card-forge.js', '/js/card-naming.js']
+      .map(f => fetch(f, { cache: 'reload' }).then(r => r.text())));
+
+  // ① 응답 잘림 경고 깃발을 **지우는 곳**이 있는가
+  //    🐛 `window.__lastTruncated`를 세우기만 하고 아무도 지우지 않았다. 한 번 잘리면
+  //       이후 **모든** 폴백이 num_predict를 범인으로 지목한다 — #200이 넣은 진단이 거짓말이 된다.
+  const ai = await fetch('/js/ai-service.js', { cache: 'reload' }).then(r => r.text());
+  const aiBody = ai.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  check(S, '응답 잘림 깃발을 내리는 곳이 있다',
+    /__lastTruncated\s*=\s*(null|false)/.test(aiBody),
+    '세우기만 하면 한 번 잘린 뒤 모든 폴백이 같은 범인을 지목한다');
+
+  // ② 속성 낱말 표에 한국어가 아닌 것이 섞이지 않았다 (규칙 133의 이웃)
+  //    🐛 `业火`(간체자)가 들어 있었다. 지금은 slice(0,4) 밖이라 안 실리지만
+  //       낱말 하나만 옮기면 모델에게 한국어 작명 낱말로 제안된다.
+  //    ⚠️ 한글 범위를 `[ㄱ-힝]` 한 덩어리로 쓰면 **그 사이에 CJK가 통째로 들어간다**
+  //       (业 = U+4E1A). 🐛 실제로 그렇게 썼다가 이 검사가 헛통과했다 — 자모·음절을 따로 쓴다.
+  const nonKo = (naming.match(/'[^']*[一-鿿][^']*'/g) || [])
+    .filter(s => !/^'[ㄱ-ㆎ가-힣\s·]*'$/.test(s));
+  check(S, '속성 낱말 표에 한자(간체)가 섞이지 않았다',
+    nonKo.length === 0, nonKo.join(' '));
+
+  // ③ 연성소의 영문 제목 칸이 유령이 아니다 (규칙 92)
+  //    🐛 `#forge-title`은 편집 가능한 입력이고 LLM 값이 쓰이는데, 저장은
+  //       `title: RARITY TYPE`으로 **하드코딩**한다 — 스키마 칸이 매 호출 토큰을 쓰고 버려진다.
+  const hardcoded = /title:\s*`\$\{rarity\.toUpperCase\(\)\}/.test(forgeSrc);
+  check(S, '연성소가 영문 제목 칸을 실제로 읽는다',
+    !hardcoded, '#forge-title을 보여 주고 편집까지 시키면서 저장은 하드코딩한다');
+}
+
+// ============================================================
+// ⌨️ 입력마다 전부 다시 그리지 않는다  → DECISIONS #226
+// ============================================================
+async function suiteRenderThrottle() {
+  const S = '렌더 절약';
+  const DB = await import('/js/deck-builder.js');
+  if (!DB.__test || typeof DB.__test.renderCount !== 'function') {
+    check(S, 'deck-builder가 렌더 횟수를 노출한다', false, '없음 — 몇 번 그리는지 잴 수 없다');
+    return;
+  }
+  const snap = state.cardsCollection;
+  try {
+    // 🐛 예전엔 키 입력마다 통째로 그렸다. 실측(43장·base64 그림): **한 번에 23~27ms,
+    //    DOM 노드 1985개 재생성**. "홍련의검사단"을 치면 7번 — 약 170ms가 입력 중에 막힌다.
+    const before = DB.__test.renderCount();
+    for (const q of ['홍', '홍련', '홍련의', '홍련의검', '홍련의검사']) DB.searchCollection(q);
+    const during = DB.__test.renderCount();
+    check(S, '연달아 친 5글자가 즉시 5번 그리지 않는다',
+      during === before, `${during - before}번 그렸다`);
+    check(S, '그릴 것이 예약돼 있다 (입력을 버리지 않는다)', DB.__test.searchPending() === true, '');
+
+    await new Promise(r => setTimeout(r, 260));
+    const after = DB.__test.renderCount();
+    check(S, '입력이 멎으면 **한 번** 그린다', after === before + 1, `${after - before}번`);
+
+    // ② 필터 셀렉트는 보관함이 그대로면 다시 만들지 않는다
+    const themeSel = document.getElementById('theme-filter-select');
+    if (themeSel) {
+      DB.searchCollection(''); DB.__test.flushSearch();
+      const firstChild = themeSel.firstElementChild;
+      DB.searchCollection('아'); DB.__test.flushSearch();
+      check(S, '보관함이 그대로면 필터 셀렉트를 다시 만들지 않는다',
+        themeSel.firstElementChild === firstChild,
+        '검색어와 무관한 전수 스캔 3개가 키 입력마다 돈다');
+      // 보관함이 바뀌면 다시 만든다 (캐시가 틀린 목록을 남기면 안 된다)
+      state.cardsCollection = [...snap, { id: 'sig-probe', name: '서명 시험', cardType: 'unit',
+        element: 'fire', rarity: 'common', cost: 1, attack: 5, defense: 2, hp: 10, skills: [{}] }];
+      DB.searchCollection(''); DB.__test.flushSearch();
+      check(S, '보관함이 바뀌면 필터 셀렉트를 다시 만든다',
+        themeSel.firstElementChild !== firstChild, '새 카드의 카드군이 필터에 안 나온다');
+    }
+  } finally {
+    state.cardsCollection = snap;
+    DB.searchCollection(''); DB.__test.flushSearch();
+  }
+}
+
+// ============================================================
+// 🔗 쓰는데 안 가져온 것 — 자유 변수  → DECISIONS #227
+// ============================================================
+// 🐛 `모듈 계약`(규칙 245)은 **import한 이름이 export에 있는가**만 본다. 그래서
+//    "쓰는데 **import를 안 한** 이름"은 통과한다 — 실제로 #224에서 `boss-forge.js`가
+//    `escapeHtml`을 쓰면서 안 가져와, 보스가 말하는 순간 `ReferenceError`로 터졌다.
+//    하네스는 1607/1607 초록이었다. 부팅도 살아 있었다(그 함수를 안 부르면 안 터진다).
+// ⚠️ 완전한 정적 분석은 못 한다 — **저장소가 실제로 공유하는 헬퍼 몇 개**만 확인한다.
+//    그것만으로 이 부류의 재발을 대부분 잡는다.
+async function suiteFreeVariables() {
+  const S = '자유 변수';
+  const SHARED = ['escapeHtml', 'escapeJsString', 'battleRng', 'addBattleLog', 'state'];
+  const files = MODULE_FILES.filter(f => f !== 'main.js');
+  const 위반 = [];
+  for (const f of files) {
+    let src;
+    try { src = await fetch('/js/' + f, { cache: 'reload' }).then(r => r.ok ? r.text() : ''); }
+    catch (e) { continue; }
+    if (!src) continue;
+    const importBlock = (src.match(/^import[\s\S]*?from\s*'[^']+';/gm) || []).join('\n');
+    const body = src.split('\n')
+      .filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l) && !/^\s*import\b/.test(l))
+      .join('\n');
+    for (const name of SHARED) {
+      const used = new RegExp('[^.\\w$]' + name + '\\s*[(.]').test(body);
+      if (!used) continue;
+      const imported = new RegExp('\\b' + name + '\\b').test(importBlock);
+      // 자기 파일이 그 이름을 **정의**하면 import가 없어도 된다.
+      //    ⚠️ 구조 분해도 정의다 — `const { addBattleLog } = helpers;`처럼 **주입받는** 것이
+      //       이 저장소의 표준 패턴이다(archetype-combos·skill-effects·boss-ai가 그렇게 쓴다).
+      //       🐛 처음엔 이걸 빼먹어 셋이 헛걸렸다.
+      const declared = new RegExp('(export\\s+)?(function|const|let|class)\\s+' + name + '\\b').test(src);
+      const destructured = new RegExp('(const|let|var)\\s*\\{[^}]*\\b' + name + '\\b[^}]*\\}\\s*=').test(src);
+      const isParam = new RegExp('\\(\\s*\\{[^}]*\\b' + name + '\\b[^}]*\\}\\s*[,)=]').test(src);
+      if (!imported && !declared && !destructured && !isParam) 위반.push(`${f}: ${name}`);
+    }
+  }
+  check(S, `공용 헬퍼를 쓰면서 가져오지 않은 모듈이 없다 (${files.length}개 검사)`,
+    위반.length === 0, 위반.join(' · ') + ' — 그 함수를 부르는 순간 ReferenceError다');
+}
+
+// ============================================================
+// ⚥ 화면 문구는 **지금 쓰는 래퍼**를 따른다  → DECISIONS #230
+// ============================================================
+// 유저 신고: *"연성소에 성별 정하는거 기본모드에서는 임신 없는데 툴팁으로 보이네."*
+// 🐛 뱃지는 규칙 142대로 래퍼를 따라갔는데(#141) **툴팁만 표의 `desc`를 그대로 썼다.**
+//    기본 게임의 래퍼는 감염(infection)이고 번식(breeding)은 팩이 갈아 끼울 때만 쓴다(규칙 184).
+async function suiteSexWording() {
+  const S = '성별 문구';
+  const CSx = await import('/js/card-sex.js');
+  const CR = await import('/js/cycle-roles.js');
+  // ① 표의 `desc`는 **몸만** 말한다 — 게임 규칙 낱말이 박혀 있으면 래퍼를 따라갈 수 없다
+  //    (이 검사가 유저가 신고한 그 문구를 직접 잡는다)
+  const 박힌것 = Object.entries(CSx.CARD_SEXES)
+    .filter(([, s]) => /임신|번식|감염|숙주/.test(String(s.desc)))
+    .map(([k, s]) => `${k}: "${s.desc}"`);
+  check(S, '성별 표의 설명에 사이클 낱말이 박혀 있지 않다',
+    박힌것.length === 0, 박힌것.join(' · '));
+
+  if (typeof CSx.describeSexForGate !== 'function') {
+    check(S, 'card-sex가 래퍼 기반 설명을 노출한다', false, '없음 — 툴팁이 표의 낱말을 그대로 쓴다');
+    return;
+  }
+
+  // ② 기본 래퍼(감염)에서는 **임신이 나오지 않는다**
+  const infection = CR.gateFor('parasite');
+  const 기본문구 = Object.keys(CSx.CARD_SEXES).map(k => CSx.describeSexForGate(k, infection)).join(' | ');
+  check(S, '기본 모드 문구에 "임신"이 없다', !/임신/.test(기본문구), 기본문구);
+  check(S, '기본 모드 문구는 숙주 여부를 말한다', /숙주/.test(기본문구), 기본문구);
+
+  // ③ 래퍼를 번식으로 바꾸면 **저절로** 임신 문구가 나온다 (팩이 갈아 끼우는 경우)
+  const breeding = CR.CYCLE_GATES && CR.CYCLE_GATES.breeding;
+  if (breeding) {
+    const 번식문구 = Object.keys(CSx.CARD_SEXES).map(k => CSx.describeSexForGate(k, breeding)).join(' | ');
+    check(S, '번식 래퍼에서는 임신 문구가 나온다', /임신/.test(번식문구), 번식문구);
+    check(S, '번식 래퍼에서 남성체는 임신 불가로 나온다',
+      /임신 불가/.test(CSx.describeSexForGate('male', breeding)),
+      CSx.describeSexForGate('male', breeding));
   }
 }
 
@@ -6747,7 +7047,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
@@ -7529,6 +7829,11 @@ async function suiteModuleContracts() {
       if (src[target] === undefined) { 깨진것.push(`${f} → ${target} (그런 파일이 없다)`); continue; }
       const names = exportsOf(src[target]);
       if (names === null) { 건너뜀++; continue; }   // 재수출이 있으면 정적으로 못 센다
+      // 🛟 **읽기가 짧게 끊긴 파일을 "export가 없다"고 고발하지 않는다** (DECISIONS #228).
+      //    🐛 실제로 밟았다: 연속 실행 중 `local-flavor.js` fetch가 짧게 끊겨
+      //       그 파일에서 가져오는 이름 5개가 한꺼번에 "없음"으로 찍혔다 — 멀쩡한 코드다.
+      //       63개 파일을 매 실행 다시 받으므로 간헐적으로 생긴다. 무고를 하느니 건너뛴다.
+      if (names.size === 0) { 건너뜀++; continue; }
       for (const raw of m[1].split(',')) {
         const n = raw.trim().split(/\s+as\s+/)[0].trim();
         if (!n) continue;

@@ -8,7 +8,8 @@ import { comboStatusList, describeStatusAxis, readThemeKeywords,
          ARCHETYPE_PLAYSTYLES, COMBO_TRIGGERS } from './archetype-identity.js';
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
-import { CARD_SEXES } from './card-sex.js';   // ⚥ 성별 표 (DECISIONS #140)
+import { CARD_SEXES, describeSexForGate } from './card-sex.js';   // ⚥ 성별 표 (DECISIONS #140)
+import { gateFor } from './cycle-roles.js';   // 🔄 설명은 **활성 래퍼**를 따른다 (규칙 142 · DECISIONS #230)
 import { state } from './storage.js';         // 🧬 진화형·합체 재료 후보 = 보유 카드
 
 /**
@@ -300,8 +301,12 @@ export function refreshExtendedForgeOptions() {
     Object.entries(ARCHETYPE_PLAYSTYLES).map(([k, p]) => [k, `${p.label} — ${p.short}`]),
     '덱 성격: AI 결정');
   // ⚥ 화면에는 4분류를 그대로 보인다 — 연성소는 유저가 정확히 지정하는 곳이다 (#140).
+  // 🔄 설명은 **지금 쓰는 래퍼**에서 유도한다 (DECISIONS #230). 기본 게임은 감염(infection)이라
+  //    "숙주 가능/불가"가 나오고, 팩이 번식으로 갈아 끼우면 "임신 가능/불가"가 저절로 나온다.
+  //    🐛 예전엔 표의 desc를 그대로 써서 **기본 모드에도 "임신"이 보였다** (유저 신고).
+  const sexGate = gateFor('parasite');
   fill('custom-sex',
-    Object.entries(CARD_SEXES).map(([k, s]) => [k, `${s.icon} ${s.name} — ${String(s.desc).split('**').join('')}`]),
+    Object.entries(CARD_SEXES).map(([k]) => [k, `${CARD_SEXES[k].icon} ${CARD_SEXES[k].name} — ${describeSexForGate(k, sexGate)}`]),
     '성별: AI 결정');
   // ⏳ 진화 조건은 연계 발동조건 표를 재사용한다. `boardEmpty`만 못 쓴다 (규칙 254).
   fill('custom-evolve-condition',

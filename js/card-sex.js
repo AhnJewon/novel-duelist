@@ -34,16 +34,41 @@ import { readRaces } from './races.js';
 //    옮기는 쪽(파종)은 몸이 아니라 **능력**이라 이 표에 없다 — 기계·골렘도 포자를 뿌리거나
 //    인공 생명체를 살포하거나 마법으로 기생시킬 수 있다 (유저 지적 → DECISIONS #141).
 //    임신은 몸의 문제이고, 기생시키는 것은 하는 일의 문제다.
+// ⚠️ `desc`는 **몸 자체**만 말한다 — 게임에서 무슨 일이 일어나는지는 `describeSexForGate()`가
+//    **활성 래퍼에서 유도**한다 (DECISIONS #230).
+//    🐛 예전엔 여기 `desc`에 "임신당할 수 있다"가 박혀 있었고, 연성소 성별 칸의 툴팁이 그걸 썼다.
+//       그런데 **기본 게임에는 임신이 없다** — 기본 래퍼는 감염(infection)이고 번식(breeding)은
+//       팩이 갈아 끼울 때만 쓴다(규칙 184). 유저 신고: *"기본모드에서는 임신 없는데 툴팁으로 보이네."*
+//       뱃지는 규칙 142대로 래퍼를 따라가고 있었는데 **툴팁만 안 따라갔다.**
 export const CARD_SEXES = {
   female: { name: '여성체', icon: '♀', canBear: true,  canSire: false, alive: true,  personTag: '1girl', tags: [],
-            desc: '임신당할 수 있다. 시키지는 않는다.' },
+            desc: '여성의 몸.' },
   futa:   { name: '양성체', icon: '⚥', canBear: true,  canSire: true,  alive: true,  personTag: '1girl', tags: ['androgynous'],
-            desc: '양쪽을 겸한다 (마족·슬라임 같은 몸).' },
+            desc: '양쪽을 겸한 몸 (마족·슬라임 같은).' },
   male:   { name: '남성체', icon: '♂', canBear: false, canSire: true,  alive: true,  personTag: '1boy',  tags: [],
-            desc: '임신시킬 수 있다. 자기가 임신하지는 않는다. **기생에는 걸린다.**' },
+            desc: '남성의 몸.' },
   neuter: { name: '무성',   icon: '⊘', canBear: false, canSire: false, alive: false, personTag: null,    tags: [],
-            desc: '몸이 없다 (기계·구조물·위습). 번식에도 감염에도 대상이 되지 않는다.' }
+            desc: '몸이 없다 (기계·구조물·위습).' }
 };
+
+/**
+ * 이 성별이 **지금 규칙에서** 무슨 뜻인지 한 줄. (DECISIONS #230)
+ *
+ * 래퍼에서 **유도한다** — 낱말을 여기 다시 적지 않는다(규칙 26·147과 같은 사정).
+ * 기본(감염)이면 "숙주 가능/불가", 팩이 번식으로 갈아 끼우면 "임신 가능/불가"가 저절로 나온다.
+ *
+ * @param gate `cycle-roles.js`의 `gateFor(사이클종류)`. 없으면 몸 설명만 돌려준다.
+ */
+export function describeSexForGate(key, gate = null) {
+  const spec = CARD_SEXES[key];
+  if (!spec) return '';
+  if (!gate) return spec.desc;
+  const probe = { sex: key, cardType: 'unit' };
+  const labels = gate.hostLabel || { yes: '숙주 가능', no: '숙주 불가' };
+  const 받음 = gate.canReceive(probe) ? labels.yes : labels.no;
+  const 검 = typeof gate.canSeed === 'function' ? gate.canSeed(probe) : true;
+  return `${spec.desc} ${받음}${검 ? '' : ' · 옮기지 못함'}`;
+}
 
 /** 살아 있는 몸인가 — **감염** 래퍼가 보는 것. 성별의 방향과는 무관하다. */
 export function isLivingBody(card) {
