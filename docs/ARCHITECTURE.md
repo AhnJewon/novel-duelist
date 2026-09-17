@@ -58,8 +58,48 @@ Ollama를 `OLLAMA_ORIGINS=*`로 띄우고, 포트 5173에 정적 서버를 올�
 
 ## 모듈 목록
 
+> ⚠️ 줄 수는 **기록이지 계약이 아니다.** 예전 표는 `battle-engine` 1181줄이라 적어 두고
+>    실제로는 2773줄이었다 — 어느 파일이 큰지 판단하는 근거로 쓰다가 빗나간다.
+>    아래는 #227 시점의 실측값이다.
+
 | 모듈 | 줄 | 책임 |
 |---|---:|---|
+| `main.js` | 139 | 부팅 순서(bootStep), HTML onclick용 전역 바인딩 |
+| `storage.js` | 473 | 전역 state, IndexedDB/localStorage 영속화, 기본 카드 마이그레이션 |
+| `data.js` | 957 | 기본 스타터 카드·보스·카드군·보스 부하 시드 |
+| `config.js` | 2008 | 속성/등급/타입 상수, **밸런스 상한선**, 카드 정제기(sanitize)·예산 |
+| `battle-rules.js` | 76 | 양 진영 공용 상수 (슬롯·손패·가시·처형) — import 0 |
+| `dom-utils.js` | 35 | $, escapeHtml, escapeJsString |
+| `status-effects.js` | 354 | **상태이상 단일 소스** (정의·부여·틱·감쇠·enum) |
+| `status-cycles.js` | 168 | 사이클(기생→성장→부화) 단계·보상 토큰 |
+| `cycle-roles.js` | 234 | 누가 사이클을 걸고 누가 품는가 |
+| `skill-effects.js` | 692 | 스킬 효과 적용, 대상 해석(resolveEffectTargets), damageEntity |
+| `activation-cost.js` | 161 | 효과의 활성 비용 표 — import는 battle-rules 하나뿐 |
+| `archetype-combos.js` | 1206 | **카드군 연계 액션 표** (진영 매개 한 벌) |
+| `archetype-identity.js` | 1214 | 카드군 정체성 축 — 플레이스타일·속성 정책·연계 enum |
+| `archetype-service.js` | 1681 | 카드군 DB, **동일성 게이트**, 병합·보수·정산 |
+| `battle-engine.js` | 2770 | 턴 경계·시전·공격·본체 피해·전투 UI (봇 판단은 boss-ai) |
+| `boss-ai.js` | 371 | PvE 봇의 **판단** — 카드 선택·대상·콤보 스텝·격노 |
+| `combat-side.js` | 317 | 진영 공용 동작 (마나·드로우·슬롯·손패) |
+| `card-renderer.js` | 382 | 카드 DOM 생성, 스킬 뱃지 |
+| `card-art.js` | 109 | 모드별 그림 선택 (cardImage/cardCrop) |
+| `deck-builder.js` | 602 | 보관함/덱 편성 화면 |
+| `card-forge.js` | 1481 | 카드 1장 AI 생성 |
+| `card-pack.js` | 1937 | 부스터 팩 5장 AI 생성 |
+| `card-design-roll.js` | 705 | **코드가 굴리는 축** — 효과 성향·코스트·타입·속성 정책·작명 모양 |
+| `boss-forge.js` | 566 | 보스 AI 생성, 전술 아키타입 |
+| `card-cropper.js` | 867 | 일러스트 크롭/리롤 모달 |
+| `keyword-service.js` | 355 | 키워드·카드군 설명 팝업 |
+| `ai-service.js` | 1002 | 메인 LLM 호출, JSON 복구 파서, NovelAI 이미지 |
+| `llm-providers.js` | 526 | **제공자 표** (Ollama + 클라우드) — import 0 |
+| `dan-tag-gen.js` | 524 | 자연어 → Danbooru 태그 변환·확장 |
+| `tag-slm.js` | 728 | 태그 SLM(TIPO)·작가/화풍·판권 정책 |
+| `pvp-session.js` | 251 | 대전 절차 — 덱 교환·시드 합의·행동 전송 |
+| `pvp-battle.js` | 117 | 상대 행동 수신 → applyFoeAction 단일 파이프 |
+| `ui.js` | 369 | 탭 전환, 설정 모달 |
+| `audio.js` | 121 | Web Audio 효과음 |
+
+---|---:|---|
 | `main.js` | 45 | 부팅 순서, HTML `onclick`용 전역 바인딩 |
 | `storage.js` | 230 | 전역 `state` 객체, IndexedDB/localStorage 영속화 |
 | `data.js` | 810 | 기본 스타터 카드·보스·카드군 시드 데이터 |
@@ -150,19 +190,26 @@ initBattle();                      // 5. 전투 초기화
 사용자 컨셉 입력
       │
       ▼
-[1] getArchetypesPromptSummary()      기존 카드군 목록을 프롬프트에 주입
-      │                               (보유 카드 수 상위 40개만 — 컨텍스트 보호)
+[0] 코드가 축을 굴린다                 속성·코스트·타입·효과 성향·작명 모양·소속(#108·#112·#171·#182)
+      │                               "다양하게 하라"는 통하지 않는다 — 굴려서 사실로 지시한다
       ▼
-[2] callOllamaChat()                  로컬 LLM이 카드 JSON 생성
+[1] getRelevantArchetypesPrompt()     기존 카드군 목록 + archetypeBrief(그 카드군이 무엇인지 — #181)
+      │
+      ▼
+[2] callOllamaChat()                  메인 LLM이 카드 JSON 생성 (제공자 교체 가능 — #163)
       │                               format:'json' + 실패 시 repairAndParseJson()
       ▼
-[3] registerNewArchetype()            ★ 동일성 게이트 — 표기만 다른 카드군은 여기서 흡수
+[3] buildArchetypePayload()           응답 → 등록 페이로드. **조립하는 자리는 하나다** (#211)
+      │                               경로가 둘이면 빠뜨릴 자리도 둘이다
+      ▼
+[4] registerNewArchetype()            ★ 동일성 게이트 — 표기만 다른 카드군은 여기서 흡수
       │
       ▼
-[4] enforceKeywordInName()            카드 이름에 카드군 키워드 강제 포함
-      │
+[5] fixCardName · retuneNameToElement  이름 교정 (속성 낱말까지)
+      │                               ⚠️ **키워드를 사후에 끼워 넣지 않는다** — 작명 시점에
+      │                               지시만 하고 어겨도 고치지 않는다 (금지사항 7b · 규칙 195·291)
       ▼
-[5] expandDanbooruTags()              시각 프롬프트를 Danbooru 태그로 확장
+[6] expandDanbooruTags()              시각 프롬프트를 Danbooru 태그로 확장
       │
       ▼
 [6] generateNovelAIImage()            NovelAI V4.5 이미지 생성

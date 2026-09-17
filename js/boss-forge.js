@@ -2,6 +2,7 @@
 
 import { state, dbLoad, dbSave, STORAGE_KEY_BOSSES, optimizeCardImage } from './storage.js';
 import { BOSS_DATA, ELEMENT_BOSS_MINIONS, BOSS_ADD_POOL } from './data.js';
+import { escapeHtml } from './dom-utils.js';   // 🔤 LLM이 지은 보스 이름·대사 (금지사항 3 · DECISIONS #224)
 import { ELEMENT_CONFIG } from './config.js';
 import { audio } from './audio.js';
 import { addBattleLog, initBattle } from './battle-engine.js';
@@ -294,8 +295,7 @@ Format:
   "shield": ${arcInfo.shield},
   "visualPrompt": "monster, masterpiece, solo, intimidating aura, cinematic lighting",
   "dialogueOnStart": "도발 대사",
-  "dialogueLowHp": "위기 대사",
-  "dialoguePlayerStunned": "조롱 대사"
+  "dialogueLowHp": "위기 대사"
 }`;
 
   const bossSeeds = [
@@ -340,8 +340,7 @@ Format:
       shield: arcInfo.shield,
       visualPrompt: `giant ${matchedElement} elemental boss monster, glowing eyes, cinematic dramatic lighting, masterpiece illustration`,
       dialogueOnStart: `하찮은 필멸자여, 나의 ${ELEMENT_CONFIG[matchedElement].name}의 권능 앞에 굴복하라!`,
-      dialogueLowHp: `크아악... 나의 진정한 ${ELEMENT_CONFIG[matchedElement].name}의 힘을 보여주마!`,
-      dialoguePlayerStunned: '무력하구나! 이것이 절대자의 힘이다!'
+      dialogueLowHp: `크아악... 나의 진정한 ${ELEMENT_CONFIG[matchedElement].name}의 힘을 보여주마!`
     };
   }
 
@@ -376,7 +375,6 @@ Format:
     comboPatterns: patterns,
     dialogueOnStart: parsedBoss.dialogueOnStart,
     dialogueLowHp: parsedBoss.dialogueLowHp,
-    dialoguePlayerStunned: parsedBoss.dialoguePlayerStunned,
     // ⚜️ 카드군 보스 — buildBossTacticalDeck이 이 값으로 전술 덱을 거른다.
     //    지정하면 그 카드군 카드 + 범용 카드만 쓴다.
     ...readBossTheme()
@@ -463,8 +461,7 @@ export async function showBossPreview(name, element, imageUrl) {
     imageUrl: optImg,
     comboPatterns: patterns,
     dialogueOnStart: `하찮은 필멸자여, 나의 ${ELEMENT_CONFIG[element].name}의 권능 앞에 무릎 꿇어라!`,
-    dialogueLowHp: `크아악... 나의 진정한 ${ELEMENT_CONFIG[element].name}의 힘을 보여주마!`,
-    dialoguePlayerStunned: '무력하구나! 이것이 절대자의 힘이다!'
+    dialogueLowHp: `크아악... 나의 진정한 ${ELEMENT_CONFIG[element].name}의 힘을 보여주마!`
   };
 
   const elCfg = ELEMENT_CONFIG[element] || ELEMENT_CONFIG.fire;
@@ -519,9 +516,9 @@ export async function triggerLiveBossReaction(situationType, details = '') {
     reactionText = boss.dialogueOnStart;
   } else if (situationType === 'lowHp' && boss.dialogueLowHp) {
     reactionText = boss.dialogueLowHp;
-  } else if (situationType === 'stun' && boss.dialoguePlayerStunned) {
-    reactionText = boss.dialoguePlayerStunned;
   }
+  // 📜 'stun' 분기는 없다 — 본체 기절은 #94가 없앴다(규칙 97). 아무도 부르지 않는 대사를
+  //    LLM에게 짓게 하면 토큰만 쓰고 다른 칸의 정확도를 떨어뜨린다 (규칙 278 · DECISIONS #227).
 
   if (reactionText) {
     addBattleLog(`<span class="text-amber-400 font-bold">💬 ${escapeHtml(boss.name)}: "${escapeHtml(reactionText)}"</span>`);
