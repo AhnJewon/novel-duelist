@@ -7,7 +7,7 @@ import { callOllamaChat, generateNovelAIImage, getLastImageRequest } from './ai-
 import { createPromptSpec, recordUsedPrompt } from './image-prompt.js';                        // 🖼️ 프롬프트 명세 (DECISIONS #120)
 import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-prompt-ui.js';  // 🖼️ 편집기 (크롭 모달과 한 벌)
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
-import { findMatchingArchetype, registerNewArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName } from './archetype-service.js';
+import { findMatchingArchetype, registerNewArchetype, buildArchetypePayload, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName } from './archetype-service.js';
 import { coerceCardElement, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
 import { comboActionGuide, comboActionEnum } from './archetype-combos.js';
@@ -24,7 +24,8 @@ import { validateCardPlan, buildRetryDirective, validateRequestedEffects } from 
 import { applyLlmDescription } from './card-describe.js';
 import { proposeArchetype } from './archetype-proposal.js';
 import { cardTypeRules, cardTypeStatRule, cardTypeVisualRule } from './card-type-rules.js';
-import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides, refreshComboActionOptions } from './custom-overrides.js';
+import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides, refreshComboActionOptions,
+         resolveEffectRole, resolveSubjectCount } from './custom-overrides.js';   // 🎛️ 고른 것은 그대로 (규칙 105 · #211)
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine } from './card-design-roll.js';
@@ -214,14 +215,20 @@ export async function generatePromptWithLLM(isRandom = false) {
   const custom = readCustomOverrides();
   // 🎭 유저가 효과를 적지 않았으면 성향을 코드가 굴린다(팩과 같은 규칙, DECISIONS #102). 적었으면 유저 요구가 성향이다.
   //    🪤 함정 조건도 유저가 비웠으면 굴린다 — 비운 것은 LLM 몫이지만 4B 모델은 늘 foePlaysUnit을 고른다.
-  forgeEffectRole = custom.effectDesc ? null : rollEffectRole(targetType);
+  // 🎛️ 유저가 고른 성향이 굴림을 이긴다 (규칙 105의 강제 슬롯 — DECISIONS #211).
+  //    🐛 예전엔 `custom.effectRole`을 아예 안 봐서, 프롬프트가 "유저가 defensive로 지정했다"와
+  //       "성향은 offensive다 — 반드시 따를 것"을 동시에 말하고 enforceEffectRole이 유저 요청을 뗐다.
+  forgeEffectRole = resolveEffectRole(custom, targetType, rollEffectRole);
   forgeTrapPlan = (targetType === 'trap' && !custom.trapTrigger) ? rollTrapTrigger({ element: custom.element || 'fire', themeName: custom.themeName }) : null;
   if (forgeTrapPlan) { custom.trapTrigger = forgeTrapPlan.trapTrigger; custom.trapCondition = forgeTrapPlan.condition ? Object.values(forgeTrapPlan.condition)[0] : null; }
   // 🧬 종족은 **코드가 굴린다** — LLM에게 고르게 하면 거의 전부 인간이 나온다 (규칙 108과 같은 사정, DECISIONS #109).
   //    유저가 직접 골랐으면 추첨도 창작 슬롯도 건너뛴다 — 고른 것은 그대로가 원칙이다 (규칙 105).
   const forgeThemeForRace = custom.themeId ? (state.archetypesList || []).find(a => a.id === custom.themeId) : null;
-  const newRaceSlot = !custom.race && rollNewRaceSlot();
-  forgeSubjectCount = rollSubjectCount(targetType);
+  // 🧬 유저가 새 종족 이름을 적었으면 창작 슬롯은 **굴리지 않고 켠다** (#211).
+  //    🐛 예전엔 `custom.newRace`를 안 봐서, 같은 프롬프트가 "새 종족 X를 창설한다"와
+  //       (85% 확률로) "이 카드는 종족이 없다"를 함께 말했다.
+  const newRaceSlot = !custom.race && (!!custom.newRace || rollNewRaceSlot());
+  forgeSubjectCount = resolveSubjectCount(custom, targetType, rollSubjectCount);
   forgeRolledRace = (custom.race || newRaceSlot) ? null
     : rollCardRace(targetType, { allowed: getAllowedRaces(forgeThemeForRace), customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k) });
   const customDirective = customOverridesToPrompt(custom) + effectRoleDirective(forgeEffectRole, targetType)
@@ -1037,22 +1044,16 @@ export async function applyGeneratedCardData(rawData) {
 
     console.log(`[Archetype] ${proposal.action}: ${proposal.note}`);
 
-    matchedTheme = await registerNewArchetype({
-      id: proposal.themeData.id || data.themeId || null,
-      name: proposal.themeData.name,
+    // 🏗️ 팩과 **같은 조립기**를 쓴다 (DECISIONS #211).
+    //    🐛 예전엔 여기서 `keywords`·`concept`·`subKeywords`·`comboKeywords`를 통째로 흘렸다 —
+    //       연성소산 카드군은 늘 `concept: ''`이라 `archetypeBrief`가 공허했고(#183 무의미),
+    //       키워드 1종이라 다양성 축이 즉시 내려갔다(#196을 구조적으로 재생산).
+    matchedTheme = await registerNewArchetype(buildArchetypePayload(data, {
+      id: proposal.themeData.id || data.themeId || undefined,
+      name: proposal.themeData.name,       // 제안 게이트가 정한 이름이 이긴다
       keyword: proposal.themeData.keyword,
-      element: targetElem,
-      playstyle: data.themePlaystyle,        // 🎭 LLM이 고른 플레이스타일
-      comboAction: data.themeComboAction || data.comboAction,
-      comboTrigger: data.comboTrigger,
-      comboScaling: data.comboScaling,
-      comboScope: data.comboScope,
-      comboScopeValue: data.comboScopeValue,
-      elementPolicy: data.elementPolicy,
-      elements: data.elements,
-      themeComboDesc: data.themeSynergyDesc || data.themeComboDesc,
-      synergy: { desc: data.themeSynergyDesc || data.themeComboDesc || `[${proposal.themeData.name}] 카드군 연계` }
-    });
+      element: targetElem
+    }));
   } else {
     matchedTheme = findMatchingArchetype(data.name || '', targetElem);
   }

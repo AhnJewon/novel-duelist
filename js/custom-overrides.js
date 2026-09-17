@@ -194,7 +194,15 @@ export function applyCustomOverrides(data, o) {
   if (o.playstyle) out.themePlaystyle = o.playstyle;
   if (o.subjectCount !== null) out.subjectCount = o.subjectCount;
   if (o.sex) out.sex = o.sex;
-  if (o.newRace) out.newRace = o.newRace;
+  // 🧬 새 종족은 **객체**로 넣는다 (DECISIONS #211).
+  //    🐛 예전엔 `out.newRace = o.newRace`로 문자열을 그대로 덮었다. 소비부
+  //       (`card-forge.js`의 `plannedCard.newRace.name`)는 객체를 요구하므로
+  //       `'수정족'.name === undefined`라 분기가 **절대 안 탔다** — 칸에 이름을 쓰면
+  //       새 종족이 오히려 **덜** 생겼다. 이름만 덮고 LLM이 쓴 특징은 남긴다.
+  if (o.newRace) {
+    const llm = (out.newRace && typeof out.newRace === 'object') ? out.newRace : {};
+    out.newRace = { ...llm, name: o.newRace };
+  }
   // 🧬 진화·합체 링크는 **코드가 박는다** (규칙 251) — 이름 교정 세 곳을 지나도 살아남아야 한다.
   //    ⚠️ `evolveCondition`은 `evolvesTo`와 **한 쌍**이다 (규칙 255) — 짝 없이 넣으면 sanitize가 지운다.
   if (o.evolvesTo) {
@@ -394,4 +402,31 @@ export function selectedThemeId() {
   if (!sel) return null;
   const v = sel.value;
   return (v && v !== '__new__') ? v : null;
+}
+
+// ============================================================
+// 🎛️ "고른 것은 그대로, 비운 것은 AI" — 해석기 (규칙 105 · DECISIONS #211)
+// ------------------------------------------------------------
+// 🐛 연성소가 `custom.effectRole`·`custom.subjectCount`를 **읽고 프롬프트에도 실으면서**
+//    굴린 값으로 덮어썼다. 그래서 프롬프트가 한 문단 안에서
+//      "효과 성향은 **defensive**로 유저가 지정했다"
+//      "성향은 **offensive**이다 — 반드시 따를 것"
+//    을 동시에 말했고, `enforceEffectRole`이 유저가 요청한 필드를 **떼어 갔다**.
+//    규칙 105는 읽기·지시·**강제** 셋이 한 쌍이어야 한다는 것인데 강제 슬롯이 비어 있었다.
+//
+// ⚠️ 굴림 자체를 없애지는 않는다 — 비우면 4B 모델이 늘 같은 값을 고른다 (규칙 108·271).
+//    `roll`을 인자로 받는 이유는 하네스가 네트워크·무작위 없이 우선순위만 재기 위해서다(규칙 153).
+// ============================================================
+
+/** 효과 성향: 유저 지정 > 굴림. `custom.effectDesc`(효과를 직접 적었다)가 있으면 굴리지 않는다. */
+export function resolveEffectRole(custom = {}, targetType = 'unit', roll = () => null) {
+  if (custom.effectRole) return custom.effectRole;
+  if (custom.effectDesc) return null;   // 유저가 적은 효과 자체가 성향이다
+  return roll(targetType);
+}
+
+/** 그림의 인원 수: 유저 지정 > 굴림. 0명(순수 현상)도 지정이므로 `!= null`로 본다. */
+export function resolveSubjectCount(custom = {}, targetType = 'unit', roll = () => 1) {
+  if (custom.subjectCount != null) return custom.subjectCount;
+  return roll(targetType);
 }

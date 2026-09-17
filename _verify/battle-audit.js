@@ -28,6 +28,7 @@ import * as SC from '/js/status-cycles.js';                   // 🔄 사이클 
 import * as CA from '/js/card-art.js';                        // 🖼️ 모드별 일러스트 (DECISIONS #143)
 import * as CP from '/js/card-pack.js';                       // 🎴 등급별 이미지 생성 선택
 import * as CF from '/js/card-forge.js';                      // 🔨 연성소 재진입 가드 (DECISIONS #210)
+import * as CO from '/js/custom-overrides.js';               // 🎛️ 연성소 지정 우선 (DECISIONS #211)
 import * as CC2 from '/js/card-cropper.js';                   // 🖼️ 업로드 검증 (DECISIONS #144)
 import * as AIS from '/js/ai-service.js';                     // 🎨 레퍼런스 조립 (DECISIONS #145)
 import * as BE from '/js/battle-engine.js';
@@ -4691,6 +4692,147 @@ async function suiteLongRunGuards() {
 }
 
 // ============================================================
+// 📮 프롬프트가 요구한 칸은 읽혀야 한다 (규칙 42)  → DECISIONS #211
+// ============================================================
+// 🐛 실측: `comboStatus`를 두 프롬프트가 스키마로 요구하고 안내문까지 싣는데
+//    `registerNewArchetype`에 **안 넘겼다** — 바로 옆 comboTrigger·comboScaling·comboScope는
+//    넘기면서. 모든 새 카드군의 상태이상 축이 키워드 추측 휴리스틱으로 정해지고 있었다.
+//    그리고 연성소 경로는 `keywords`·`concept`·`subKeywords`·`comboKeywords`를 통째로 흘렸다 —
+//    팩 경로는 넘긴다. **두 벌이 갈라진** 전형이다(#94·규칙 59와 같은 모양).
+async function suitePromptFieldsRead() {
+  const S = '프롬프트 칸 읽기';
+
+  if (typeof ARS.buildArchetypePayload !== 'function') {
+    check(S, 'archetype-service가 buildArchetypePayload를 노출한다', false,
+      '함수 없음 — 팩·연성소가 각자 페이로드를 조립해 갈라진다');
+    return;
+  }
+
+  // 프롬프트가 요구하는 카드군 축 ↔ 그 값이 살아남아야 한다.
+  //    ⚠️ 페이로드 **키 이름**을 단언하지 않는다 — 값(보초 문자열)이 살아남는지만 본다.
+  //       그래야 내부 이름을 바꿔도 검사가 헛깨지지 않는다 (규칙 260).
+  const AXES = [
+    ['themeKeywords', ['보초키워드A', '보초키워드B']],
+    ['themeConcept', '보초컨셉 — 이 카드군은 시험용이다.'],
+    ['subKeywords', ['보초하위']],
+    ['comboKeywords', ['pierceShield']],
+    ['comboStatus', 'inflict'],
+    ['themePlaystyle', 'swarm'],
+    ['comboTrigger', 'charged'],
+    ['comboScaling', 'perCharge']
+  ];
+  for (const [field, sentinel] of AXES) {
+    const payload = ARS.buildArchetypePayload({ name: '보초 카드군', themeKeyword: '보초', [field]: sentinel });
+    const flat = JSON.stringify(payload);
+    const needle = Array.isArray(sentinel) ? sentinel[0] : sentinel;
+    check(S, `프롬프트가 요구한 '${field}'가 등록 페이로드까지 간다`,
+      flat.includes(needle), `페이로드에 없다 — 모델이 채워도 버려진다 (규칙 42)`);
+  }
+
+  // ①-b "값이 있다"와 "쓸 수 있는 값이다"는 다르다 (규칙 203 · DECISIONS #211).
+  //    🐛 실기에서 4B가 선택지에 **없는** `comboStatus: "none"`을 지어냈다. 그걸 그대로
+  //       normalize하면 기본값 `shock`으로 뭉개진다 — 이름·컨셉에서 유추하는 것보다 나쁘다.
+  //    ⚠️ 이 검사는 등록을 실제로 하지 않는다 — 순수 판정만 본다.
+  const enumList = AI.comboStatusList ? AI.comboStatusList() : [];
+  check(S, '전제: comboStatus 선택지에 "none"은 없다', !enumList.includes('none'), enumList.join('|'));
+  if (typeof ARS.__test === 'object' && typeof ARS.__test.pickComboStatus === 'function') {
+    check(S, '선택지 안의 값은 그대로 쓴다',
+      ARS.__test.pickComboStatus({ comboStatus: 'poison' }, '무관한 이름') === 'poison', '');
+    check(S, '선택지 밖의 값은 **유추로 떨어진다** (기본값으로 뭉개지 않는다)',
+      ARS.__test.pickComboStatus({ comboStatus: 'none' }, '맹독의 늪지대')
+        === ARS.__test.pickComboStatus({}, '맹독의 늪지대'),
+      '모델이 지어낸 값이 유추를 이기면 안 된다');
+  } else {
+    check(S, 'archetype-service가 pickComboStatus를 노출한다', false, '없음 — 판정을 잴 수 없다');
+  }
+
+  // ② **두 프롬프트 스키마가 요구하는 카드군 칸**이 전부 위 목록에 있는가.
+  //    새 칸을 스키마에 넣고 여기 안 넣으면 이 검사가 잡는다.
+  const [packSrc, forgeSrc] = await Promise.all([
+    fetch('/js/card-pack.js', { cache: 'reload' }).then(r => r.text()),
+    fetch('/js/card-forge.js', { cache: 'reload' }).then(r => r.text())
+  ]);
+  const covered = new Set(AXES.map(([f]) => f));
+  covered.add('themeName'); covered.add('themeId'); covered.add('themeKeyword');
+  covered.add('themeComboAction'); covered.add('themeComboDesc'); covered.add('themeSynergyDesc');
+  covered.add('comboScope'); covered.add('comboScopeValue'); covered.add('elementPolicy'); covered.add('elements');
+  for (const [label, src] of [['카드팩', packSrc], ['연성소', forgeSrc]]) {
+    const asked = new Set();
+    const re = /"(theme[A-Z][A-Za-z]*|combo[A-Z][A-Za-z]*|subKeywords|elements|elementPolicy)"\s*:/g;
+    let m; while ((m = re.exec(src)) !== null) asked.add(m[1]);
+    const orphan = [...asked].filter(a => !covered.has(a));
+    check(S, `${label} 스키마의 카드군 칸이 전부 등록 경로에 알려져 있다`,
+      orphan.length === 0, `읽는 곳이 없는 칸: ${orphan.join(', ')}`);
+  }
+
+  // ③ 두 경로가 **같은 조립기**를 쓰는가 (갈라지지 않게)
+  for (const [label, src] of [['카드팩', packSrc], ['연성소', forgeSrc]]) {
+    check(S, `${label}이 공용 조립기(buildArchetypePayload)를 쓴다`,
+      /buildArchetypePayload/.test(src), '직접 객체 리터럴을 쌓으면 반드시 갈라진다');
+  }
+}
+
+// ============================================================
+// 🎛️ 연성소 — 고른 것은 그대로, 비운 것은 AI (규칙 105)  → DECISIONS #211
+// ============================================================
+async function suiteForgeOverridesWin() {
+  const S = '연성소 지정 우선';
+
+  // ① 효과 성향 · 인원 — 유저가 고르면 **굴림이 이기면 안 된다.**
+  //    🐛 `forgeEffectRole = custom.effectDesc ? null : rollEffectRole(targetType)`라
+  //       `custom.effectRole`을 아예 안 봤다. 프롬프트는 "유저가 defensive로 지정했다"와
+  //       "성향은 offensive다 — 반드시 따를 것"을 **동시에** 말했고, `enforceEffectRole`이
+  //       유저가 요청한 필드를 떼어 갔다. 규칙 105의 **강제 슬롯**이 비어 있었다.
+  const roll = () => '굴림값';
+  for (const [fn, key, picked] of [
+    ['resolveEffectRole', 'effectRole', 'defensive'],
+    ['resolveSubjectCount', 'subjectCount', 3]
+  ]) {
+    if (typeof CO[fn] !== 'function') { check(S, `custom-overrides가 ${fn}을 노출한다`, false, '없음'); continue; }
+    const chosen = CO[fn]({ [key]: picked }, 'unit', roll);
+    check(S, `유저가 고른 ${key}는 굴림을 이긴다`, chosen === picked, `${JSON.stringify(chosen)} (기대 ${JSON.stringify(picked)})`);
+    const blank = CO[fn]({}, 'unit', roll);
+    check(S, `비운 ${key}는 굴린다 (다양성을 죽이지 않는다 — 규칙 271)`,
+      blank === '굴림값', `${JSON.stringify(blank)}`);
+  }
+
+  // ③ 실험실이 유저 저장소를 더럽히지 않는가 (규칙 122·267 · DECISIONS #211).
+  //    🐛 `recordEffectRequest`가 기획 단계에서 **항상** 저장했고, `__test.planAndBuild`도
+  //       같은 `planPackCard`를 지난다 — 실험실을 한 번 돌리면 장부가 유저 저장소에 쌓였다.
+  //       종족(#108)·카드군(#183)·장부(#186)에 이은 **네 번째** 재발이다.
+  const planSrc = String(CP.__test.planAndBuild);
+  check(S, '실험실은 기본이 "저장 안 함"이다',
+    /persistLedger\s*=\s*false/.test(planSrc),
+    'planAndBuild가 persistLedger 기본값을 false로 두지 않는다');
+  const packSrc2 = await fetch('/js/card-pack.js', { cache: 'reload' }).then(r => r.text());
+  check(S, '장부 기록이 그 값을 실제로 넘긴다',
+    /recordEffectRequest\([\s\S]{0,200}persist:\s*persistLedger/.test(packSrc2),
+    '기본값만 두고 안 넘기면 죽은 옵션이다 (규칙 92)');
+  // 🐛 장부만 막고 카드군 등록을 안 막아 실험실 한 번에 시험 카드군이 디스크에 남았다.
+  //    "저장 안 함"은 **경로 전체**여야 한다 — 절반만 막으면 안 막은 것과 같다.
+  check(S, '카드군 등록도 같은 값을 따른다',
+    /registerNewArchetype\([\s\S]{0,400}\{\s*persist:\s*persistLedger\s*\}/.test(packSrc2),
+    '카드군만 저장되면 실험실이 여전히 유저 DB를 더럽힌다');
+
+  // ② 새 종족 — 소비부가 객체를 요구하는데 문자열로 덮고 있었다.
+  //    🐛 `out.newRace = o.newRace`(문자열)라 `plannedCard.newRace.name`이 늘 undefined →
+  //       **칸에 이름을 쓰면 새 종족이 오히려 덜 생겼다.**
+  if (typeof CO.applyCustomOverrides !== 'function') {
+    check(S, 'custom-overrides가 applyCustomOverrides를 노출한다', false, '없음');
+  } else {
+    const out = CO.applyCustomOverrides({ name: '시험카드', newRace: { name: '엉뚱족', traits: '원래것' } },
+      { newRace: '수정족' });
+    check(S, '유저가 적은 새 종족은 **객체**로 들어간다 (소비부가 .name을 읽는다)',
+      !!out.newRace && typeof out.newRace === 'object' && out.newRace.name === '수정족',
+      `${JSON.stringify(out.newRace)}`);
+    const kept = CO.applyCustomOverrides({ name: '시험카드', newRace: { name: '엉뚱족', traits: '보존되어야' } },
+      { newRace: '수정족' });
+    check(S, '이름만 덮고 LLM이 쓴 특징은 남긴다',
+      !!kept.newRace && /보존되어야/.test(JSON.stringify(kept.newRace)), `${JSON.stringify(kept.newRace)}`);
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6019,7 +6161,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
@@ -7359,7 +7501,9 @@ async function suiteEffectRequests() {
     {
       // 🔤 스키마·읽기 — 하위 키워드도 응답에서 받아 저장해야 한다 (규칙 42·#189)
       check(S, '스키마에 subKeywords 칸이 있다', /"subKeywords"/.test(packSrc), '칸이 없으면 모델이 안 준다(#189)');
-      check(S, '조립부가 응답의 subKeywords를 읽는다', /subKeywords:\s*cardJson\.subKeywords/.test(packSrc));
+      // 🔁 조립기를 함수로 뺐다 — 소스 문자열이 아니라 **출력**으로 잰다 (규칙 260 · DECISIONS #211)
+      check(S, '조립부가 응답의 subKeywords를 읽는다',
+        JSON.stringify(ARS.buildArchetypePayload({ subKeywords: ['보초하위'] })).includes('보초하위'));
       check(S, '창설 프롬프트가 하위 키워드 지시문을 부른다', /subKeywordDirective\(/.test(packSrc));
 
       // ✂️ **잘린 응답은 조용히 넘어가면 안 된다** (DECISIONS #200)
@@ -7815,7 +7959,9 @@ async function suitePackRoll() {
     check(S, '창설 지시문이 자연어 컨셉을 요구한다', /themeConcept/.test(창설), 창설.slice(0, 200));
     check(S, '창설 스키마에 themeConcept가 있다', /"themeConcept"/.test(src));
     // 규칙 42 — 프롬프트에 요구했으면 응답에서 **읽어야** 한다
-    check(S, '팩 조립부가 응답의 themeConcept를 읽는다', /concept:\s*cardJson\.themeConcept/.test(src));
+    // 🔁 소스 문자열이 아니라 조립기의 **출력**으로 잰다 (규칙 260 · DECISIONS #211)
+    check(S, '팩 조립부가 응답의 themeConcept를 읽는다',
+      JSON.stringify(ARS.buildArchetypePayload({ themeConcept: '보초컨셉' })).includes('보초컨셉'));
     check(S, '연성소도 자연어 컨셉을 요구하고 읽는다',
       /"themeConcept"/.test(forgeSourceNoComments()) && /themeConcept/.test(forgeSourceNoComments()));
 
@@ -7895,7 +8041,12 @@ async function suitePackRoll() {
       //    실기에서 카드 0장짜리 [물방울 요정]이 DB에 남았다 — 아래에서 themeObj를 핀으로
       //    덮는데 위에서 이미 등록해 버렸기 때문이다. 다음 슬롯이 그 유령을 소속으로 뽑는다.
       //    ⚠️ 등록은 LLM이 끼는 자리라 하네스가 동작으로 못 본다(규칙 154) — 가드를 소스로 본다.
-      const 등록줄 = src.slice(src.indexOf('registerNewArchetype({') - 400, src.indexOf('registerNewArchetype({'));
+      // ⚠️ `indexOf`로 자르지 않는다 — 조립기를 함수로 빼자(`registerNewArchetype(buildArchetypePayload(`)
+      //    패턴이 빗나가 음수 slice가 **파일 끝**을 봤다 (규칙 268이 경고한 그것).
+      //    호출부를 어떻게 쓰든 살아남게 `registerNewArchetype(` 앞 400자만 본다.
+      const 등록위치 = src.indexOf('registerNewArchetype(');
+      const 등록줄 = 등록위치 > 0 ? src.slice(Math.max(0, 등록위치 - 400), 등록위치) : '';
+      check(S, '팩이 카드군을 등록하는 자리를 찾을 수 있다', 등록위치 > 0, `indexOf=${등록위치}`);
       check(S, '범용 슬롯은 카드군을 등록하지 않는다', /!forceGeneric/.test(등록줄), 등록줄.slice(-160));
       check(S, '소속이 못 박힌 슬롯도 등록하지 않는다', /!pinnedArchetype/.test(등록줄), 등록줄.slice(-160));
     }

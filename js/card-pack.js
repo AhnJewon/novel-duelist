@@ -8,7 +8,7 @@ import { rollRandomRarity, rollCardCost, RARITY_BALANCE_CAPS, RARITY_STYLE, ELEM
 import { checkOllamaOnline, callOllamaChat, generateNovelAIImage } from './ai-service.js';
 import { createPromptSpec, recordUsedPrompt } from './image-prompt.js';   // 🖼️ 프롬프트 명세 (DECISIONS #120)
 import { expandDanbooruTags, buildVisualPromptFromCard } from './dan-tag-gen.js';
-import { registerNewArchetype, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
+import { registerNewArchetype, buildArchetypePayload, findMatchingArchetype, getRelevantArchetypesPrompt, cleanCardName, enforceKeywordInName, pickArchetypeForElement } from './archetype-service.js';
 import { escapeHtml } from './dom-utils.js';
 import { coerceCardElement, getAllowedElements, playstyleGuide, playstyleOptionsForPrompt, inferPlaystyle } from './archetype-identity.js';
 // ⚡ 연계 액션 안내·enum은 손으로 베끼지 않고 표에서 파생한다 (DECISIONS #135)
@@ -792,7 +792,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
  * ⚠️ 중복 뽑기도 여기서 판정한다(LLM을 아예 안 부른다).
  */
 async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [] } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], persistLedger = true } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -1142,8 +1142,12 @@ ${activationCostGuide()}
       //       불리고 카드팩 경로에는 아예 없다 — 그래서 20장 넘게 0건이었고, 실험실에서
       //       모델이 실제로 `proposedEffects`를 보낸 것을 확인하고서야 드러났다.
       //       규칙 42를 한 겹 더 들어간 형태다: 프롬프트가 요구했으면 **그 경로에서** 읽어야 한다.
+      //    ⚠️ `persistLedger:false`면 저장하지 않는다 — 실험실(`__test.planAndBuild`)이 이 경로를
+      //       그대로 지나므로, 없으면 **검증을 돌리는 것만으로 유저 저장소가 더러워진다.**
+      //       종족(#108)·카드군(#183)·장부(#186)에 이어 같은 패턴의 네 번째다 (규칙 122·267·272).
       for (const p of readProposedEffects(cardJson)) {
-        recordEffectRequest(p.name, { note: p.description, cardName: cardJson.name, source: 'proposed' })
+        recordEffectRequest(p.name, { note: p.description, cardName: cardJson.name,
+          source: 'proposed', persist: persistLedger })
           .catch(err => console.warn('[효과 요청] 기록 실패:', err.message));
       }
     } catch (e) {
@@ -1158,7 +1162,7 @@ ${activationCostGuide()}
  * 카드군·종족 등록처럼 **공유 상태를 쓰는 일은 전부 여기**에 있다(순차 실행이 보장된다).
  */
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [] } = {}, planned = null) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], persistLedger = true } = {}, planned = null) {
 
   const plan = planned || await planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline,
     loadingLabel, progressText, cardIndex, packThemeName,
@@ -1315,29 +1319,18 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
         console.warn(`[카드군] ⚜️ 못 박은 소속을 모델이 바꿨습니다: "${cardJson.themeName}" → [${pinnedArchetype.name}] (등록하지 않음)`);
       }
       if (cardJson.themeName && !forceGeneric && !pinnedArchetype) {
-        themeObj = await registerNewArchetype({
-          id: cardJson.themeId || null,
-          name: cardJson.themeName,
-          keyword: cardJson.themeKeyword,
-          keywords: cardJson.themeKeywords,   // 🏷️ 다중 이름 키워드 (규칙 42 — 프롬프트에 요구했으면 읽어야 한다)
-          comboKeywords: cardJson.comboKeywords,   // 🎯 컨셉 키워드 (규칙 42)
+        // 🏗️ 조립은 `buildArchetypePayload` 한 곳 (DECISIONS #211) — 경로가 둘이면
+        //    빠뜨릴 자리도 둘이다(규칙 283). 여기서는 **코드가 굴린 값만** 덮는다.
+        // ⚠️ 실험실(`persistLedger:false`)에서는 **저장하지 않는다** — 규칙 122·267.
+        //    🐛 장부만 막고 카드군 등록을 안 막아서, 실험실 한 번에 시험 카드군이 디스크에 남았다
+        //       (실측: [심해의 순례단]). 같은 사고의 다섯 번째 — "저장 안 함"은 경로 전체여야 한다.
+        themeObj = await registerNewArchetype(buildArchetypePayload(cardJson, {
           element: element,
-          concept: cardJson.themeConcept,       // 📝 LLM이 쓴 자연어 설계 컨셉 (DECISIONS #183)
-          playstyle: cardJson.themePlaystyle,   // 🎭 LLM이 고른 플레이스타일
-          comboAction: cardJson.themeComboAction,
-          comboTrigger: cardJson.comboTrigger,
-          comboScaling: cardJson.comboScaling,
-          comboScope: cardJson.comboScope,
-          comboScopeValue: cardJson.comboScopeValue,
           // 🎨 속성 정책은 **코드가 굴린 값이 이긴다** (DECISIONS #190 · 규칙 108).
           //    LLM 응답은 정책이 비었을 때만 쓴다 — 창작 슬롯이 아니면 굴린 값이 없다.
-          elementPolicy: elementPolicy || cardJson.elementPolicy,
-          elements: (elementSet && elementSet.length) ? elementSet : cardJson.elements,
-          // 🔤 파생형 축도 코드가 굴린 값이 이긴다 (DECISIONS #199)
-          subKeywords: cardJson.subKeywords,   // 🔤 LLM이 지은 하위 키워드 (규칙 42)
-          themeComboDesc: cardJson.themeComboDesc,
-          synergy: { desc: cardJson.themeComboDesc || `[${cardJson.themeName}] 테마 상호 연계` }
-        });
+          elementPolicy: elementPolicy || undefined,
+          elements: (elementSet && elementSet.length) ? elementSet : undefined
+        }), { persist: persistLedger });
       }
     } catch (e) {
       console.warn('카드팩 기획 결과 해석 실패 -> DanTagGen 스마트 시드로 안전하게 완성:', e.message);
@@ -1930,8 +1923,10 @@ export const __test = {
    *    조용히 기본값으로 떨어진다(규칙 92의 죽은 UI와 같은 사정).
    */
   async planAndBuild({ concept = '시험체', element = 'nature', rarity = 'rare', cardType = 'unit',
-    role = null, hint = null, ollamaOnline = true, packThemeCue = '', ...axes } = {}) {
-    const opts = { evolveRole: role, evolveBaseHint: hint, subjectCount: 1, ...axes };
+    role = null, hint = null, ollamaOnline = true, packThemeCue = '', persistLedger = false, ...axes } = {}) {
+    // 🧪 실험실은 **기본이 저장 안 함**이다 (규칙 122·267 · DECISIONS #211).
+    //    장부에 실제로 쌓고 싶으면 `persistLedger: true`를 명시한다.
+    const opts = { evolveRole: role, evolveBaseHint: hint, subjectCount: 1, persistLedger, ...axes };
     const args = [concept, element, rarity, cardType, false, ollamaOnline, null, null, 0, packThemeCue, opts];
     const plan = await planPackCard(...args);
     return generateSinglePackCardWithAI(...args, plan);

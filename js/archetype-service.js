@@ -9,7 +9,7 @@ import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed, getAllowedElements, ELEMENT_OPPOSITES,
-         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
+         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, comboStatusList, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
          sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, sanitizeSubKeywords } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
@@ -468,9 +468,13 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
     //    값을 안 줬을 때 `'unit'`이 들어가 연계가 영영 안 터진다.
     ...scopePair,
     // 💫 이 카드군이 다루는 상태이상 (inflict·spread·harvest가 읽는다) — DECISIONS #136
-    comboStatus: themeData.comboStatus || themeData.themeComboStatus
-      ? normalizeComboStatus(themeData.comboStatus || themeData.themeComboStatus)
-      : inferComboStatusFromText(`${trimmedName} ${trimmedKeyword} ${themeData.description || themeData.themeComboDesc || ''}`),
+    // 💫 모델이 **선택지 안의 값**을 줬을 때만 그걸 쓴다 (DECISIONS #211).
+    //    🐛 `값이 있으면 normalize`로 하면, 4B가 지어낸 선택지 밖 값(실측: `"none"` —
+    //       enum에 없는데 모델이 만들어 냈다)이 `normalizeComboStatus`에서 **기본값 shock으로**
+    //       뭉개진다. 그건 이름·컨셉에서 유추하는 것(`inferComboStatusFromText`)보다 나쁘다.
+    //       "값이 있다"와 "쓸 수 있는 값이다"는 다르다 — 규칙 203과 같은 사정이다.
+    comboStatus: pickComboStatus(themeData,
+      `${trimmedName} ${trimmedKeyword} ${themeData.description || themeData.themeComboDesc || ''}`),
     // 🎯 컨셉 키워드 — 이 카드군이 다루는 효과 키워드 (DECISIONS #153). 모르는 값은 걸러진다.
     ...sanitizeThemeConceptKeywords({
       comboKeywords: themeData.comboKeywords || themeData.themeComboKeywords
@@ -1327,6 +1331,69 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
 // (RARE인데 무적/실드관통/처형을 동시에 보유 등)
 // ============================================================
 export const STORAGE_KEY_CARDS_BACKUP = 'novel_duelist_cards_backup_pre_rebalance';
+
+/**
+ * 💫 카드군의 상태이상 축을 정한다. (DECISIONS #211)
+ *
+ * 🐛 "값이 있으면 쓴다"가 아니라 **"선택지 안의 값이면 쓴다"**이다.
+ *    실기에서 4B가 enum에 없는 `comboStatus: "none"`을 지어냈는데, 그걸 그대로
+ *    `normalizeComboStatus`에 넣으면 기본값 `shock`으로 뭉개진다 — 이름·컨셉에서
+ *    유추하는 것(`inferComboStatusFromText`)보다 **나쁜** 결과다.
+ *    규칙 203과 같은 사정: 못 쓰는 값이면 값을 추측하지 말고 원래 경로로 떨어뜨린다.
+ */
+function pickComboStatus(themeData = {}, textForInference = '') {
+  const said = themeData.comboStatus || themeData.themeComboStatus;
+  if (comboStatusList().includes(said)) return normalizeComboStatus(said);
+  return inferComboStatusFromText(textForInference);
+}
+
+/** 🧪 하네스가 판정만 재도록 — 등록은 하지 않는다 (규칙 122) */
+export const __test = { pickComboStatus };
+
+/**
+ * LLM 응답(카드 JSON) → `registerNewArchetype` 페이로드. **조립하는 자리는 하나다.** (DECISIONS #211)
+ *
+ * 🐛 예전엔 카드팩과 연성소가 **각자** 객체 리터럴을 쌓았고, 예상대로 갈라졌다:
+ *   · `comboStatus` — 두 프롬프트가 스키마로 요구하고 안내문까지 싣는데 **둘 다 안 넘겼다.**
+ *     바로 옆 `comboTrigger`·`comboScaling`·`comboScope`는 넘기면서. 그래서 새 카드군의
+ *     상태이상 축이 전부 키워드 추측 휴리스틱으로 정해졌다 (규칙 42).
+ *   · `keywords`·`concept`·`subKeywords`·`comboKeywords` — **연성소만** 흘렸다. 그 결과
+ *     연성소에서 만든 카드군은 늘 `concept: ''`이라 `archetypeBrief`가 공허했고(#183이 무의미),
+ *     키워드가 1종이라 `demoteKeywordVarietyAxes`가 즉시 다양성 축을 내렸다(#196을 구조적으로 재생산).
+ *
+ * 규칙 42는 "응답에서 필드 읽기를 빠뜨리지 마라"인데, **생성 경로가 둘이면 빠뜨릴 자리도 둘**이다
+ * (규칙 283). 조립기를 하나로 두는 것이 그걸 구조적으로 막는 유일한 방법이다.
+ *
+ * @param src       LLM이 준 카드 JSON (필드 이름은 프롬프트 스키마 그대로)
+ * @param overrides 코드가 굴려 **이겨야 하는** 값 (속성 정책 등 — 규칙 108·240)
+ */
+export function buildArchetypePayload(src = {}, overrides = {}) {
+  const payload = {
+    id: src.themeId || null,
+    name: src.themeName,
+    keyword: src.themeKeyword,
+    keywords: src.themeKeywords,            // 🏷️ 다중 이름 키워드 (규칙 206)
+    concept: src.themeConcept,              // 📝 LLM이 쓴 자연어 설계 컨셉 (#183)
+    subKeywords: src.subKeywords,           // 🔤 하위 키워드 (#202)
+    comboKeywords: src.comboKeywords,       // 🎯 이 카드군이 다루는 효과 키워드 (#153)
+    playstyle: src.themePlaystyle,          // 🎭 기계용 요약 (#182)
+    comboAction: src.themeComboAction || src.comboAction,
+    comboTrigger: src.comboTrigger,
+    comboScaling: src.comboScaling,
+    comboScope: src.comboScope,
+    comboScopeValue: src.comboScopeValue,
+    comboStatus: src.comboStatus,           // 💫 inflict·spread·harvest가 읽는다 (#136)
+    elementPolicy: src.elementPolicy,
+    elements: src.elements,
+    themeComboDesc: src.themeComboDesc || src.themeSynergyDesc
+  };
+  // ⚠️ 코드가 굴린 값이 이긴다 — 단 `undefined`로 덮지는 않는다 (규칙 108·240).
+  for (const [k, v] of Object.entries(overrides)) {
+    if (v !== undefined && v !== null) payload[k] = v;
+  }
+  payload.synergy = { desc: payload.themeComboDesc || `[${payload.name}] 카드군 연계` };
+  return payload;
+}
 
 /**
  * 정산 결과를 카드에 되쓴다. (DECISIONS #208)
