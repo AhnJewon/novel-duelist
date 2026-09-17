@@ -232,6 +232,55 @@ export async function optimizeCardImage(url, { maxSize = 800, quality = 0.85 } =
   });
 }
 
+/**
+ * 기본 카드 정의의 **깊은 사본**. (DECISIONS #207)
+ *
+ * 🐛 예전엔 `state.cardsCollection = DEFAULT_STARTER_CARDS` / `[...DEFAULT_STARTER_CARDS]`였다.
+ *    전자는 배열째, 후자는 **카드 객체를** 모듈 상수와 공유한다. 그래서:
+ *      · `acquireCard`의 `unshift`가 상수 배열을 늘려, 다음 부팅에 팩 카드가 스타터 취급(3장)을 받았다.
+ *      · 크롭 모달에서 스타터 이름을 고치면 `refreshStarterCards`의 `needsRefresh`가 대조하는
+ *        **정의 자체가 함께 바뀌어** "달라진 적 없음"이 되어 갱신이 영영 안 돌았다.
+ *    상수는 정의이지 상태가 아니다 — 상태로 쓰려면 반드시 사본을 떠야 한다.
+ */
+export function cloneStarterCards() {
+  return DEFAULT_STARTER_CARDS.map(c => structuredClone(c));
+}
+
+/**
+ * 저장된 설정 문자열을 `state.settings`에 **병합**한다. (DECISIONS #207)
+ *
+ * 🐛 예전엔 이 일이 카드·덱과 **같은 try 안**에 있었다. 설정 키의 JSON이 깨지면 바깥 catch가
+ *    이미 채워진 `state.cardsCollection`을 스타터 13장으로 갈아치웠고 **로그도 없었다** —
+ *    다음 저장이 그걸 IndexedDB에 덮으면 영구 손실이다. 실패는 여기서 끝나야 한다.
+ *
+ * @returns {boolean} 적용됐는가 (깨졌거나 비었으면 false)
+ */
+export function applyStoredSettings(raw) {
+  if (!raw) return false;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    console.warn('[저장소] 설정이 깨져 있어 기본 설정으로 시작합니다 — 보관함은 그대로입니다:', e.message);
+    return false;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    console.warn('[저장소] 설정이 객체가 아니라 무시합니다:', typeof parsed);
+    return false;
+  }
+  state.settings = { ...state.settings, ...parsed };
+  if (!state.settings.model || state.settings.model === 'nai-diffusion-4-5') {
+    state.settings.model = 'nai-diffusion-4-5-full';
+  }
+  if (!state.settings.llmModel || state.settings.llmModel === 'qwen3.5:4b') {
+    state.settings.llmModel = 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M';
+  }
+  // 🌍 손대지 않은 옛 기본 엔드포인트는 지금 기본값으로 올린다 (DECISIONS #170).
+  //    기본값만 바꾸면 이미 저장된 값이 이겨서 쓰던 사람에게는 아무 일도 안 일어난다.
+  state.settings.llmUrl = upgradeLegacyLlmUrl(state.settings.llmUrl);
+  return true;
+}
+
 export async function loadInitialData() {
   try {
     // 1. 전체 보유 카드 보관함 로드
@@ -239,17 +288,19 @@ export async function loadInitialData() {
     let loadedCards = [];
     if (idbCards && Array.isArray(idbCards) && idbCards.length > 0) {
       const existingIds = new Set(idbCards.map(c => c.id));
-      const newStarters = DEFAULT_STARTER_CARDS.filter(c => !existingIds.has(c.id));
+      // 🧬 사본으로 넣는다 — 상수를 보관함에 섞으면 이후 수정이 정의를 오염시킨다 (#207)
+      const newStarters = cloneStarterCards().filter(c => !existingIds.has(c.id));
       loadedCards = [...idbCards, ...newStarters];
     } else {
       const stored = localStorage.getItem(STORAGE_KEY_CARDS);
-      let parsed = stored ? JSON.parse(stored) : DEFAULT_STARTER_CARDS;
+      let parsed = stored ? JSON.parse(stored) : cloneStarterCards();
       if (Array.isArray(parsed)) {
         const existingIds = new Set(parsed.map(c => c.id));
-        const newStarters = DEFAULT_STARTER_CARDS.filter(c => !existingIds.has(c.id));
+        // 🧬 상수를 그대로 섞지 않는다 — 사본이어야 보관함 수정이 정의를 오염시키지 않는다 (#207)
+        const newStarters = cloneStarterCards().filter(c => !existingIds.has(c.id));
         parsed = [...parsed, ...newStarters];
       } else {
-        parsed = DEFAULT_STARTER_CARDS;
+        parsed = cloneStarterCards();
       }
       loadedCards = parsed;
     }
@@ -301,7 +352,16 @@ export async function loadInitialData() {
       await dbSave(STORAGE_KEY_CARDS, state.cardsCollection);
     }
 
-    // 2. 출전 덱 (Active Deck) 로드
+  } catch (e) {
+    // ⚠️ **카드 단계만** 스타터로 되돌린다. 예전엔 이 catch가 덱·설정까지 감싸고 있어서,
+    //    설정 키 하나가 깨진 것만으로 보관함이 통째로 갈렸다 (DECISIONS #207).
+    console.error('[저장소] 보관함을 읽지 못해 기본 카드로 시작합니다 — '
+      + '덮어쓰기 전에 콘솔에서 dbLoad("novel_duelist_cards")로 확인하세요:', e);
+    state.cardsCollection = cloneStarterCards();
+  }
+
+  // 2. 출전 덱 (Active Deck) 로드 — 여기서 실패해도 보관함은 그대로다.
+  try {
     const idbActiveDeck = await dbLoad(STORAGE_KEY_ACTIVE_DECK);
     if (idbActiveDeck && Array.isArray(idbActiveDeck) && idbActiveDeck.length > 0) {
       // 보관함에 존재하는 ID만 유효하게 필터링
@@ -317,7 +377,10 @@ export async function loadInitialData() {
           const parsed = JSON.parse(storedActive);
           const validIds = new Set(state.cardsCollection.map(c => c.id));
           state.activeDeckCardIds = parsed.filter(id => validIds.has(id));
-        } catch (e) {}
+        } catch (e) {
+          // 🔇 조용히 넘어가면 "덱이 왜 초기화됐는지"를 영영 알 수 없다 (규칙 196)
+          console.warn('[저장소] localStorage의 출전 덱이 깨져 있어 기본 덱으로 갑니다:', e.message);
+        }
       }
       if (!state.activeDeckCardIds || state.activeDeckCardIds.length === 0) {
         // 기본 8장 스타터 카드를 출전 덱으로 지정
@@ -325,26 +388,15 @@ export async function loadInitialData() {
       }
       await dbSave(STORAGE_KEY_ACTIVE_DECK, state.activeDeckCardIds);
     }
-
-    // 3. 설정 로드
-    const storedSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
-    if (storedSettings) {
-      state.settings = { ...state.settings, ...JSON.parse(storedSettings) };
-      if (!state.settings.model || state.settings.model === 'nai-diffusion-4-5') {
-        state.settings.model = 'nai-diffusion-4-5-full';
-      }
-      if (!state.settings.llmModel || state.settings.llmModel === 'qwen3.5:4b') {
-        state.settings.llmModel = 'hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M';
-      }
-      // 🌍 손대지 않은 옛 기본 엔드포인트는 지금 기본값으로 올린다 (DECISIONS #170).
-      //    기본값만 바꾸면 이미 저장된 값이 이겨서 쓰던 사람에게는 아무 일도 안 일어난다.
-      state.settings.llmUrl = upgradeLegacyLlmUrl(state.settings.llmUrl);
-    }
   } catch (e) {
-    state.cardsCollection = [...DEFAULT_STARTER_CARDS];
+    console.error('[저장소] 출전 덱을 읽지 못해 기본 덱으로 시작합니다 — 보관함은 그대로입니다:', e);
     state.activeDeckCardIds = DEFAULT_STARTER_CARDS.map(c => c.id);
   }
-  
+
+  // 3. 설정 로드 — 실패는 `applyStoredSettings` 안에서 끝난다 (카드·덱을 건드리지 않는다).
+  applyStoredSettings(localStorage.getItem(STORAGE_KEY_SETTINGS));
+
+
   await loadDust();
   updateDeckCountNav();
   if (window._renderGrimoire) window._renderGrimoire();

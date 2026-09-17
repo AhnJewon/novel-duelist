@@ -1,6 +1,6 @@
 // deck-builder.js - 카드 도감(보관함) & 전투 덱 빌더
 
-import { state, saveCardsToStorage, saveActiveDeckToStorage, MAX_DECK_SIZE, RECOMMENDED_DECK_SIZE, MAX_COPIES_PER_CARD } from './storage.js';
+import { state, saveCardsToStorage, saveActiveDeckToStorage, cloneStarterCards, MAX_DECK_SIZE, RECOMMENDED_DECK_SIZE, MAX_COPIES_PER_CARD } from './storage.js';
 import { createCardElement } from './card-renderer.js';
 import { DEFAULT_STARTER_CARDS } from './data.js';
 import { audio } from './audio.js';
@@ -507,7 +507,7 @@ export function resetGrimoireFilters() {
 
 export function resetStarterCardsPrompt() {
   if (confirm('기본 스타터 팩(소환수/주문/건축물 8종)을 보관함과 출전 덱으로 복원하시겠습니까?')) {
-    state.cardsCollection = [...DEFAULT_STARTER_CARDS];
+    state.cardsCollection = cloneStarterCards();   // 🧬 상수가 아니라 사본 (#207)
     state.activeDeckCardIds = DEFAULT_STARTER_CARDS.map(c => c.id);
     saveCardsToStorage();
     saveActiveDeckToStorage();

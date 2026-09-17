@@ -4389,6 +4389,78 @@ async function suiteCollection() {
 }
 
 // ============================================================
+// 💾 저장소 무결성 — 한 키가 깨져도 보관함이 사라지면 안 된다  → DECISIONS #207
+// ============================================================
+// 🐛 실측: `loadInitialData`가 카드·덱·설정을 **catch 하나**로 감쌌다. 설정 키의 JSON이
+//    깨지면 이미 채워진 `state.cardsCollection`이 스타터 13장으로 교체되고 **로그도 없었다** —
+//    다음 `saveCardsToStorage()`가 그걸 IndexedDB에 덮으면 영구 손실이다.
+// ⚠️ 이 스위트는 **영속 계층을 건드리지 않는다** (규칙 122). `loadInitialData`를 직접 부르면
+//    dbSave가 돌기 때문에, 각 단계를 부를 수 있는 **순수 함수**로 뽑아 그 출력을 잰다 (규칙 260).
+async function suiteStorageIntegrity() {
+  const S = '저장소 무결성';
+  const snapCards = state.cardsCollection;
+  const snapSettings = state.settings;
+  try {
+    // ① 스타터 기본값은 **깊은 사본**으로 나와야 한다.
+    //    🐛 예전엔 `state.cardsCollection`이 모듈 상수 `DEFAULT_STARTER_CARDS`를 그대로 가리켰다.
+    //       `acquireCard`의 unshift가 상수를 오염시키고, 다음 부팅에 팩 카드가 스타터 취급(3장)을 받았다.
+    if (typeof ST.cloneStarterCards !== 'function') {
+      check(S, 'storage가 cloneStarterCards를 노출한다', false, '함수 없음 — 스타터 기본값이 상수를 가리킨다');
+    } else {
+      const a = ST.cloneStarterCards();
+      const b = ST.cloneStarterCards();
+      check(S, '스타터 기본값은 배열이 새로 나온다', a !== b && Array.isArray(a) && a.length > 0,
+        `같은배열=${a === b} 길이=${a && a.length}`);
+      check(S, '스타터 기본값은 **카드 객체까지** 새로 나온다 (얕은 복사 아님)',
+        a.length > 0 && b.length > 0 && a[0] !== b[0], '카드 객체를 공유하면 이름 수정이 정의를 오염시킨다');
+      // 사본을 더럽혀도 다음 사본은 깨끗해야 한다 = 상수가 안전하다
+      if (a.length > 0) { a[0].name = '오염테스트'; a.push({ id: '오염' }); }
+      const c = ST.cloneStarterCards();
+      check(S, '사본을 더럽혀도 원본 정의는 그대로다',
+        c.length !== a.length && c[0].name !== '오염테스트', `길이 ${c.length} vs ${a.length} / ${c[0] && c[0].name}`);
+    }
+
+    // ② 깨진 설정 문자열이 **보관함을 건드리면 안 된다.**
+    const sentinel = [{ id: 'sentinel-1', name: '보초카드', cardType: 'unit' }];
+    if (typeof ST.applyStoredSettings !== 'function') {
+      check(S, 'storage가 applyStoredSettings를 노출한다', false, '함수 없음 — 설정 읽기가 카드와 같은 try 안에 있다');
+    } else {
+      state.cardsCollection = sentinel;
+      const ok = ST.applyStoredSettings('{이건 JSON이 아니다');
+      check(S, '깨진 설정은 false를 돌려준다 (조용히 성공하지 않는다)', ok === false, `${ok}`);
+      check(S, '깨진 설정이 보관함을 **교체하지 않는다**',
+        state.cardsCollection === sentinel && state.cardsCollection.length === 1,
+        `${state.cardsCollection.length}장 — 스타터로 갈렸으면 데이터 손실 경로다`);
+      // 정상 설정은 병합된다 (기존 키를 지우지 않는다)
+      state.settings = { ...snapSettings, __probe: '원래값' };
+      const ok2 = ST.applyStoredSettings(JSON.stringify({ __probe2: '새값' }));
+      check(S, '정상 설정은 true를 돌려주고 **기존 키를 지우지 않는다**',
+        ok2 === true && state.settings.__probe === '원래값' && state.settings.__probe2 === '새값',
+        `ok=${ok2} 원래=${state.settings.__probe} 새=${state.settings.__probe2}`);
+    }
+
+    // ③ `loadInitialData`의 catch가 보관함을 되돌리면 안 된다.
+    //    ⚠️ 소스 위치가 아니라 **그 함수 자신의 정의**를 본다 — 파일이 길어져도 빗나가지 않는다 (규칙 260·268).
+    const src = String(ST.loadInitialData);
+    const catchBodies = src.match(/catch\s*\([^)]*\)\s*\{[\s\S]*?\}/g) || [];
+    // 보관함을 되돌리는 catch는 **하나뿐**이어야 하고(카드 단계), 반드시 원인을 남겨야 한다.
+    //    되돌리기 자체는 옳다 — 조용한 되돌리기가 데이터 손실이다.
+    const resetting = catchBodies.filter(b => /cardsCollection\s*=/.test(b));
+    check(S, '보관함을 되돌리는 catch는 카드 단계 하나뿐이다',
+      resetting.length <= 1, `${resetting.length}개 — 덱·설정 실패까지 보관함을 갈아치운다`);
+    check(S, '보관함을 되돌리는 catch는 원인을 콘솔에 남긴다',
+      resetting.every(b => /console\.(warn|error)/.test(b)),
+      '조용히 스타터로 갈린다 — 다음 저장이 IndexedDB를 덮으면 영구 손실이다');
+    check(S, 'loadInitialData의 catch가 조용하지 않다 (원인을 남긴다)',
+      catchBodies.length === 0 || catchBodies.every(b => /console\.(warn|error)/.test(b)),
+      '로그 없는 catch가 있다 — 유저는 무엇이 깨졌는지 알 수 없다');
+  } finally {
+    state.cardsCollection = snapCards;
+    state.settings = snapSettings;
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -5717,7 +5789,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
