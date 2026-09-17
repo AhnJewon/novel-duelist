@@ -3,7 +3,7 @@ import { normalizeTrapTrigger, TRAP_TRIGGERS } from './trap-system.js';
 import { STATUS_EFFECTS, isBodyMeaningless } from './status-effects.js';
 import { normalizeTrigger } from './archetype-identity.js';   // ⏳ 진화 조건은 연계 발동조건 표를 쓴다 (DECISIONS #179)
 import { MAX_CARD_NAME_LEN } from './card-naming.js';   // 🧬 진화 대상 이름 길이 (card-naming은 import 0)
-import { STRUCTURE_CAP, SLOT_CAP } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
+import { STRUCTURE_CAP, SLOT_CAP, THORNS_TURNS } from './battle-rules.js';   // 🏞️ 필드 존 칸 수 (import 0 파일)
 import { canHaveRaces } from './races.js';
 import { readFusionMaterials, FUSION_MAX_MATERIALS } from './card-keywords.js';   // 🔩 합체 재료 (DECISIONS #180)
 import { STATUS_CYCLES } from './status-cycles.js';   // 🔄 사이클 단계 목록 (status-cycles는 config를 import하지 않는다)
@@ -250,6 +250,12 @@ export const EFFECT_COSTS = {
   //    LLM이 설명문에는 자주 쓰는데 엔진에 없어서 **글자만 있고 동작하지 않던** 효과들이다.
   //    ("피해를 50% 줄이고", "공격력을 0으로", "효과를 무효화")
   damageReduction:   { cost: 2, minRarity: 'rare',      label: '피해 경감' },
+  // 🌵 가시 반사 — 내 진영이 받은 피해의 일부를 때린 쪽에 되돌린다 (DECISIONS #237).
+  //    ⚠️ **새 기계가 아니다.** 엔진의 `buffs.thorns`는 #94부터 있었고 `dealFaceDamage`가
+  //       읽고 있었는데, 거는 길이 **보스 콤보 스텝뿐**이었다 — 카드는 가질 수 없었다.
+  //       장부에 `damageReflection`으로 올라온 것이 바로 이 빈칸이다(규칙 269).
+  //    경감(2마나)보다 비싸다: 막기만 하는 게 아니라 **되돌린다**.
+  thornsPercent:     { cost: 3, minRarity: 'rare',      label: '가시 반사' },
   // ❤️ 본체 최대 체력 증가 — 영구적이라 비싸다.
   //    본체 체력이 낮아서 상태이상·직격이 위협적인 문제를 카드로 풀 수 있게 한다.
   maxHpGain:         { cost: 3, minRarity: 'rare',      label: '최대 체력 증가' },
@@ -304,6 +310,8 @@ export const EFFECT_MAGNITUDE = {
   invulnerableTurns: { read: s => s.invulnerableTurns || 0,                        perUnit: 1 },
   // 확률·비율 계열은 0~1로 저장된다. 100을 곱해 퍼센트로 읽는다.
   lifestealPercent:  { read: s => (s.lifestealPercent || 0) * 100,                 perUnit: 35 },
+  // 🌵 가시 반사 — 경감(20%=1단위)보다 단위가 작다: 막고 **되돌리기까지** 한다
+  thornsPercent:     { read: s => (s.thornsPercent || 0) * 100,                    perUnit: 15 },
   critChance:        { read: s => (s.critChance || 0) * 100,                       perUnit: 35 },
   executeThreshold:  { read: s => (s.executeThreshold || 0) * 100,                 perUnit: 25 },
   // 상태이상은 위력 × 지속턴이 실제 총량이다
@@ -946,9 +954,9 @@ export function enforcePowerBudget(cardData, skill) {
   const trimFloor = {
     damage: caps.spellDamage[0], shield: caps.shieldValue[0], heal: caps.healValue[0],
     attackDown: caps.buffValue[0], drawCards: 1, manaGain: 1, damageReduction: 10,
-    invulnerableTurns: 1, critChance: 0.15, lifestealPercent: 0.2, executeThreshold: 0.2
+    invulnerableTurns: 1, critChance: 0.15, lifestealPercent: 0.2, executeThreshold: 0.2, thornsPercent: 0.15
   };
-  const RATIO_KEYS = new Set(['critChance', 'lifestealPercent', 'executeThreshold']);
+  const RATIO_KEYS = new Set(['critChance', 'lifestealPercent', 'executeThreshold', 'thornsPercent']);
   const trimOnce = () => {
     // 지금 가장 비싼 크기 효과를 한 단계 깎는다 (비싼 것부터 줄이는 게 효율적)
     let pick = null, pickCost = 0;
@@ -1166,6 +1174,10 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
   if (skill.pierceShield) parts.push('방어막 관통');
   if (skill.critChance > 0) parts.push(`${Math.round(skill.critChance * 100)}% 확률로 치명타 ${skill.critMultiplier || 1.8}배`);
   if (skill.lifestealPercent > 0) parts.push(`가한 피해의 ${Math.round(skill.lifestealPercent * 100)}%를 본체 체력으로 흡혈`);
+  // 🌵 가시 반사 — 지속 턴은 **상수에서 유도**한다 (규칙 70). 카드마다 적으면 갈라진다.
+  if (skill.thornsPercent > 0) {
+    parts.push(`${THORNS_TURNS}턴간 받은 피해의 ${Math.round(skill.thornsPercent * 100)}%를 공격자에게 반사`);
+  }
   if (skill.executeThreshold > 0) parts.push(`상대 체력 ${Math.round(skill.executeThreshold * 100)}% 이하면 처형(2배)`);
   if (skill.shield > 0) parts.push(`본체 방어막 +${skill.shield}`);
   if (skill.heal > 0) {
@@ -1516,8 +1528,9 @@ function fixTargetSide(skill) {
   //    진화시켜 주는 카드가 된다(규칙 141과 정확히 같은 사고).
   // 🎨 속성 변경도 **내** 소환수에 건다 (DECISIONS #236) — 연계 조건을 맞추려고 쓰는 것이라
   //    상대에게 걸면 상대의 다속성 연계를 켜 주는 꼴이다 (규칙 249와 정확히 같은 사고).
+  // 🌵 가시도 **내 진영 버프**다 (DECISIONS #237) — 상대에게 걸면 상대가 반사를 얻는다
   const beneficial = (skill.heal || 0) > 0 || (skill.shield || 0) > 0 || (skill.evolve || 0) > 0
-    || (skill.elementShift || 0) > 0 || beneficialStatus;
+    || (skill.elementShift || 0) > 0 || (skill.thornsPercent || 0) > 0 || beneficialStatus;
 
   // 🌾 해로운 효과와 **이로운 상태이상**은 공존할 수 없다 — 대상 진영은 스킬에 하나뿐이다(규칙 31).
   //    🐛 섞이면 `targetSide`가 'foe'로 정해져 "적 1체에게 공생"이 되고, 공생은 숙주 편에 토큰을
@@ -1751,6 +1764,15 @@ export function sanitizeAndClampCardData(cardData) {
   if (skill.evolveInto !== undefined) {
     const nm = String(skill.evolveInto || '').trim().slice(0, MAX_CARD_NAME_LEN);
     if (nm && (skill.evolve || 0) > 0) skill.evolveInto = nm; else delete skill.evolveInto;
+  }
+  // 🌵 가시 반사 (DECISIONS #237) — 100%를 넘으면 때릴수록 이득이라 판이 멈춘다.
+  //    상한 50%: 반사가 공격보다 세지면 아무도 공격하지 않는다.
+  if (skill.thornsPercent !== undefined) {
+    const p = parseFloat(skill.thornsPercent);
+    // LLM이 30처럼 퍼센트로 주기도 한다 — 1을 넘으면 100으로 나눈다 (다른 비율 필드와 같은 규약)
+    const ratio = Number.isFinite(p) ? (p > 1 ? p / 100 : p) : 0;
+    if (ratio > 0) skill.thornsPercent = Math.min(0.5, Number(ratio.toFixed(2)));
+    else delete skill.thornsPercent;
   }
   // 🎨 속성 변경 (DECISIONS #236) — 전장 슬롯 수를 넘을 이유가 없다
   if (skill.elementShift !== undefined && skill.elementShift > 0) {

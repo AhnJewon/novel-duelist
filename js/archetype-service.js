@@ -2,7 +2,7 @@
 
 import { state, dbLoad, dbSave, saveCardsToStorage, saveActiveDeckToStorage } from './storage.js';
 import { DEFAULT_THEME_ARCHETYPES } from './data.js';
-import { runArchetypeCombo, normalizeComboAction, inferComboActionFromText } from './archetype-combos.js';
+import { runArchetypeCombo, normalizeComboAction, inferComboActionFromText, ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
 import { evaluateCardPower, sanitizeAndClampCardData } from './config.js';
 import { nameMatchesType, fixCardName, forceTypeHead, MAX_CARD_NAME_LEN } from './card-naming.js';
 import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론 (DECISIONS #140)
@@ -1695,4 +1695,44 @@ export function pickArchetypeForElement(element, { rand = Math.random } = {}) {
 function elementBreadth(theme) {
   const allowed = getAllowedElements(theme);
   return Math.max(1, allowed.length || Object.keys(ELEMENT_OPPOSITES).length);
+}
+
+/**
+ * 🔎 **이 카드군의 연계가 기계적으로 무엇을 하는가.** (DECISIONS #237)
+ *
+ * 유저 질문: *"태양 폭풍의 잔영 카드군의 효과도 구현 한거야?"* — 화면에 보이는 것은 LLM이 쓴
+ * **설명문**이고, 실제로 도는 것은 `comboAction` 하나다. 둘이 어긋나도 아무 오류가 안 난다.
+ *
+ * ⚠️ **연계 하나는 효과 하나만 한다**(규칙 212). 설명문이 두 가지를 약속하면 그중 하나는
+ *    반드시 빈말이다 — `설명문이_더_약속하나`가 그걸 짚는다.
+ * ⚠️ 읽기만 한다. 저장·수정을 하지 않는다.
+ *
+ * @param nameLike 카드군 이름의 일부 (비우면 전부)
+ */
+export function explainArchetype(nameLike = '') {
+  const list = (state.archetypesList || [])
+    .filter(a => !nameLike || String(a.name || '').includes(nameLike));
+  if (list.length === 0) {
+    console.warn(`[카드군] 🔎 "${nameLike}"에 맞는 카드군이 없습니다. 있는 것: `
+      + (state.archetypesList || []).map(a => a.name).join(' / '));
+    return [];
+  }
+  const rows = list.map(a => {
+    const act = normalizeComboAction(a.comboAction);
+    const spec = act && ARCHETYPE_COMBO_ACTIONS[act];
+    const 설명 = readArchetypeConcept(a) || a.description || '';
+    // 설명문이 **여러 효과**를 나열하는가 — 연계는 하나만 한다(규칙 212)
+    const 약속수 = (설명.match(/(?:하며|하고|또한|동시에|\+|및)/g) || []).length;
+    return {
+      이름: a.name,
+      '실제로 도는 연계': spec ? `${act} (${spec.label})` : '❌ 없음',
+      발동조건: a.comboTrigger || 'always',
+      증가방식: a.comboScaling || 'flat',
+      범위: a.comboScope || 'archetype',
+      상태이상축: a.comboStatus || '—',
+      '설명문이 더 약속하나': 약속수 >= 2 ? '⚠️ 여러 효과를 말한다 (연계는 하나만 한다)' : 'ok'
+    };
+  });
+  console.table(rows);
+  return rows;
 }

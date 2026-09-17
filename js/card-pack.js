@@ -1089,6 +1089,7 @@ Return ONLY JSON:
   "doubleCastNext": false,
   "invulnerableTurns": 0,
   "damageReduction": 0-60,
+  "thornsPercent": 0-0.5,    // 🌵 내 진영이 받은 피해의 x%를 공격자에게 반사 (2턴)
   "attackDown": 0-9,
   "silence": false,
   "destroy": 0-3,
@@ -1324,7 +1325,7 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
         llmEffects.elementShiftTo = cardJson.elementShiftTo.trim();
       }
       // 0~1 비율 계열 (LLM이 30처럼 퍼센트로 주기도 한다 — 1을 넘으면 100으로 나눈다)
-      for (const key of ['lifestealPercent', 'critChance', 'executeThreshold']) {
+      for (const key of ['lifestealPercent', 'critChance', 'executeThreshold', 'thornsPercent']) {
         let v = parseFloat(cardJson[key]);
         if (!Number.isFinite(v) || v <= 0) continue;
         if (v > 1) v = v / 100;

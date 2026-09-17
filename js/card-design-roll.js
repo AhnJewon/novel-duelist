@@ -39,7 +39,7 @@ const OFFENSIVE_FIELDS = ['damage', 'multiHit', 'destroy', 'attackDown', 'silenc
 //      · transform만 가진 소환수 → `isVanilla`로 찍혀 🃏 바닐라로 **표시되면서 실제로는 변신했다**
 //    ⚠️ 새 효과를 `EFFECT_COSTS`에 넣으면(금지사항 8) 여기에도 넣으세요 —
 //       하네스가 `EFFECT_COSTS` 전체와 대조해 지킵니다(`trapTrigger`만 예외 — 규칙 41).
-const ALL_EFFECT_FIELDS = [...OFFENSIVE_FIELDS, 'shield', 'heal', 'damageReduction', 'invulnerableTurns', 'maxHpGain',
+const ALL_EFFECT_FIELDS = [...OFFENSIVE_FIELDS, 'shield', 'heal', 'damageReduction', 'thornsPercent', 'invulnerableTurns', 'maxHpGain',
   'destroyStructure', 'disableStructure', 'transform', 'evolve', 'elementShift', 'fuseSummon', 'aura',
   'drawCards', 'manaGain', 'searchDeck', 'summonToken', 'doubleCastNext', 'discardCard'];
 

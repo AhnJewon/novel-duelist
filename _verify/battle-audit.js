@@ -5718,6 +5718,72 @@ async function suiteFreeVariables() {
 }
 
 // ============================================================
+// 🌵 카드가 거는 가시 반사 — 엔진은 있었고 **입구만** 없었다  → DECISIONS #237
+// ============================================================
+// 유저: *"카드도 걸 수 있게 해줘."* (장부의 `damageReflection`)
+function suiteCardThorns() {
+  const S = '카드 가시';
+  const 있음 = !!(CFG.EFFECT_COSTS && CFG.EFFECT_COSTS.thornsPercent);
+  check(S, 'EFFECT_COSTS에 등록됐다 (금지사항 8)', 있음);
+  if (!있음) return;
+  check(S, '검증기가 구현된 필드로 인정한다', CFG.knownSkillFields().has('thornsPercent'));
+
+  // ⓐ 설명문 — 지속 턴을 **상수에서 유도**한다 (규칙 70: 숫자를 박으면 튜닝마다 깨진다)
+  const d = describeSkillFromData({ thornsPercent: 0.3 }, 'spell');
+  check(S, '설명문이 반사 %와 지속 턴을 말한다',
+    /30%/.test(d) && new RegExp(`${BR.THORNS_TURNS}턴`).test(d), d);
+
+  // ⓑ 내 진영 버프이므로 **이로운 효과**다 — 빠뜨리면 상대가 반사를 얻는다 (규칙 249)
+  const 교정 = sanitizeAndClampCardData({
+    name: '가시 결계', cardType: 'spell', cost: 3, rarity: 'rare',
+    skills: [{ name: '가시', thornsPercent: 0.3, targetSide: 'foe' }]
+  }, 'rare');
+  check(S, '이로운 효과라 대상 진영이 상대로 남지 않는다',
+    !교정.skill || 교정.skill.targetSide !== 'foe', JSON.stringify(교정.skill && 교정.skill.targetSide));
+
+  // ⓒ 상한 — 100%를 넘으면 때릴수록 이득이라 판이 멈춘다
+  const 과함 = sanitizeAndClampCardData({
+    name: '무한 가시', cardType: 'spell', cost: 3, rarity: 'legendary',
+    skills: [{ name: '가시', thornsPercent: 5 }]
+  }, 'legendary');
+  check(S, '반사 비율에 상한이 있다 (≤50%)',
+    !교정.skill || ((과함.skill.thornsPercent || 0) > 0 && 과함.skill.thornsPercent <= 0.5),
+    String(과함.skill && 과함.skill.thornsPercent));
+  // LLM이 30처럼 퍼센트로 주는 경우 (다른 비율 필드와 같은 규약)
+  const 퍼센트 = sanitizeAndClampCardData({
+    name: '가시', cardType: 'spell', cost: 3, rarity: 'rare', skills: [{ name: '가시', thornsPercent: 30 }]
+  }, 'rare');
+  check(S, '퍼센트로 들어와도 비율로 고친다 (30 → 0.3)',
+    퍼센트.skill && 퍼센트.skill.thornsPercent === 0.3, String(퍼센트.skill && 퍼센트.skill.thornsPercent));
+
+  // ⓓ 🃏 바닐라로 오인되지 않는가 (#147)
+  if (CDR && typeof CDR.hasAnyEffect === 'function') {
+    check(S, '가시만 가진 카드는 바닐라가 아니다', CDR.hasAnyEffect({ thornsPercent: 0.3 }) === true);
+  }
+
+  // ⓔ 🔧 **실제로 반사가 도는가** — 엔진에 붙지 않으면 표만 늘린 것이다 (규칙 175)
+  resetBoard({ boss: { maxHp: 300, currentHp: 300, shield: 0 }, playerHp: 100 });
+  applyPlayerSkillEffects({ name: '가시 결계', thornsPercent: 0.5 },
+    { card: { name: '가시 결계' }, game: state, helpers: BE.__test.helpers() });
+  const buffs = BE.__test.buffs().player;
+  check(S, '카드가 진영 버프에 가시를 건다', buffs.thorns === 0.5 && buffs.thornsTurns === BR.THORNS_TURNS,
+    JSON.stringify({ thorns: buffs.thorns, turns: buffs.thornsTurns }));
+  // 상대가 내 본체를 치면 되돌아온다 — `dealFaceDamage`가 이미 읽고 있던 그 기계다
+  const 보스전 = BE.__test.sides().boss.hp;
+  BE.dealFaceDamage(BE.__test.sides().player, 20, { attacker: BE.__test.sides().boss, source: '시험' });
+  check(S, '맞으면 공격자에게 반사된다', BE.__test.sides().boss.hp < 보스전,
+    `보스 ${보스전} → ${BE.__test.sides().boss.hp}`);
+
+  // ⓕ 이미 걸린 가시를 **약한 카드가 덮지 않는다** — 낸 순서로 손해 보면 안 된다
+  applyPlayerSkillEffects({ name: '약한 가시', thornsPercent: 0.1 },
+    { card: { name: '약한 가시' }, game: state, helpers: BE.__test.helpers() });
+  check(S, '약한 가시가 강한 가시를 덮어쓰지 않는다', BE.__test.buffs().player.thorns === 0.5,
+    String(BE.__test.buffs().player.thorns));
+
+  BE.__test.reset();
+}
+
+// ============================================================
 // 🎨 속성 변경 — 장부에서 가장 많이 요청된 효과  → DECISIONS #236
 // ============================================================
 // 유저: *"이쯤해서 장부에서 미구현 기능들 구현하자."*
@@ -7284,7 +7350,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

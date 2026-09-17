@@ -12,7 +12,7 @@ import { applyStatus, getIncomingDamageMultiplier, getOnHitBonusDamage, getDefen
 import { battleRng } from './rng.js';
 // 💰 활성 비용 — import 0인 모듈이라 순환이 없다 (DECISIONS #158)
 import { readActivationCost, canPayActivation, payActivation, describeActivationCost } from './activation-cost.js';
-import { SLOT_CAP, HAND_CAP, EXECUTE_MULT, countUnits } from './battle-rules.js';
+import { SLOT_CAP, HAND_CAP, EXECUTE_MULT, countUnits, THORNS_TURNS } from './battle-rules.js';
 import { isCycleStatus } from './status-cycles.js';                 // 🔄 사이클 판정 (DECISIONS #104)
 import { canReceiveCycleStatus } from './cycle-roles.js';           // 🧬 숙주 자격 (DECISIONS #107)
 // 🎨 속성 표 — 로그에 한국어 이름을 찍으려면 필요하다 (규칙 47: 엔진 키를 화면에 쓰지 않는다).
@@ -449,6 +449,22 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     setSelfBuff('damageReduction', skill.damageReduction);
     setSelfBuff('damageReductionTurns', Math.max(1, skill.reductionTurns || 2));
     addBattleLog(`<span class="text-cyan-300 font-bold">🛡️ ${cardName}: 받는 피해가 ${skill.damageReduction}% 감소합니다!</span>`);
+  }
+
+  // 🌵 가시 반사 — **내 진영**이 받은 피해의 일부를 때린 쪽에 되돌린다 (DECISIONS #237).
+  //    ⚠️ 새 기계가 아니다: `buffs.thorns`는 #94부터 있었고 `dealFaceDamage`가 읽고 있었다.
+  //       카드가 거는 **길만** 없었다 — 보스 콤보 스텝(`step.reflectPercent`)뿐이었다.
+  //    ⚠️ 지속 턴은 `THORNS_TURNS` 한 곳에서 온다 (규칙 70·98) — 카드마다 적게 하지 않는다.
+  //    ⚠️ 이미 걸려 있으면 **센 쪽을 남긴다**(`applyStatus`와 같은 규약). 약한 카드가 뒤에
+  //       나왔다고 강한 결계를 덮어쓰면 유저가 낸 순서 때문에 손해를 본다.
+  if (skill.thornsPercent > 0) {
+    const 이전 = (helpers.selfBuffs && helpers.selfBuffs()) || null;
+    const 지금 = 이전 ? (이전.thorns || 0) : 0;
+    const 센것 = Math.max(지금, skill.thornsPercent);
+    setSelfBuff('thorns', 센것);
+    setSelfBuff('thornsTurns', Math.max(이전 ? (이전.thornsTurns || 0) : 0, THORNS_TURNS));
+    addBattleLog(`<span class="text-emerald-400 font-bold">🌵 ${cardName}: ${THORNS_TURNS}턴 동안 받은 피해의 `
+      + `${Math.round(센것 * 100)}%를 공격자에게 반사합니다!</span>`);
   }
 
   // ⚔️ 공격력 약화 — 지정한 상대 소환수의 공격력을 깎는다.

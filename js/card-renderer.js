@@ -75,6 +75,8 @@ const SKILL_BADGE_SPECS = [
   { key: 'manaGain', tone: 'blue', when: s => s.manaGain > 0, label: s => `💎 +${s.manaGain} 마나` },
   { key: 'doubleCast', tone: 'indigo', when: s => !!s.doubleCastNext, label: () => '✨ 더블캐스트' },
   { key: 'invulnerable', tone: 'yellow', when: s => s.invulnerableTurns > 0, label: s => `🛡️ ${s.invulnerableTurns}턴 무적` },
+  // 🌵 가시 반사 — 카드가 걸 수 있게 열렸다 (DECISIONS #237). 화면에 보여야 덱을 짤 때 셀 수 있다(규칙 71)
+  { key: 'thorns', tone: 'cyan', when: s => s.thornsPercent > 0, label: s => `🌵 ${Math.round(s.thornsPercent * 100)}% 반사` },
   { key: 'execute', tone: 'execute', when: s => s.executeThreshold > 0, label: s => `💀 ${Math.round(s.executeThreshold * 100)}%이하 처형` },
   // 🐛 아래는 **규칙을 바꾸는 키워드인데 카드에 표시가 없었다.**
   //    설명문에만 적혀 있어서 한눈에 알 수 없었다. 전장이 곧 방벽이 된

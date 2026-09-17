@@ -477,6 +477,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "drawCards": 0-2,
     "hpTarget": "body|minion",
     "damageReduction": 0-60,
+    "thornsPercent": 0-0.5,    // 🌵 내 진영이 받은 피해의 x%를 공격자에게 반사 (2턴)
     "attackDown": 0-9,
     "silence": false,
     "destroy": 0-3,
@@ -870,6 +871,8 @@ export function normalizeIncomingCardData(raw) {
   // 🎨 속성 변경 — 프롬프트가 요구하면 **읽어야** 한다 (규칙 42·283: 생성 경로가 둘이면 읽는 자리도 둘)
   if (out.elementShift !== undefined && s.elementShift === undefined) s.elementShift = out.elementShift;
   if (out.elementShiftTo !== undefined && s.elementShiftTo === undefined) s.elementShiftTo = out.elementShiftTo;
+  // 🌵 가시 반사 (DECISIONS #237) — 비율 필드다. 1을 넘으면 sanitize가 100으로 나눈다
+  if (out.thornsPercent !== undefined && s.thornsPercent === undefined) s.thornsPercent = out.thornsPercent;
   // 🧨 필드 전용 제거 — 프롬프트가 요구하면 **읽어야** 한다 (규칙 42)
   if (out.destroyStructure !== undefined && s.destroyStructure === undefined) s.destroyStructure = out.destroyStructure;
   if (out.disableStructure !== undefined && s.disableStructure === undefined) s.disableStructure = out.disableStructure;
