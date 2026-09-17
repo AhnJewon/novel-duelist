@@ -292,8 +292,24 @@ export async function loadInitialData() {
       const newStarters = cloneStarterCards().filter(c => !existingIds.has(c.id));
       loadedCards = [...idbCards, ...newStarters];
     } else {
+      // 💾 미러는 **최후의 수단**이다 — IndexedDB가 비었을 때만 여기 온다 (DECISIONS #215).
+      //    두 모양을 다 읽는다: 옛 판(배열 그대로)과 새 판(`{savedAt, cards}` 요약).
+      //    ⚠️ 새 판에는 **그림이 없다.** 그래도 설계는 살아 있으니 스타터로 떨어지는 것보다 낫다.
+      //       조용히 복구하지 않는다 — 언제 것인지·무엇이 빠졌는지 반드시 말한다.
       const stored = localStorage.getItem(STORAGE_KEY_CARDS);
-      let parsed = stored ? JSON.parse(stored) : cloneStarterCards();
+      let parsed = cloneStarterCards();
+      if (stored) {
+        const raw = JSON.parse(stored);
+        if (Array.isArray(raw)) {
+          parsed = raw;
+          console.warn(`[저장소] IndexedDB가 비어 localStorage 백업(옛 판, ${raw.length}장)에서 복구합니다.`);
+        } else if (raw && Array.isArray(raw.cards)) {
+          parsed = raw.cards;
+          console.warn(`[저장소] IndexedDB가 비어 localStorage 백업에서 복구합니다 — `
+            + `${raw.savedAt || '시점 미상'} 기준 ${raw.cards.length}장, `
+            + `${raw.imagesStripped ? '**일러스트는 복구되지 않습니다**' : ''}`);
+        }
+      }
       if (Array.isArray(parsed)) {
         const existingIds = new Set(parsed.map(c => c.id));
         // 🧬 상수를 그대로 섞지 않는다 — 사본이어야 보관함 수정이 정의를 오염시키지 않는다 (#207)
@@ -402,12 +418,37 @@ export async function loadInitialData() {
   if (window._renderGrimoire) window._renderGrimoire();
 }
 
+/**
+ * localStorage 미러에 남길 것. **그림은 뺀다.** (DECISIONS #215)
+ *
+ * 🐛 예전엔 보관함 **전체**를 `JSON.stringify`해서 넣었다. 실측 보관함이 6.4MB
+ *    (base64 그림 32장)이고 한도는 5MB라 **카드 25장쯤부터 반드시 QuotaExceededError**였다.
+ *    크롭 저장·그림 업로드·카드 삭제·팩 저장·부팅 정산이 매번 수 MB를 문자열로 만들고,
+ *    던지고, 경고를 찍었다 — 화면이 그때마다 수백 ms 멈췄다.
+ *
+ * 게다가 그 미러는 한도를 넘는 순간부터 **갱신되지 않는 낡은 사본**이다. IndexedDB가
+ *    비는 날(사생활 모드·저장소 회수) 그 낡은 사본이 조용히 되살아나 **몇 달 전 상태로
+ *    돌아간다** — 아무 오류도 없이. 낡은 미러는 없는 미러보다 위험하다.
+ *
+ * 그래서 그림을 뺀 **요약**만 남긴다: IndexedDB가 비었을 때 "무엇을 가지고 있었는지"는
+ * 말해 줄 수 있고(#194의 개발 스냅샷과 같은 판단), 크기 때문에 던질 일은 없다.
+ * 권위는 언제나 IndexedDB다.
+ */
+export function cardsMirrorPayload(cards = []) {
+  const slim = (cards || []).map(c => {
+    const { imageUrl, artAdult, crop, promptSpec, prompt, ...rest } = c || {};
+    return rest;
+  });
+  return JSON.stringify({ savedAt: new Date().toISOString(), imagesStripped: true, cards: slim });
+}
+
 export async function saveCardsToStorage() {
   await dbSave(STORAGE_KEY_CARDS, state.cardsCollection);
   try {
-    localStorage.setItem(STORAGE_KEY_CARDS, JSON.stringify(state.cardsCollection));
+    localStorage.setItem(STORAGE_KEY_CARDS, cardsMirrorPayload(state.cardsCollection));
   } catch (e) {
-    console.warn('localStorage 5MB 용량 초과 감지: IndexedDB로 안전하게 영구 저장되었습니다.');
+    // 요약만 넣으므로 여기 오는 일은 거의 없다 — 와도 IndexedDB가 권위라 게임은 멀쩡하다.
+    console.warn('[저장소] localStorage 미러를 남기지 못했습니다 (IndexedDB에는 저장됨):', e.message);
   }
   updateDeckCountNav();
 }

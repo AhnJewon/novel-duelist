@@ -9767,3 +9767,48 @@ if (resp.ok) { state.settings.llmUrl = url; return true; }
 실기: 서버를 새 설정으로 재시작해 **localhost는 200, LAN IP는 connection refused**,
 `.git/config`·`user-deck.json`은 404, 게임 파일은 그대로 200.
 CORS는 `Origin: http://evil.example`에 ACAO를 **주지 않고** 자기 출처에만 준다.
+
+---
+
+## 215. ⚡ 저장할 때마다 반드시 실패할 일을 하고 있었다
+
+전수 조사 P5. 유저가 "저장이 잠깐 멈춘다"고 말한 적은 없지만, 코드는 매번 그러고 있었다.
+
+```js
+await dbSave(STORAGE_KEY_CARDS, state.cardsCollection);
+try {
+  localStorage.setItem(STORAGE_KEY_CARDS, JSON.stringify(state.cardsCollection));
+} catch (e) {
+  console.warn('localStorage 5MB 용량 초과 감지: ...');   // ← 매번 여기로 온다
+}
+```
+
+보관함 실측 **6.4MB**(base64 그림 32장), localStorage 한도 **5MB**. 카드 25장쯤부터는
+**반드시** `QuotaExceededError`다. 그런데도 크롭 저장·그림 업로드·카드 삭제·팩 저장·
+부팅 정산이 매번 수 MB를 문자열로 만들고, 던지고, 경고를 찍었다.
+`catch`가 있어서 "처리된 것"처럼 보였지만 **처리된 게 아니라 매번 실패하는 것**이었다.
+
+### 낡은 미러는 없는 미러보다 위험하다
+
+한도를 넘는 순간부터 그 미러는 **갱신되지 않는 사본**이다. 그런데 `loadInitialData`는
+IndexedDB가 비면 그걸 읽어 복구하고, 곧이어 IndexedDB에 **되쓴다**. 사생활 모드·저장소 회수로
+IndexedDB가 한 번 비면 **몇 달 전 상태로 조용히 되돌아간다** — 아무 오류도 없이.
+
+### 그림을 뺀 요약만 남긴다
+
+`cardsMirrorPayload()` — 실측 **6.16MB → 5KB (1181배)**. 던질 일이 없고,
+IndexedDB가 비었을 때 "무엇을 가지고 있었는지"는 여전히 말해 준다(#194의 개발 스냅샷과 같은 판단).
+권위는 언제나 IndexedDB다.
+
+복구는 **조용히 하지 않는다** — 언제 것인지, 일러스트가 빠졌는지 콘솔에 적는다(규칙 196).
+옛 판(배열 그대로)도 계속 읽는다. 이미 유저 브라우저에 그 모양으로 남아 있기 때문이다.
+
+### 검증
+
+새 스위트 `저장 경로` 4항목 (1570 → **1574**), 2회 초록. fail-first 0/2 빨강.
+⚠️ 하네스에서 `saveCardsToStorage`를 **부르지 않는다** — 그건 IndexedDB에 실제로 쓴다(규칙 122).
+   미러 정책을 정하는 **순수 함수**를 잰다(규칙 260). 처음엔 40장짜리 가짜 보관함으로
+   실제 저장을 부르는 검사를 쓰다가, 그게 유저 IndexedDB를 덮는다는 걸 돌리기 전에 알아챘다.
+📝 연속 실행 중 한 번 `suiteActivationCost`가 `Failed to fetch`로 죽었다 —
+   `import('/js/…?v=' + Date.now())`가 매 실행마다 새로 받는 탓이라 간헐적이다.
+   바로 다음 두 번은 1574/1574였다. 이 저장소와 무관한 **하네스 자체의 취약점**으로 남겨 둔다.

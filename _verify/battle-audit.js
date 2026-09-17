@@ -5029,6 +5029,44 @@ async function suiteDevServerExposure() {
 }
 
 // ============================================================
+// ⚡ 저장 경로 — 반드시 실패할 일을 매번 하고 있었다  → DECISIONS #215
+// ============================================================
+// 🐛 실측: `saveCardsToStorage`가 보관함 전체를 `JSON.stringify`해서 localStorage에 넣으려
+//    했다. 유저 보관함은 **6.4MB**(base64 그림 32장)이고 localStorage 한도는 5MB다 —
+//    카드 25장쯤부터는 **반드시 QuotaExceededError**가 난다. 그래서 크롭 저장·그림 업로드·
+//    카드 삭제·팩 저장·부팅 정산이 매번 수 MB를 직렬화하고, 던지고, 경고를 찍었다.
+//    IndexedDB가 이미 권위인데 그 미러는 25장을 넘는 순간부터 **갱신되지 않는 낡은 사본**이라,
+//    IndexedDB가 비는 날 조용히 몇 달 전 상태로 되돌리는 위험까지 안고 있었다.
+async function suiteSavePath() {
+  const S = '저장 경로';
+  const src = String(ST.saveCardsToStorage);
+  check(S, '보관함 전체를 localStorage에 직렬화하지 않는다',
+    !/localStorage\.setItem\([^)]*STORAGE_KEY_CARDS[^)]*JSON\.stringify/.test(src),
+    '저장 한 번마다 수 MB를 문자열로 만들고 반드시 던진다');
+
+  // ⚠️ `saveCardsToStorage`를 **부르지 않는다** — 그건 IndexedDB에 실제로 쓴다(규칙 122).
+  //    대신 "무엇을 미러로 남길 것인가"를 정하는 **순수 함수**를 잰다 (규칙 260).
+  if (typeof ST.cardsMirrorPayload !== 'function') {
+    check(S, 'storage가 cardsMirrorPayload를 노출한다', false, '미러 정책을 잴 자리가 없다');
+    return;
+  }
+  const fat = Array.from({ length: 40 }, (_, i) => ({
+    id: 'perf-' + i, name: '무거운 카드 ' + i, cardType: 'unit',
+    imageUrl: 'data:image/webp;base64,' + 'A'.repeat(150000)   // 장당 ~150KB → 합계 약 6MB
+  }));
+  const t0 = performance.now();
+  const payload = ST.cardsMirrorPayload(fat);
+  const dt = performance.now() - t0;
+  const size = payload == null ? 0 : String(payload).length;
+  check(S, '약 6MB 보관함에서도 미러가 localStorage 한도(5MB) 안이다',
+    size < 5 * 1024 * 1024, `${Math.round(size / 1024)}KB — 넘으면 저장마다 반드시 던진다`);
+  check(S, '미러를 만드는 데 시간을 쓰지 않는다', dt < 200, `${Math.round(dt)}ms`);
+  // 🖼️ 그림은 미러에 싣지 않는다 — 용량의 전부가 거기다 (#194의 스냅샷과 같은 판단)
+  check(S, '미러에 base64 그림이 들어가지 않는다',
+    !/data:image/.test(String(payload || '')), '그림이 들어가면 무엇을 해도 한도를 넘는다');
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6357,7 +6395,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
