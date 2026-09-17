@@ -17,7 +17,8 @@ import {
   STATUS_EFFECTS, createStatusState, applyStatus, consumeBlockingStatus, isEntityOnly, isBodyMeaningless,
   collectDamageOverTime, decayStatuses,
   getIncomingDamageMultiplier, getOnHitBonusDamage, describeStatuses,
-  getAttackPenalty, getDefensePenalty, collectChainTargets, hasChainStatus, getForcedTargetRule, collectOnHitGains
+  getAttackPenalty, getDefensePenalty, collectChainTargets, hasChainStatus, getForcedTargetRule, collectOnHitGains,
+  prefersEntityTarget
 } from './status-effects.js';
 import { isCycleStatus, resolveCycleExpiry } from './status-cycles.js';   // 🔄 기생 → 성장 → 부화 (DECISIONS #104)
 import { pickCycleHost, canHostCycle, canReceiveCycleStatus } from './cycle-roles.js';
@@ -2195,7 +2196,22 @@ function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, v
   // 🚫 약화(빙결·부식)·강제 대상(매혹)도 본체에서는 조용히 무효다 — 본체엔 공·방이 없고 공격 대상을 고르지 않는다 (DECISIONS #115)
   const bodyOk = !isEntityOnly(type) || (allowBody && !(spec && spec.blocksTurn) && !isCycleStatus(type) && !isBodyMeaningless(type));
   if (bodyOk) {
-    return applyStatus(statuses, type, turns, value, meta);
+    // 💥 **본체에 걸 수 있다고 무조건 본체는 아니다** (DECISIONS #232).
+    //    취약은 상대가 실제로 맞아야 값을 하는데, 상대 전장에 소환수가 있으면 본체를 칠 수
+    //    없다(#84) — 판이 찬 동안 본체의 취약은 감쇠만 되다 사라진다. 판이 있으면 판에 건다.
+    //    ⚠️ `allowBody`(카드가 `bodyStatus` 할증을 **치르고 산** 본체 지정)는 그대로 존중한다 —
+    //       값을 내고 고른 것을 관문이 되돌리면 그게 곧 규칙 92의 죽은 UI다.
+    //    ⚠️ 필드(건축물)는 공격 대상이 아니므로(#174) 여기서도 고르지 않는다 — 벽에 취약을
+    //       걸면 고친 것이 도로 무의미해진다.
+    const 판우선 = !allowBody && prefersEntityTarget(type);
+    const onBoard = 판우선
+      ? (minions || []).find(m => m && m.currentHp > 0 && !isStructureEntity(m))
+      : null;
+    if (!onBoard) return applyStatus(statuses, type, turns, value, meta);
+    if (!onBoard.statuses) onBoard.statuses = {};
+    const 결과 = applyStatus(onBoard.statuses, type, turns, value, meta);
+    addBattleLog(`<span class="${spec.color}">${spec.icon} [${escapeHtml(onBoard.name)}]에게 ${escapeHtml(spec.name)} ${turns}턴 부여! <span class="text-slate-600">(전장이 비면 본체에 걸립니다)</span></span>`);
+    return 결과;
   }
   // 🧬 사이클은 **숙주가 될 수 있는** 소환수에만 걸린다 (DECISIONS #107).
   //    기계에 기생충이 자랄 수는 없다. 맨 앞이 못 받으면 받을 수 있는 뒤쪽으로 넘긴다 —

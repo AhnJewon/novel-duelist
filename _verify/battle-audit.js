@@ -1819,20 +1819,29 @@ async function suiteCombos() {
   resetBoard({ playerHand: [], bossDeck: [], playerMinions: [themedM('아A')] });
   check(S, 'plunder: 상대 덱이 비면 불발', fireCombo('plunder') === null);
 
-  // ⑤ 지연 — pact: 지금 마나를 사고 **미래**로 값을 치른다 (취약은 본체에 허용된 상태이상)
+  // ⑤ 지연 — pact: 지금 마나를 사고 **미래**로 값을 치른다 (대가는 취약)
+  //    ⚠️ 연계가 아는 것은 **어느 진영인가**까지다 (규칙 173). 본체냐 소환수냐는 관문이
+  //       정하고(#232 — 판이 있으면 판, 비면 본체) 스스로 로그를 찍는다. 그래서 검사도
+  //       "그 진영 어딘가에 붙었는가"를 묻는다 — 자리를 단언하면 관문을 고칠 때마다 깨진다.
+  const 취약이붙은진영 = (key) => {
+    const 본체 = !!BE.__test.statuses()[key].vulnerable;
+    const 판 = (BE.__test.sides()[key].minions || [])
+      .some(m => m && m.statuses && m.statuses.vulnerable && m.statuses.vulnerable.turns > 0);
+    return 본체 || 판;
+  };
   resetBoard({ playerMana: 1, playerMinions: [themedM('아A')] });
   state.playerMaxMana = 5;
   const pactOut = fireCombo('pact');
-  check(S, 'pact: 즉시 마나 +2, 대가로 자신에게 취약',
-    !!pactOut && state.playerMana === 3 && !!BE.__test.statuses().player.vulnerable,
-    `mana=${state.playerMana} vuln=${JSON.stringify(BE.__test.statuses().player.vulnerable)}`);
+  check(S, 'pact: 즉시 마나 +2, 대가로 **내 진영**에 취약',
+    !!pactOut && state.playerMana === 3 && 취약이붙은진영('player') && !취약이붙은진영('boss'),
+    `mana=${state.playerMana} me=${취약이붙은진영('player')} foe=${취약이붙은진영('boss')}`);
   // 대가가 **자기** 쪽에 붙는가 (거울에서 상대가 자기 값을 치러야 한다)
   resetBoard({ bossMinions: [themedM('적A')] });
   state.bossMana = 1; state.bossMaxMana = 5;
   fireCombo('pact', 'boss');
   check(S, 'pact / boss: 대가는 상대 자신이 치른다',
-    state.bossMana === 3 && !!BE.__test.statuses().boss.vulnerable && !BE.__test.statuses().player.vulnerable,
-    `bmana=${state.bossMana} b=${!!BE.__test.statuses().boss.vulnerable} p=${!!BE.__test.statuses().player.vulnerable}`);
+    state.bossMana === 3 && 취약이붙은진영('boss') && !취약이붙은진영('player'),
+    `bmana=${state.bossMana} b=${취약이붙은진영('boss')} p=${취약이붙은진영('player')}`);
   resetBoard({ playerMana: 5, playerMinions: [themedM('아A')] });
   state.playerMaxMana = 5;
   check(S, 'pact: 마나가 꽉 찼으면 불발 (공짜 취약을 사지 않는다)', fireCombo('pact') === null);
@@ -5679,6 +5688,67 @@ async function suiteFreeVariables() {
 }
 
 // ============================================================
+// 💥 취약은 **판을 먼저 본다** — 본체는 판이 비었을 때  → DECISIONS #232
+// ============================================================
+// 유저 지적: *"색채 카드군의 취약 적용 대상이 무조건 적 본체인데, 취약은 본체에 쓰는 건
+// 의미 없잖아. 무작위 적 소환수 같은 게 더 낫지 않아?"*
+function suiteVulnerableTargeting() {
+  const S = '취약 대상';
+
+  // 🅐 표가 그 축을 들고 있는가 — 낱말을 엔진에 박지 않는다 (규칙 26)
+  check(S, '취약은 판 우선(prefersEntity) 상태이상이다',
+    typeof SE.prefersEntityTarget === 'function' && SE.prefersEntityTarget('vulnerable') === true,
+    `${typeof SE.prefersEntityTarget === 'function' ? SE.prefersEntityTarget('vulnerable') : '함수 없음'}`);
+  // 🅐-2 감전은 **일부러 아니다** — 본체에서 연쇄 허브 노릇을 한다 (음성 통제, 규칙 113)
+  check(S, '감전은 판 우선이 아니다 (본체 연쇄 허브)',
+    typeof SE.prefersEntityTarget !== 'function' || SE.prefersEntityTarget('shock') === false,
+    `${typeof SE.prefersEntityTarget === 'function' ? SE.prefersEntityTarget('shock') : 'n/a'}`);
+
+  const foeFace = () => BE.__test.statuses().boss;
+  const foeBoard = () => BE.__test.sides().boss.minions;
+  const 걸기 = (setup, opts = {}) => {
+    resetBoard(setup);
+    const h = BE.__test.helpers('player');          // 플레이어 기준: setFoeStatus = 상대 진영
+    h.setFoeStatus('vulnerable', 3, 0, opts.allowBody === true);
+    const 본체 = !!(foeFace().vulnerable && foeFace().vulnerable.turns > 0);
+    const 판 = foeBoard().filter(m => m && m.statuses && m.statuses.vulnerable && m.statuses.vulnerable.turns > 0);
+    return { 본체, 판이름: 판.map(m => m.name), 판수: foeBoard().length };
+  };
+
+  // 🅑 상대 전장에 소환수가 있으면 **소환수**에 걸린다 (예전: 무조건 본체)
+  const 판있음 = 걸기({ bossMinions: [minion({ name: '앞잡이' }), minion({ name: '뒷줄' })] });
+  check(S, '상대 전장에 소환수가 있으면 소환수에 걸린다',
+    판있음.판수 === 2 && !판있음.본체 && 판있음.판이름.length === 1,
+    `본체=${판있음.본체} 판=${JSON.stringify(판있음.판이름)}`);
+
+  // 🅒 전장이 비면 **본체**에 걸린다 — 그때는 본체가 실제로 맞는다 (불발이 아니다)
+  const 판없음 = 걸기({ bossMinions: [] });
+  check(S, '상대 전장이 비면 본체에 걸린다 (불발이 아니다)',
+    판없음.판수 === 0 && 판없음.본체, `본체=${판없음.본체}`);
+
+  // 🅓 🏞️ 필드(건축물)는 고르지 않는다 — 공격 대상이 아니라 벽이다 (#174)
+  const 필드만 = 걸기({ bossMinions: [minion({ name: '성벽', cardType: 'structure' })] });
+  check(S, '상대 전장이 건축물뿐이면 본체에 걸린다 (벽에 걸지 않는다)',
+    필드만.판수 === 1 && 필드만.본체 && 필드만.판이름.length === 0,
+    `본체=${필드만.본체} 판=${JSON.stringify(필드만.판이름)}`);
+
+  // 🅔 `bodyStatus` 할증을 **치르고 산** 본체 지정은 그대로 존중한다 (규칙 92 — 산 것을 되돌리지 않는다)
+  const 사서 = 걸기({ bossMinions: [minion({ name: '앞잡이' })] }, { allowBody: true });
+  check(S, 'bodyStatus로 산 본체 지정은 판이 있어도 본체에 걸린다',
+    사서.판수 === 1 && 사서.본체 && 사서.판이름.length === 0,
+    `본체=${사서.본체} 판=${JSON.stringify(사서.판이름)}`);
+
+  // 🅕 실제로 **피해가 증폭되는가** — 걸리는 자리만 옮기고 효과가 죽으면 고친 게 아니다 (규칙 175)
+  const 소환수 = minion({ name: '표적', defense: 0, currentHp: 100, statuses: {} });
+  const 맨몸 = damageEntity(minion({ name: '대조', defense: 0, currentHp: 100, statuses: {} }), 20).dealt;
+  applyStatus(소환수.statuses, 'vulnerable', 3, 0);
+  const 취약 = damageEntity(소환수, 20).dealt;
+  check(S, '소환수의 취약이 실제로 피해를 증폭한다', 취약 > 맨몸, `맨몸 ${맨몸} → 취약 ${취약}`);
+
+  BE.__test.reset();
+}
+
+// ============================================================
 // 🫗 손패 하한 — 손이 마르면 채운다, **양 진영 같은 규칙**  → DECISIONS #231
 // ============================================================
 // 유저 진단: *"뒤로 갈수록 플레이어는 손패가 주는 반면 보스는 그러지 않으니, 후반으로
@@ -7120,7 +7190,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

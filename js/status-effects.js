@@ -59,9 +59,14 @@ export const STATUS_EFFECTS = {
     name: '감전', icon: '⚡', color: 'text-amber-300',
     defaultValue: 4, bonusOnHit: true, chains: true
   },
+  // 💥 취약 — **받는 피해 증폭**. 본체에도 걸리지만(증폭기라 그 자체로는 안 깎는다)
+  //    `prefersEntity`라 관문이 **판이 비어 있을 때만** 본체로 보낸다 (DECISIONS #232).
+  //    유저 지적: *"취약 적용 대상이 무조건 적 본체인데, 취약은 본체에 쓰는 건 의미 없잖아."*
+  //    정확히는 무효가 아니라 **쓸 수 없는 때가 많다** — 상대 전장에 소환수가 있으면
+  //    본체를 칠 수 없으므로(#84), 판이 찬 동안 본체의 취약은 감쇠만 되다 사라진다.
   vulnerable: {
     name: '취약', icon: '💥', color: 'text-purple-300',
-    damageTakenMultiplier: 1.5
+    damageTakenMultiplier: 1.5, prefersEntity: true
   },
 
   // 🔄 사이클 상태이상 — 소멸할 때 **다음 단계로 넘어가거나 보상을 낸다** (status-cycles.js).
@@ -129,6 +134,22 @@ export function isBodyMeaningless(type) {
 export function isEntityOnly(type) {
   const spec = STATUS_EFFECTS[type];
   return !!(spec && spec.entityOnly);
+}
+
+/**
+ * 💥 본체에 **걸 수는 있지만** 판이 비어 있지 않으면 소환수가 더 나은가. (DECISIONS #232)
+ *
+ * `entityOnly`(본체 금지)와는 다른 축이다 — 이건 **금지가 아니라 우선순위**다.
+ * 상대 전장에 소환수가 있으면 본체를 칠 수 없으므로(#84), 판이 찬 동안 본체에 건 취약은
+ * 쓸 기회 없이 감쇠만 된다. 반대로 판이 비면 본체가 실제로 맞으므로 그때는 본체가 맞다.
+ *
+ * ⚠️ 감전(shock)은 **일부러 빼 둔다.** 감전은 본체가 맞을 때 그 진영의 감전된 소환수
+ *    전원에게 번지는 **연쇄 허브**라, 본체에 있는 것이 그 자체로 일이다 (규칙 113).
+ *    "본체에 걸리는 상태이상 전부"로 넓히지 마라 — 상태이상마다 본체에서 하는 일이 다르다.
+ */
+export function prefersEntityTarget(type) {
+  const spec = STATUS_EFFECTS[type];
+  return !!(spec && spec.prefersEntity);
 }
 
 export function createStatusState() {
