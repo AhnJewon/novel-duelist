@@ -21,7 +21,21 @@ export const PVP_PROTOCOL_VERSION = 2;
 // 덱 페이로드 — 이미지 없이 5KB 남짓
 // ============================================================
 
-/** 대전에 필요한 최소 필드만 추린다 */
+/**
+ * 대전에 필요한 최소 필드만 추린다.
+ *
+ * ⚠️ **전투가 읽는 축은 전부 실어야 한다.** 빠지면 상대 카드가 내 화면에서 다른 카드가 되고,
+ *    오류 없이 판이 갈린다 — 규칙 172가 `slimTheme`에 준 처방과 같은 사정이다.
+ *
+ * 🐛 실측으로 아홉 축이 빠져 있었다 (전투 모듈 참조 횟수):
+ *      `directAttack`(14) · `cycleRole`(6) · `races`(6) · `evolvesTo`(3) · `sex`(3) ·
+ *      `fusionMaterials`(2) · `evolveCondition`(2) · `hostImmune`(2) · `isVanilla`(1)
+ *    가장 아픈 것은 진화였다: 내 화면의 거울도 `startTurn(boss)`에서 `tryAutoEvolve`를 도는데
+ *    `evolvesTo`가 없으니 **상대 소환수가 상대 화면에서만 진화한다.**
+ *
+ * 하네스는 필드 이름을 세지 않는다 — **엔진의 읽기 함수에 원본과 사본을 둘 다 넣어**
+ * 같은 답이 나오는지 본다. 새 축을 추가하면 그 읽기 함수만 검사에 더하면 된다.
+ */
 function slimCard(card) {
   return {
     id: card.id,
@@ -38,9 +52,22 @@ function slimCard(card) {
     themeKeyword: card.themeKeyword || null,
     trapTrigger: card.trapTrigger || null,
     condition: card.condition || null,
+    // ── 전투가 읽는 축 (DECISIONS #219) ───────────────────────
+    directAttack: card.directAttack || false,        // canAttackFace
+    fusionMaterials: card.fusionMaterials || null,   // canPlayCard → readFusionMaterials
+    evolvesTo: card.evolvesTo || null,               // tryAutoEvolve
+    evolveCondition: card.evolveCondition || null,   // tryAutoEvolve (evolvesTo와 한 쌍 — 규칙 255)
+    cycleRole: card.cycleRole || null,               // canSeedCycle / canHostCycle
+    hostImmune: card.hostImmune || false,            // canHostCycle
+    sex: card.sex || null,                           // 번식 래퍼 (규칙 184)
+    races: Array.isArray(card.races) ? card.races.slice() : (card.race ? [card.race] : null),
+    isVanilla: !!card.isVanilla,
     skill: (card.skills && card.skills[0]) || card.skill || null
   };
 }
+
+/** 🧪 전송 정합 검사용 — 하네스가 원본과 사본을 같은 읽기 함수에 넣어 본다 (DECISIONS #219) */
+export const slimCardForWire = slimCard;
 
 /**
  * 연계 실행에 필요한 카드군 정의만 (상대 DB 없이도 돌아간다).

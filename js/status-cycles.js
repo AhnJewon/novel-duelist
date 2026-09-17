@@ -135,7 +135,12 @@ export function resolveCycleExpiry(type, ctx) {
 
   // ③ 부화 — 디버프를 건 쪽 전장에 토큰이 선다
   delete host._cycleHold;
-  const id = `cycle-${type}-${turnCount}-${slots.length}-${Math.floor(Math.random() * 1000)}`;
+  // 🎲 🐛 수정: 예전엔 `Math.floor(Math.random() * 1000)`이었다 — 금지사항 5 위반 (DECISIONS #219).
+  //    난수 스트림을 밀지는 않지만, **양 클라이언트가 같은 토큰을 다른 이름으로 부른다.**
+  //    `instanceId`는 `resolveForcedTarget`의 `sourceId` 대조와 `applyFoeAction`의 손패 조회가
+  //    쓰는 값이라(규칙 96), 이름이 갈리면 그 둘이 조용히 어긋난다.
+  //    결정론적인 값으로 충분하다 — 같은 턴·같은 자리에 둘이 설 수 없다.
+  const id = `cycle-${type}-${turnCount}-${slots.length}-${host.instanceId || host.id || 'host'}`;
   const token = {
     id, instanceId: id,
     name: p.tokenName || '기생체',

@@ -9956,3 +9956,50 @@ bossDeck.push(...shuffle(powerCards).slice(0, 4).map(budgeted));             // 
 ### 검증
 
 `보스 부하 예산` +1 (1581 → **1582**), 2회 초록.
+
+---
+
+## 219. 🌐 상대 카드가 내 화면에서 다른 카드였다
+
+전수 조사 P2. PvP는 락스텝이라 **조용히** 어긋난다 — 오류가 안 나므로 신고도 안 들어온다.
+
+### ① `slimCard`가 전투가 읽는 축 아홉 개를 버렸다
+
+15필드 화이트리스트에 빠져 있던 것과 전투 모듈의 실제 참조 횟수:
+
+| 필드 | 참조 | 누가 읽나 |
+|---|---:|---|
+| `directAttack` | 14 | `canAttackFace` |
+| `cycleRole` · `races` | 6 · 6 | 사이클 자격 · `comboScope:'race'` |
+| `evolvesTo` · `sex` | 3 · 3 | `tryAutoEvolve` · 번식 래퍼 |
+| `fusionMaterials` · `evolveCondition` · `hostImmune` | 2 · 2 · 2 | `canPlayCard` · 진화 조건 · 숙주 판정 |
+| `isVanilla` | 1 | 표시 |
+
+가장 아픈 것은 진화다. 내 화면의 거울도 `startTurn(boss)`에서 `tryAutoEvolve`를 도는데
+`evolvesTo`가 없으니 **상대 소환수가 상대 화면에서만 진화한다.** 그때부터 두 판은 다른 판이다.
+
+규칙 172가 `slimTheme`에 준 처방("연계 축을 추가하면 여기에도 실어라")을 **카드에는 안 줬다.**
+
+### 검사는 필드 이름을 세지 않는다
+
+이름을 나열하면 다음 축에서 또 빠진다. 대신 **엔진의 읽기 함수에 원본과 사본을 둘 다 넣어**
+같은 답이 나오는지 본다 — `readDirectAttack` · `readFusionMaterials` · `readRaces` ·
+`canHostCycle` · 진화형 · 진화 조건 · 바닐라. 새 축이 생기면 그 읽기 함수만 더하면 된다 (규칙 260).
+
+### ② 사이클 부화 토큰의 정체가 `Math.random()`이었다
+
+```js
+const id = `cycle-${type}-${turnCount}-${slots.length}-${Math.floor(Math.random() * 1000)}`;
+```
+
+금지사항 5 위반이다. 난수 **스트림**을 밀지는 않지만 — 그래서 더 찾기 어렵다 —
+**양 클라이언트가 같은 토큰을 다른 이름으로 부른다.** `instanceId`는 `resolveForcedTarget`의
+`sourceId` 대조와 `applyFoeAction`의 손패 조회가 쓰는 값이라(규칙 96) 그 둘이 조용히 어긋난다.
+숙주의 정체를 섞은 결정론적 값으로 충분하다 — 같은 턴·같은 자리에 둘이 설 수 없다.
+
+### 검증
+
+새 스위트 `전송 정합` 4항목 (1582 → **1586**), 2회 초록. fail-first 0/1 빨강.
+페이로드는 카드당 1KB 아래를 유지하고 그림은 실리지 않는다(시그널링 대역).
+⚠️ **두 탭 실기는 못 했다** — 시그널링에 상대가 필요하다. 계약 검사로 대신했고,
+   이건 #94가 남긴 한계 그대로다.

@@ -5152,6 +5152,81 @@ async function suiteBossAddBudget() {
 }
 
 // ============================================================
+// 🌐 전송된 카드가 원본과 **같게 동작하는가**  → DECISIONS #219
+// ============================================================
+// 🐛 `slimCard`의 15필드 화이트리스트에 전투가 읽는 축이 여럿 빠져 있었다:
+//    `fusionMaterials`·`evolvesTo`·`evolveCondition`·`directAttack`(최상위)·`cycleRole`·
+//    `hostImmune`·`sex`·`races`·`isVanilla` — 전부 전투 모듈이 실제로 읽는다(실측 2~14회).
+//    내 화면의 거울이 `startTurn(boss)`에서 `tryAutoEvolve`를 도는데, 상대 소환수가
+//    **상대 화면에서만 진화한다.** 오류 없이 판이 갈린다 — 규칙 172가 `slimTheme`에 준 처방을
+//    카드에는 안 준 것이다.
+// ⚠️ 필드 이름을 나열해 단언하지 않는다. **엔진의 읽기 함수에 원본과 사본을 둘 다 넣어**
+//    같은 답이 나오는지 본다 (규칙 260) — 새 축이 생겨도 그 읽기 함수만 추가하면 된다.
+async function suiteWireFidelity() {
+  const S = '전송 정합';
+  const PS = await import('/js/pvp-session.js');
+  if (typeof PS.slimCardForWire !== 'function' && typeof PS.__test?.slimCard !== 'function') {
+    check(S, 'pvp-session이 전송용 카드 변환을 노출한다', false, 'slimCard를 잴 수 없다');
+    return;
+  }
+  const slim = PS.slimCardForWire || PS.__test.slimCard;
+
+  const CK = await import('/js/card-keywords.js');
+  const CS = await import('/js/combat-side.js');
+  const RC = await import('/js/races.js');
+  const CR = await import('/js/cycle-roles.js');
+
+  // 전투가 읽는 축을 **전부** 채운 카드 하나
+  const 원본 = {
+    id: 'wire-1', name: '전송 시험체', cardType: 'unit', element: 'water', rarity: 'epic',
+    cost: 4, attack: 12, defense: 6, hp: 26,
+    themeId: 'th-w', themeName: '시험 카드군', themeKeyword: '서리',
+    directAttack: true, fusionMaterials: ['재료A', '재료B'],
+    evolvesTo: '더 큰 시험체', evolveCondition: 'charged',
+    cycleRole: 'host', hostImmune: false, sex: 'female', races: ['human'],
+    isVanilla: false, trapTrigger: null, condition: null,
+    skills: [{ damage: 10 }]
+  };
+  const 사본 = slim(원본);
+
+  // 엔진이 실제로 쓰는 읽기 함수들에 둘 다 넣는다
+  const 판정들 = [
+    ['직접공격 (canAttackFace가 읽는다)', c => !!CK.readDirectAttack(c)],
+    ['합체 재료 (canPlayCard가 읽는다)', c => JSON.stringify(CK.readFusionMaterials ? CK.readFusionMaterials(c) : (c.fusionMaterials || []))],
+    ['종족 (comboScope race가 읽는다)', c => JSON.stringify(RC.readRaces(c))],
+    ['사이클 숙주 자격', c => String(CR.canHostCycle ? CR.canHostCycle(c, 'parasite') : '')],
+    ['진화형', c => String(c.evolvesTo || '')],
+    ['진화 조건', c => String(c.evolveCondition || '')],
+    ['바닐라 표시', c => String(!!c.isVanilla)]
+  ];
+  const 어긋남 = [];
+  for (const [label, read] of 판정들) {
+    let a, b;
+    try { a = read(원본); } catch (e) { a = 'ERR:' + e.message; }
+    try { b = read(사본); } catch (e) { b = 'ERR:' + e.message; }
+    if (String(a) !== String(b)) 어긋남.push(`${label}: 원본=${a} 사본=${b}`);
+  }
+  check(S, '전송된 카드가 엔진의 모든 읽기 함수에서 원본과 같게 답한다',
+    어긋남.length === 0, 어긋남.join(' · '));
+
+  // 페이로드가 커지면 시그널링이 느려진다 — 그림 없이 카드당 1KB 아래여야 한다
+  check(S, '전송 카드 한 장이 1KB 아래다', JSON.stringify(사본).length < 1024,
+    `${JSON.stringify(사본).length}B`);
+  check(S, '전송 카드에 그림을 싣지 않는다',
+    !/data:image/.test(JSON.stringify(사본)), 'base64가 시그널링을 타면 안 된다');
+
+  // 🎲 전투 중 만들어지는 몸의 **정체**가 결정론적인가 (금지사항 5 · 규칙 96).
+  //    🐛 사이클 부화 토큰의 instanceId가 `Math.random()`이었다 — 난수 스트림은 안 밀지만
+  //       양 클라이언트가 같은 토큰을 **다른 이름**으로 부른다. `resolveForcedTarget`의
+  //       sourceId 대조와 `applyFoeAction`의 손패 조회가 그 이름을 쓴다.
+  const cyc = await fetch('/js/status-cycles.js', { cache: 'reload' }).then(r => r.text());
+  const cycBody = cyc.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  check(S, '사이클 토큰의 정체가 Math.random을 쓰지 않는다',
+    !/Math\.random/.test(cycBody),
+    '양쪽이 같은 카드를 다른 이름으로 부르면 강제 대상·손패 조회가 어긋난다');
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -6480,7 +6555,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
