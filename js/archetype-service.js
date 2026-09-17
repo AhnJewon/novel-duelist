@@ -1328,6 +1328,32 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
 // ============================================================
 export const STORAGE_KEY_CARDS_BACKUP = 'novel_duelist_cards_backup_pre_rebalance';
 
+/**
+ * 정산 결과를 카드에 되쓴다. (DECISIONS #208)
+ *
+ * ⚠️ **위 감지 목록(`costChanged`·`statsChanged`·`racesChanged`…)과 한 쌍이다.**
+ *    감지한 축을 여기서 안 되쓰면 그 카드는 **매 부팅 영원히** 다시 감지된다 —
+ *    그때마다 보관함 전체(실측 6.4MB)를 깊은 복사해 백업하고 재저장한다.
+ *
+ * 🐛 실제로 `racesChanged`가 그랬다. 건축물은 sanitize가 종족을 떼는데(#172) 되쓰기에
+ *    `card.races`가 없어서, 종족 달린 건축물 카드가 매 부팅 "고쳤다"고 찍히고
+ *    **실제로는 한 번도 안 고쳐졌다.** 규칙 242의 한 겹 안쪽이다 —
+ *    감지 목록에 넣는 것만으로는 부족하고 **되쓰기에도** 넣어야 한다.
+ *
+ * 나머지 축(대상·설명·함정 발동조건)은 전부 `skill` 안에 있어 `card.skill`로 함께 간다.
+ * 하네스 `부팅 정산` 스위트가 **멱등성**으로 이 쌍을 지킨다 (2회차에 0장).
+ */
+export function applyRebalanceFix(card, fixed) {
+  card.skill = fixed.skill;
+  card.skills = [fixed.skill];
+  card.attack = fixed.attack;
+  card.hp = fixed.hp;
+  card.defense = fixed.defense;
+  card.cost = fixed.cost;
+  card.races = fixed.races || [];
+  return card;
+}
+
 export async function rebalanceExistingCards({ dryRun = false, silent = false } = {}) {
   const cards = state.cardsCollection || [];
   const log = [];
@@ -1409,14 +1435,7 @@ export async function rebalanceExistingCards({ dryRun = false, silent = false } 
     cards: JSON.parse(JSON.stringify(cards))
   });
 
-  touched.forEach(({ card, fixed }) => {
-    card.skill = fixed.skill;
-    card.skills = [fixed.skill];
-    card.attack = fixed.attack;
-    card.hp = fixed.hp;
-    card.defense = fixed.defense;
-    card.cost = fixed.cost;
-  });
+  touched.forEach(({ card, fixed }) => applyRebalanceFix(card, fixed));
 
   await saveCardsToStorage();
   if (window._renderGrimoire) window._renderGrimoire();

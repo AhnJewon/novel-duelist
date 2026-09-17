@@ -4461,6 +4461,58 @@ async function suiteStorageIntegrity() {
 }
 
 // ============================================================
+// ⚖️ 부팅 정산 멱등성 — 고쳤다고 말했으면 실제로 고쳐야 한다  → DECISIONS #208
+// ============================================================
+// 🐛 실측: `rebalanceExistingCards`가 `racesChanged`를 **감지만 하고 되쓰지 않았다.**
+//    건축물은 sanitize가 종족을 떼므로(#172), 종족 달린 건축물 카드는 **매 부팅 영원히**
+//    다시 감지됐다 — 그때마다 보관함 전체(실측 6.4MB, base64 그림 포함)를 깊은 복사해
+//    백업 키에 쓰고 컬렉션을 재저장한다. 규칙 242가 경고한 그것이고 부팅 지연의 정체다.
+// ⚠️ 영속 계층을 건드리지 않는다 (규칙 122) — 감지는 `{dryRun:true}`로, 적용은 순수 함수로 잰다.
+async function suiteRebalanceIdempotent() {
+  const S = '부팅 정산';
+  const snapCards = state.cardsCollection;
+  try {
+    // 종족이 붙은 **건축물** — sanitize가 반드시 종족을 뗀다 (#172·규칙 241)
+    const mkStructure = () => ({
+      id: 'reb-struct-1', name: '시험 제단', cardType: 'structure', element: 'fire',
+      rarity: 'common', cost: 2, attack: 0, defense: 0, hp: 10,
+      races: ['human'], skills: [{ shield: 3 }], skill: { shield: 3 }
+    });
+
+    const probe = mkStructure();
+    const fixed = CFG.sanitizeAndClampCardData(probe);
+    check(S, '전제: sanitize가 건축물의 종족을 뗀다 (#172)',
+      (fixed.races || []).length === 0, `races=${JSON.stringify(fixed.races)}`);
+
+    // ① 적용 함수가 **감지한 축을 전부** 되써야 한다
+    if (typeof ARS.applyRebalanceFix !== 'function') {
+      check(S, 'archetype-service가 applyRebalanceFix를 노출한다', false,
+        '함수 없음 — 되쓰기가 인라인이라 감지 축과 대조할 수 없다');
+    } else {
+      const card = mkStructure();
+      ARS.applyRebalanceFix(card, CFG.sanitizeAndClampCardData(card));
+      check(S, '정산이 races를 되쓴다 (감지만 하고 버리지 않는다)',
+        (card.races || []).length === 0, `races=${JSON.stringify(card.races)} — 남아 있으면 매 부팅 재발한다`);
+    }
+
+    // ② **멱등성** — 한 번 정산한 뒤에는 더 이상 감지되지 않아야 한다.
+    //    이게 "매 부팅 6.4MB를 헛돈다"를 직접 막는 검사다 (규칙 76).
+    state.cardsCollection = [mkStructure()];
+    const first = await ARS.rebalanceExistingCards({ dryRun: true, silent: true });
+    check(S, '1회차: 종족 달린 건축물이 정산 대상으로 잡힌다', first.count === 1, `${first.count}장`);
+
+    if (typeof ARS.applyRebalanceFix === 'function') {
+      for (const c of state.cardsCollection) ARS.applyRebalanceFix(c, CFG.sanitizeAndClampCardData(c));
+      const second = await ARS.rebalanceExistingCards({ dryRun: true, silent: true });
+      check(S, '2회차: 정산을 적용한 뒤에는 **아무것도 안 잡힌다**',
+        second.count === 0, `${second.count}장 — 0이 아니면 매 부팅 전체를 다시 저장한다`);
+    }
+  } finally {
+    state.cardsCollection = snapCards;
+  }
+}
+
+// ============================================================
 // 🧬 종족 생성 게이트 — LLM이 만든 종족이 무한히 늘지 않게  → DECISIONS #108
 // ============================================================
 async function suiteRaceGate() {
@@ -5789,7 +5841,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
