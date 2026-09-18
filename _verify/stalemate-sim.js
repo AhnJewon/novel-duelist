@@ -22,7 +22,7 @@ import * as BE from '../js/battle-engine.js';
 import { needsTargetPick, readTargetSpec, collectTargetKeys } from '../js/effect-targets.js';
 import { canPlayCard } from '../js/combat-side.js';
 import { state } from '../js/storage.js';
-import { DRY_HAND_FLOOR } from '../js/battle-rules.js';
+import { DRY_HAND_FLOOR, countStructures, isStructureEntity } from '../js/battle-rules.js';
 
 /** 봇의 `chooseTargets`와 같은 정책 — 내 진영 기준 */
 function pickTargetsFor(card) {
@@ -72,7 +72,11 @@ async function playOne(seed, turns) {
       내전장: me.minions.length, 상대손: foe.hand.length, 상대전장: foe.minions.length,
       내HP: me.hp, 상대HP: foe.hp,
       // 🛡️ 방어막은 쓰이지 않으면 **쌓이기만** 한다 (DECISIONS #239) — 그래서 함께 잰다
-      내방어막: me.shield || 0, 상대방어막: foe.shield || 0
+      내방어막: me.shield || 0, 상대방어막: foe.shield || 0,
+      // 🧱 건축물의 방어력이 방어막이 되면서(#245) **얼마나 오래 서 있는가**가 달라진다.
+      //    진영 방어막만 재면 그 변화가 통째로 안 보인다 (규칙 175 — 재는 값이 답을 담아야 한다).
+      내건축물: countStructures(me.minions), 상대건축물: countStructures(foe.minions),
+      내건축물방어막: (me.minions || []).reduce((a, m) => a + ((isStructureEntity(m) && m.shield) || 0), 0)
     });
     BE.__test.endTurn('player');
     if (BE.isGameOver()) break;
@@ -125,6 +129,10 @@ export async function measure({ seeds = [101, 202, 303, 404, 505], turns = 14, l
       '후반 내전장': avg(후반, '내전장'), '후반 상대전장': avg(후반, '상대전장'),
       '후반 내HP': avg(후반, '내HP'), '후반 상대HP': avg(후반, '상대HP'),
       '후반 내방어막': avg(후반, '내방어막'), '후반 상대방어막': avg(후반, '상대방어막'),
+      // 🧱 건축물이 얼마나 서 있는가 (DECISIONS #245)
+      '후반 내건축물': avg(후반, '내건축물'), '후반 상대건축물': avg(후반, '상대건축물'),
+      '후반 내건축물방어막': avg(후반, '내건축물방어막'),
+      '전체 내건축물': avg(턴별, '내건축물'),
       '전체 손패끝': avg(턴별, '손끝'), '전체 남은마나': avg(턴별, '남은마나')
     }
   };
