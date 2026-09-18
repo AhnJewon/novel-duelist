@@ -1773,8 +1773,15 @@ export async function restoreArchetypeReset() {
  *
  * @returns 카드군 객체, 또는 null(후보가 없으면 예전처럼 LLM에게 맡긴다)
  */
-export function pickArchetypeForElement(element, { rand = Math.random } = {}) {
-  const list = (state.archetypesList || []).filter(a => a && a.id && a.name && isElementAllowed(a, element));
+/**
+ * @param opts.from 후보를 좁힌다 (없으면 `state.archetypesList` 전체).
+ *   👹 보스 덱이 쓴다 — **보관함에 카드가 실제로 있는** 카드군만 넘겨야 한다 (DECISIONS #250).
+ *   ⚠️ 가중 추첨은 여기 한 곳이다. 호출부에서 직접 고르지 마세요 — #171의 `1/허용속성수`
+ *      가중이 빠져 다속성 카드군이 다시 판을 독차지한다 (규칙 26).
+ */
+export function pickArchetypeForElement(element, { rand = Math.random, from = null } = {}) {
+  const 후보 = Array.isArray(from) ? from : (state.archetypesList || []);
+  const list = 후보.filter(a => a && a.id && a.name && isElementAllowed(a, element));
   if (list.length === 0) return null;
   // 🎯 **속성 수로 나눠 가중한다** (DECISIONS #171).
   //    🐛 균등 추첨이었을 때, 6속성을 허용하는 다속성 카드군은 **어떤 속성 추첨에도**

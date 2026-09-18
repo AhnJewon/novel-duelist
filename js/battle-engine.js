@@ -10,7 +10,7 @@ import { BOSS_DATA, BOSS_POWER_CARDS } from './data.js';
 import { createBossController } from './boss-ai.js';
 import {
   evaluateFieldSynergy, findSynergyForEntity,
-  triggerArchetypeCombo
+  triggerArchetypeCombo, pickArchetypeForElement
 } from './archetype-service.js';
 import { checkTrigger } from './archetype-identity.js';   // ⏳ 진화 조건 판정 (연계 발동조건 표 재사용 — DECISIONS #179)
 import {
@@ -42,7 +42,7 @@ import {
   registerPvpHandlers, slimCardForWire
 } from './pvp-battle.js';
 import { readDirectAttack, readFusionMaterials } from './card-keywords.js';
-import { SLOT_CAP, THORNS_TURNS, DRY_HAND_FLOOR, SHIELD_DECAY_PCT, countUnits, countStructures, isStructureEntity, structureShieldFrom, TRANSFORM_TOKEN } from './battle-rules.js';
+import { SLOT_CAP, THORNS_TURNS, DRY_HAND_FLOOR, SHIELD_DECAY_PCT, countUnits, countStructures, isStructureEntity, structureShieldFrom, TRANSFORM_TOKEN, BOSS_DECK_SIZE, BOSS_DECK_RARITY_CAP, BOSS_DECK_MIN_THEME_CARDS } from './battle-rules.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // 전장 슬롯은 양 진영 동일 (battle-rules.js). 🐛 예전엔 보스만 3이었다 → DECISIONS #94
@@ -435,43 +435,71 @@ export function getActiveDeckCards() {
   return state.cardsCollection.slice(0, 10).map((c, idx) => ({ ...c, instanceId: `${c.id}#auto${idx}` }));
 }
 
-// 🎴 보스 전용 전술 덱 생성기 (플레이어 제작 카드 + 보스 파워 카드 결합)
+// 🎴 보스 전용 전술 덱 생성기 (플레이어 보관함에서 빌린 카드군 덱)
 /**
- * 🎴 보스 전술 덱 생성기.
+ * 🎴 보스 전술 덱 생성기 — **자기 속성의 카드군 하나**로 짠다 (DECISIONS #250).
  *
- * boss.themeId가 있으면 **테마 보스**가 된다 — 자기 카드군 카드와 범용 카드만 쓴다.
- * 유희왕 보스전처럼 "이 보스는 [홍련] 덱을 쓴다"가 성립하고, 플레이어는
- * 그 카드군의 약점을 노리는 함정을 준비할 수 있다.
+ * 유저 안: *"보스는 각 속성이 있잖아, 자기 속성에 맞는 카드군을 선택하면 되는 거 아님?"*
+ * 그리고 *"너무 강한 카드만 가져오지 못하게, 너무 많은 카드 종류를 가져오지 못하게."*
+ *
+ * 🐛 예전에는 보관함을 `shuffle().slice(0,6)`으로 긁었다. 두 가지가 동시에 망가져 있었다:
+ *    ① **카드군을 안 봤다** — 6장이 6개 카드군에서 하나씩 나와 보스의 카드군 연계가
+ *       영영 안 터졌다(플레이어 스타터 덱과 같은 병 — #248).
+ *    ② **센 카드를 편애했다** — 후보 필터가 `rarity === 'legendary' || 'epic'`을 **속성과
+ *       무관하게** 통과시켰다. 보관함이 좋아질수록 보스가 그 이득을 먼저 가져갔다.
+ *
+ * 이제 순서가 이렇다:
+ *   ① 카드군 하나 — `boss.themeId`(테마 보스) → 없으면 **자기 속성**에서 고른다.
+ *      후보는 **보관함에 실제로 카드가 있는** 카드군뿐이다(규칙 301: 비었으면 기본값을 준다).
+ *   ② 그 카드군 카드 + 같은 속성 범용으로 채운다 — 카드군은 **하나만**(종류 제한).
+ *   ③ 등급 상한(`BOSS_DECK_RARITY_CAP`)을 넘는 카드는 건너뛴다 (파워 제한).
+ *   ④ 그래도 모자라면 `BOSS_POWER_CARDS`로 **보충**한다 — 보관함이 작은 새 플레이어용이다.
+ *
+ * ⚠️ 무작위는 전부 `battleRng()`다 (금지사항 5). PvE 전용 경로지만 같은 시드에서 같은 덱이
+ *    나와야 실측(`stalemate-sim`)이 비교 가능해진다.
  */
 export function buildBossTacticalDeck(boss) {
   const el = boss.element || 'fire';
-  const themeId = boss.themeId || null;
-  const themeName = boss.themeName || null;
   const bossDeck = [];
+  const collection = (state.cardsCollection || [])
+    .filter(c => c && !(c.id && c.id.startsWith('starter-spell-2')));
 
-  const belongsToBossTheme = (c) =>
-    (themeId && c.themeId === themeId) || (themeName && c.themeName === themeName);
-  const isGenericCard = (c) => !c.themeId && !c.themeName;
-
-  // 1. 플레이어 보관함에서 보스 덱에 넣을 카드 고르기
-  const userCards = (state.cardsCollection || []).filter(c => {
-    if (c.id && c.id.startsWith('starter-spell-2')) return false;
-    if (themeId) {
-      // 테마 보스: 자기 카드군 + 범용만
-      return belongsToBossTheme(c) || isGenericCard(c);
-    }
-    // 일반 보스: 기존 규칙 (속성 일치 / 어둠 / 고등급)
-    return c.element === el || c.element === 'dark' || c.rarity === 'legendary' || c.rarity === 'epic';
-  });
-
-  if (userCards.length > 0) {
-    // 테마 보스는 자기 카드군을 우선 채운다
-    const themed = userCards.filter(belongsToBossTheme);
-    const generic = userCards.filter(c => !belongsToBossTheme(c));
-    const pool = themeId ? [...battleRng().shuffle(themed), ...battleRng().shuffle(generic)]
-                         : battleRng().shuffle(userCards);
-    bossDeck.push(...pool.slice(0, Math.min(6, pool.length)).map(c => ({ ...c, isUserCard: true })));
+  // ── ① 카드군 하나 고르기 ────────────────────────────────
+  const ownedOf = (id) => collection.filter(c => c.themeId === id);
+  let theme = null;
+  if (boss.themeId) {
+    theme = (state.archetypesList || []).find(a => a && a.id === boss.themeId)
+         || { id: boss.themeId, name: boss.themeName || boss.themeId };
+  } else {
+    // 🎯 연계가 실제로 터지려면 카드군 카드가 여러 장 깔려야 한다 — 문턱을 넘는 것만 후보다.
+    const 충분한 = (state.archetypesList || []).filter(a => a && ownedOf(a.id).length >= BOSS_DECK_MIN_THEME_CARDS);
+    const rand = () => battleRng().next();
+    // ⚠️ 가중 추첨은 `pickArchetypeForElement` 한 곳이다 (규칙 26 · #171의 1/허용속성수).
+    theme = pickArchetypeForElement(el, { rand, from: 충분한 });
+    // 문턱을 못 채우면 속성만 맞춰서라도 고른다. 그것도 없으면 범용 덱이 된다.
+    if (!theme) theme = pickArchetypeForElement(el, { rand });
   }
+  const themeCards = theme ? ownedOf(theme.id) : [];
+
+  // ── ②③ 카드군 + 같은 속성 범용, 등급 상한을 지키며 ──────
+  // 🧱 등급 상한 — "보관함이 좋아질수록 보스가 세진다"를 여기서 끊는다.
+  const 등급수 = {};
+  const 넘치나 = (c) => {
+    const cap = BOSS_DECK_RARITY_CAP[c.rarity];
+    return cap !== undefined && (등급수[c.rarity] || 0) >= cap;
+  };
+  const 담기 = (list) => {
+    for (const c of list) {
+      if (bossDeck.length >= BOSS_DECK_SIZE) return;
+      if (넘치나(c)) continue;
+      등급수[c.rarity] = (등급수[c.rarity] || 0) + 1;
+      bossDeck.push({ ...c, isUserCard: true });
+    }
+  };
+  담기(battleRng().shuffle(themeCards));
+  // 🌐 범용은 **같은 속성만** — 여기서 속성을 풀면 카드군 덱이 잡탕이 된다.
+  const 범용 = collection.filter(c => !c.themeId && (c.element === el || !c.element));
+  담기(battleRng().shuffle(범용));
 
   // 2. 보스 고유 파워 카드 — ⚖️ **플레이어와 같은 파워 예산**을 지난다. PvP 상대 덱과 같은 관문 (DECISIONS #32/#95).
   //    🐛 이 카드들은 함성을 내지 않고 스탯을 하한으로 깎던 옛 보스 전용 시전기에 맞춰 예산의 약 2배로 짜여 있었다
@@ -479,18 +507,32 @@ export function buildBossTacticalDeck(boss) {
   //       2턴에 본체 37, 3턴에 65가 들어와 3턴에 졌다. 보스의 힘은 콤보와 체력이지 카드가 아니다.
   //    등급이 없는 파워 카드는 **레어**로 친다 — 플레이어의 레어 카드와 같은 예산(같은 규칙, 등급만 정함).
   //    커먼이면 보스가 30턴 동안 본체를 못 뚫는 교착, 에픽이면 원본과 거의 같아 11턴에 지면서 보스는 100+ 잔여 (#95 실측).
+  //    🐛 예전엔 보관함에서 뭘 빌렸든 **항상 4장이 얹혔다.** 그래서 보관함이 커져도 보스 덱의
+  //       절반은 엔진이 준 카드였고, "보스가 내 카드를 쓴다"는 감각이 절반만 성립했다.
+  //       이제는 **모자랄 때만** 채운다 (유저 안: 보관함에서 가져오게 한다).
   const budgeted = (c) => { const fixed = sanitizeAndClampCardData({ ...c, rarity: c.rarity || 'rare' }); return { ...fixed, skills: [fixed.skill] }; };
-  const powerCards = (BOSS_POWER_CARDS || []).filter(c => c.element === el || c.element === 'dark');
-  const pool = powerCards.length > 0 ? powerCards : (BOSS_POWER_CARDS || []);
-  bossDeck.push(...battleRng().shuffle(pool).slice(0, 4).map(budgeted));
+  if (bossDeck.length < BOSS_DECK_SIZE) {
+    const powerCards = (BOSS_POWER_CARDS || []).filter(c => c.element === el || c.element === 'dark');
+    const pool = powerCards.length > 0 ? powerCards : (BOSS_POWER_CARDS || []);
+    for (const c of battleRng().shuffle(pool)) {
+      if (bossDeck.length >= BOSS_DECK_SIZE) break;
+      bossDeck.push(budgeted(c));
+    }
+  }
 
-  // 3. 최소 8장 보충
-  while (bossDeck.length < 8) {
+  // 4. 그래도 모자라면 (보관함도 파워 카드도 부족) 최소 장수를 맞춘다 —
+  //    덱이 얇으면 리셔플이 잦아 판이 엉뚱하게 흐른다.
+  while (bossDeck.length < BOSS_DECK_SIZE) {
     const randCard = (BOSS_POWER_CARDS && BOSS_POWER_CARDS.length > 0)
       ? battleRng().pick(BOSS_POWER_CARDS)
       : { id: `boss-atk-${battleRng().int(100000, 999999)}`, name: '심연의 참격', cardType: 'spell', skills: [{ damage: 16, description: '16 암흑 피해' }] };
     bossDeck.push(budgeted(randCard));
   }
+
+  // 🔎 무슨 덱을 쥐었는지 남긴다 — 조용히 정하면 "왜 이 카드가 나오지"를 추측하게 된다(규칙 196).
+  console.info(`[보스 덱] ${boss.name || '보스'}(${el}) → `
+    + `${theme ? `[${theme.name}] ${themeCards.length}장 보유` : '카드군 없음(범용)'}`
+    + ` · 빌린 카드 ${bossDeck.filter(c => c.isUserCard).length}/${bossDeck.length}장`);
 
   return battleRng().shuffle(bossDeck);
 }

@@ -147,6 +147,14 @@ function resetBoard(over = {}) {
   state.playerDeck = over.playerDeck || [];
   state.bossHand = over.bossHand || [];
   state.bossDeck = over.bossDeck || [];
+  // 🃏 **리셔플 원본도 선언한다** (규칙 277). `drawFor`의 onEmpty가 덱이 비면
+  //    `state.bossDeckSource`에서 다시 채우는데, 그 값은 앞선 `initBattle`이 남긴 것이다.
+  //    🐛 그래서 얇은 덱을 주는 픽스처는 **자기가 안 적은 카드**를 봇에게 쥐여 줬다 —
+  //       #250이 `buildBossTacticalDeck`을 바꾸자 봇 턴 검사가 빨개졌고(php 90→76),
+  //       원인은 코드가 아니라 **선언하지 않은 값**이었다. 원본은 그 덱과 같게 둔다.
+  //    기본은 **비움**이다 — "선언한 덱이 곧 그 판의 덱이고, 떨어지면 떨어진 것"이 된다.
+  //    리셔플까지 보고 싶은 검사는 `bossDeckSource`를 직접 넘긴다.
+  state.bossDeckSource = over.bossDeckSource || [];
   state.isAnimating = false;
   // ② 함정 회피: 모듈 지역 상태(상태이상·버프·함정)도 반드시 초기화한다.
   //    안 하면 앞 검사에서 걸린 무적·취약이 다음 검사에 새어 든다.
@@ -2995,6 +3003,114 @@ async function suitePvpInit() {
 // 🐛 보스 파워 카드 9장이 전부 파워 예산 초과였다(옛 보스 전용 시전기가 함성을 안 내던 시절의 수치).
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
+// ============================================================
+// 👹 보스 덱 — 자기 속성의 카드군 하나로 짠다 (DECISIONS #250)
+// ============================================================
+function suiteBossDeck() {
+  const S = '보스 덱';
+  const _cards = state.cardsCollection;
+  const _arcs = state.archetypesList;
+  try {
+    // ⚠️ 상수가 없으면 아래 검사들이 "옛 동작이 옛 동작과 같다"가 된다 (규칙 175·327).
+    check(S, '덱 규격 상수가 있다',
+      BR.BOSS_DECK_SIZE > 0 && !!BR.BOSS_DECK_RARITY_CAP && BR.BOSS_DECK_MIN_THEME_CARDS > 0,
+      `size=${BR.BOSS_DECK_SIZE} cap=${JSON.stringify(BR.BOSS_DECK_RARITY_CAP)} min=${BR.BOSS_DECK_MIN_THEME_CARDS}`);
+
+    // ⚠️ 상수가 없으면 아래가 전부 헛통과한다. 그래서 **읽기는 방어적으로** 한다 —
+    //    fail-first에서 스위트가 던지면 나머지 검사가 통째로 안 돈다(규칙 253).
+    const SIZE = BR.BOSS_DECK_SIZE || 0;
+    const CAP = BR.BOSS_DECK_RARITY_CAP || {};
+
+    const mk = (id, over = {}) => card(Object.assign({ id, cardType: 'unit', rarity: 'common' }, over));
+    const 불군 = { id: 'th-fire', name: '불카드군', elements: ['fire'] };
+    const 어둠군 = { id: 'th-dark', name: '어둠카드군', elements: ['dark'] };
+    const 불군2 = { id: 'th-fire2', name: '불카드군2', elements: ['fire'] };
+    state.archetypesList = [불군, 어둠군, 불군2];
+
+    // ① 자기 속성의 카드군을 고른다
+    // ⚠️ 음성 통제가 성립하려면 **옛 코드가 다른 답을 내는** 픽스처여야 한다(규칙 175).
+    //    옛 필터는 `element === el || element === 'dark' || legendary || epic`이라
+    //    **어둠 카드를 통과시킨다** — 물로 두면 옛 코드도 걸러내 헛통과한다.
+    state.cardsCollection = [
+      ...Array.from({ length: 4 }, (_, i) => mk(`f${i}`, { themeId: 'th-fire', element: 'fire' })),
+      ...Array.from({ length: 9 }, (_, i) => mk(`d${i}`, { themeId: 'th-dark', element: 'dark' }))
+    ];
+    resetBoard();
+    {
+      const deck = BE.buildBossTacticalDeck({ element: 'fire', name: '불보스' });
+      const 군 = new Set(deck.filter(c => c.isUserCard).map(c => c.themeId).filter(Boolean));
+      check(S, '자기 속성의 카드군을 고른다 (어둠은 안 빌린다)',
+        군.has('th-fire') && !군.has('th-dark'), `${[...군].join(',') || '없음'}`);
+      check(S, `덱 장수는 ${SIZE}장`, SIZE > 0 && deck.length === SIZE, `${deck.length} (규격 ${SIZE})`);
+    }
+
+    // ② 카드군은 하나만 (종류 제한) — 같은 속성 카드군이 둘이어도 한쪽만 고른다
+    state.cardsCollection = [
+      ...Array.from({ length: 5 }, (_, i) => mk(`a${i}`, { themeId: 'th-fire', element: 'fire' })),
+      ...Array.from({ length: 5 }, (_, i) => mk(`b${i}`, { themeId: 'th-fire2', element: 'fire' }))
+    ];
+    resetBoard();
+    {
+      const deck = BE.buildBossTacticalDeck({ element: 'fire', name: '불보스' });
+      const 군 = new Set(deck.filter(c => c.isUserCard).map(c => c.themeId).filter(Boolean));
+      check(S, '카드군은 하나만 담는다 (종류 제한)', 군.size === 1, `${군.size}종: ${[...군].join(',')}`);
+    }
+
+    // ③ 문턱(BOSS_DECK_MIN_THEME_CARDS) 미달인 카드군은 고르지 않는다 — 연계가 안 터진다
+    //    둘 다 같은 속성이고 한쪽만 문턱을 넘으므로, "고른 쪽"이 답을 가른다.
+    state.cardsCollection = [
+      ...Array.from({ length: 2 }, (_, i) => mk(`s${i}`, { themeId: 'th-fire', element: 'fire' })),   // 2장 (미달)
+      ...Array.from({ length: 5 }, (_, i) => mk(`b${i}`, { themeId: 'th-fire2', element: 'fire' }))   // 5장 (충분)
+    ];
+    resetBoard();
+    {
+      const deck = BE.buildBossTacticalDeck({ element: 'fire', name: '불보스' });
+      const 미달 = deck.filter(c => c.themeId === 'th-fire').length;
+      const 충분 = deck.filter(c => c.themeId === 'th-fire2').length;
+      check(S, '문턱 미달 카드군은 고르지 않는다', 미달 === 0 && 충분 > 0, `미달 ${미달}장 / 충분 ${충분}장`);
+    }
+
+    // ④ 파워 제한 — 보관함이 레전더리로 가득해도 상한만큼만 빌린다
+    state.cardsCollection = Array.from({ length: 12 }, (_, i) =>
+      mk(`L${i}`, { themeId: 'th-fire', element: 'fire', rarity: 'legendary' }));
+    resetBoard();
+    {
+      const deck = BE.buildBossTacticalDeck({ element: 'fire', name: '불보스' });
+      const 전설 = deck.filter(c => c.isUserCard && c.rarity === 'legendary').length;
+      check(S, `레전더리는 ${CAP.legendary}장까지만 빌린다`,
+        CAP.legendary !== undefined && 전설 <= CAP.legendary, `${전설}장 (상한 ${CAP.legendary})`);
+    }
+
+    // ⑤ 범용은 **같은 속성만** — 어둠 범용은 옛 필터를 통과하므로 여기서도 음성 통제가 성립한다
+    state.cardsCollection = [
+      ...Array.from({ length: 3 }, (_, i) => mk(`f${i}`, { themeId: 'th-fire', element: 'fire' })),
+      ...Array.from({ length: 9 }, (_, i) => mk(`x${i}`, { element: 'dark' }))   // 범용인데 어둠
+    ];
+    resetBoard();
+    {
+      const deck = BE.buildBossTacticalDeck({ element: 'fire', name: '불보스' });
+      const 딴속성 = deck.filter(c => c.isUserCard && !c.themeId && c.element === 'dark');
+      check(S, '범용은 같은 속성만 빌린다', 딴속성.length === 0, `${딴속성.length}장`);
+    }
+
+    // ⑥ 보스가 카드군을 지정했으면(테마 보스) 그게 이긴다 — 옛 기능의 회귀 방지(음성 통제)
+    state.cardsCollection = [
+      ...Array.from({ length: 4 }, (_, i) => mk(`f${i}`, { themeId: 'th-fire', element: 'fire' })),
+      ...Array.from({ length: 4 }, (_, i) => mk(`d${i}`, { themeId: 'th-dark', element: 'dark' }))
+    ];
+    resetBoard();
+    {
+      const deck = BE.buildBossTacticalDeck({ element: 'fire', name: '테마보스', themeId: 'th-dark' });
+      const 어둠 = deck.filter(c => c.themeId === 'th-dark').length;
+      check(S, '보스가 지정한 카드군이 속성보다 우선', 어둠 > 0, `${어둠}장`);
+    }
+  } finally {
+    // 🧹 공유 상태는 반드시 되돌린다 (규칙 122·134·253)
+    state.cardsCollection = _cards;
+    state.archetypesList = _arcs;
+  }
+}
+
 async function suiteBossBudget() {
   const S = '보스 카드 예산';
 
@@ -7917,7 +8033,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
