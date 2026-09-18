@@ -2231,6 +2231,48 @@ function suiteStructures() {
     const txt = 칸.innerText.replace(/\s+/g, ' ');
     check(S, '건축물 칸이 방어막 잔량/최대를 보여준다', txt.includes('7') && txt.includes('12'), txt);
   }
+
+  // ──────────────────────────────────────────────────────────
+  // 🏗️ 건축물의 즉발 효과는 **건립 시 1회**라고 말해야 한다 (DECISIONS #246)
+  // ──────────────────────────────────────────────────────────
+  // 🐛 유저 신고: "건축물이 적 기물 1체에 6피해 같은 효과 제대로 적용되는지 모르겠네.
+  //    건축물들의 효과가 계속 매 턴마다 들어가는지 확인하고 싶어."
+  //    실측 결과 매 턴이 아니라 **깔 때 한 번**인데 카드에는 시점이 한 글자도 없었다.
+  {
+    const 성소 = { name: '성소', damage: 6, targetSide: 'foe', targetScope: 'single', targetCount: 1 };
+    const 건축 = CFG.describeSkillFromData(성소, 'structure');
+    const 주문 = CFG.describeSkillFromData(성소, 'spell');
+    check(S, '건축물 즉발 효과에 "건립 시"가 붙는다', /건립 시/.test(건축), 건축);
+    check(S, '그래도 수치·표적은 그대로다', /6 피해/.test(건축), 건축);
+    // ⚠️ 음성 통제 — 주문·소환수에까지 붙으면 그건 다른 거짓말이다
+    check(S, '주문에는 "건립 시"가 붙지 않는다', !/건립 시/.test(주문), 주문);
+
+    // 지속(패시브·오라)은 즉발과 **갈라져야** 한다 — 둘을 한 덩어리로 묶으면
+    // "건립 시 … 매 턴 마나 +1"이 되어 패시브까지 1회로 읽힌다.
+    const 혼합 = CFG.describeSkillFromData(
+      { name: '제단', damage: 6, targetSide: 'foe', targetScope: 'single', targetCount: 1,
+        passiveEffect: { manaPerTurn: 1 } }, 'structure');
+    check(S, '즉발과 지속이 갈린다 (건립 시 … · 매 턴 …)',
+      /건립 시[^·]*6 피해/.test(혼합) && /· 매 턴 마나 \+1/.test(혼합), 혼합);
+
+    // 패시브만 가진 건축물에는 붙지 않는다 (즉발이 없으므로)
+    const 순수패시브 = CFG.describeSkillFromData({ name: '탑', passiveEffect: { manaPerTurn: 1 } }, 'structure');
+    check(S, '패시브만 있으면 "건립 시"가 없다', !/건립 시/.test(순수패시브), 순수패시브);
+  }
+
+  // 🏗️ 뱃지도 같은 말을 해야 한다 — 카드 앞면에서 보는 것은 뱃지다 (규칙 71)
+  {
+    check(S, 'hasOneShotEffect가 즉발을 가려낸다',
+      typeof CFG.hasOneShotEffect === 'function'
+      && CFG.hasOneShotEffect({ damage: 6 }) === true
+      && CFG.hasOneShotEffect({ passiveEffect: { manaPerTurn: 1 } }) === false
+      && CFG.hasOneShotEffect({ passiveEffect: { aura: { scope: 'all', attackBonus: 2 } } }) === false,
+      typeof CFG.hasOneShotEffect);
+    const 뱃지 = getSkillBadgesHtml({ damage: 6, targetSide: 'foe' }, 'structure');
+    const 주문뱃지 = getSkillBadgesHtml({ damage: 6, targetSide: 'foe' }, 'spell');
+    check(S, '건축물 뱃지에 건립 시 표시가 있다', /건립 시/.test(뱃지), 뱃지.slice(0, 160));
+    check(S, '주문 뱃지에는 없다', !/건립 시/.test(주문뱃지), 주문뱃지.slice(0, 160));
+  }
 }
 
 // ============================================================

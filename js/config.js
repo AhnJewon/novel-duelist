@@ -433,6 +433,7 @@ function listActiveEffects(skill = {}) {
     }
     if (on) {
       // 📏 크기를 반영한 비용으로 덮어쓴다.
+      // (아래 hasOneShotEffect가 이 목록에서 유도된다 — 규칙 26)
       //    ⚠️ baseCost를 따로 남긴다 — 로그·진단에서 "기본 1점인데 크기 때문에
       //       2.8점"인지 구분해야 어디서 예산이 샜는지 읽을 수 있다.
       active.push({ key, ...spec, baseCost: spec.cost, cost: scaledEffectCost(key, spec.cost, skill) });
@@ -440,6 +441,22 @@ function listActiveEffects(skill = {}) {
   }
   return active;
 }
+
+/**
+ * 🏛️ 이 스킬에 **건립(시전)할 때 한 번** 터지는 효과가 있는가 (DECISIONS #246).
+ *
+ * 건축물은 소환수와 같은 `castSkill(… '전투의 함성')`을 지난다 — `damage`·`statusEffect` 같은
+ * 것은 깔 때 한 번이고 **매 턴이 아니다.** 전장에 계속 남아 있는 카드라 시점을 안 적으면
+ * 지속 효과로 읽히므로, 뱃지가 그 사실을 말해야 한다 (규칙 24·71·82).
+ *
+ * ⚠️ 목록을 손으로 들지 않는다 — `listActiveEffects`에서 **지속인 것만 빼서** 유도한다
+ *    (규칙 26·270). 새 효과를 추가해도 따라온다.
+ */
+const 지속_효과_키 = new Set(['passiveEffect', 'aura', 'trapTrigger']);
+export function hasOneShotEffect(skill = {}) {
+  return listActiveEffects(skill).some(e => !지속_효과_키.has(e.key));
+}
+
 // ============================================================
 // ⚖️ 통합 파워 예산 — 등급 × 마나 × 효과 × 스탯
 // ------------------------------------------------------------
@@ -1233,6 +1250,10 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
     const stName = (STATUS_EFFECTS[st.type] && STATUS_EFFECTS[st.type].name) || st.type;
     parts.push(`${tgt}에게 ${stName}${val} (${st.duration || 1}턴)`);
   }
+  // 🏛️ 여기까지가 **건립(시전)할 때 한 번** 터지는 효과다 — 아래 패시브·오라와 성격이 다르다.
+  //    건축물은 소환수와 같은 `castSkill(… '전투의 함성')`을 지나므로 damage·statusEffect는
+  //    **깔 때 한 번**이고 매 턴이 아니다 (DECISIONS #246). 그 사실을 문장이 말해야 한다.
+  const 즉발끝 = parts.length;
   if (skill.passiveEffect) {
     const p = skill.passiveEffect;
     if (p.manaPerTurn) parts.push(`매 턴 마나 +${p.manaPerTurn}`);
@@ -1270,6 +1291,18 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
     //    바닐라는 스탯 효율로 값을 하는 정상적인 카드 종류다.
     if (skill.flavorText) return String(skill.flavorText);
     return cardType === 'trap' ? flavorRewrite('조건 충족 시 발동합니다.') : '';
+  }
+
+  // 🏛️ 건축물의 즉발 효과에는 **"건립 시"**를 붙인다 (DECISIONS #246).
+  //    🐛 유저 신고: *"건축물이 적 기물 1체에 6피해 같은 효과 제대로 적용되는지 모르겠네.
+  //       건축물들의 효과가 계속 매 턴마다 들어가는지 확인하고 싶어."* — 확인해 보니
+  //       매 턴이 아니라 **깔 때 한 번**인데, 카드에는 언제인지가 한 글자도 없었다.
+  //       건축물은 전장에 계속 남으므로 시점을 안 적으면 지속 효과로 읽힌다(규칙 24·82).
+  if (cardType === 'structure' && 즉발끝 > 0) {
+    const 즉발 = parts.slice(0, 즉발끝).join(' · ');
+    const 지속 = parts.slice(즉발끝).join(' · ');
+    return flavorRewrite((costPrefix ? costPrefix + ' ' : '')
+      + `건립 시 ${즉발}` + (지속 ? ` · ${지속}` : '') + '.');
   }
   return flavorRewrite((costPrefix ? costPrefix + ' ' : '') + parts.join(' · ') + '.');
 }

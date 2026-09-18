@@ -1,6 +1,6 @@
 // card-renderer.js - 3D 카드 렌더러 & 스킬 뱃지 컴포넌트
 
-import { ELEMENT_CONFIG, RARITY_STYLE, CARD_TYPES } from './config.js';
+import { ELEMENT_CONFIG, RARITY_STYLE, CARD_TYPES, hasOneShotEffect } from './config.js';
 import { RACE_CONFIG, readRaces, describeRaces } from './races.js';   // 🧬 종족 (DECISIONS #106)
 import { bodyBadge } from './card-sex.js';
 import { gateFor } from './cycle-roles.js';   // 🔄 표시 문구는 사이클 래퍼를 따른다 (DECISIONS #142)
@@ -143,9 +143,16 @@ function badgeHtml(keywordKey, toneCls, text) {
   return `<span onclick="event.stopPropagation(); window.showKeywordInfo && window.showKeywordInfo('${escapeJsString(keywordKey)}')" class="cursor-pointer hover:scale-105 transition px-1.5 py-0.2 rounded text-[8.5px] font-black border ${toneCls}" title="클릭하여 상세 설명 보기">${flavorRewrite(text)}</span>`;
 }
 
-export function getSkillBadgesHtml(skill) {
+export function getSkillBadgesHtml(skill, cardType = 'unit') {
   if (!skill) return '';
   const badges = [];
+
+  // 🏗️ 건축물의 즉발 효과는 **깔 때 한 번**이다 (DECISIONS #246). 건축물은 전장에 계속
+  //    남으므로, 시점을 안 적으면 "💥 적 1체에 6 피해"가 매 턴 도는 것으로 읽힌다
+  //    (유저 신고). 판정은 config가 효과 표에서 유도한다 — 여기서 목록을 들지 않는다.
+  if (cardType === 'structure' && hasOneShotEffect(skill)) {
+    badges.push(badgeHtml('structure', BADGE_TONES.amber, '🏗️ 아래는 건립 시 1회'));
+  }
 
   for (const spec of SKILL_BADGE_SPECS) {
     if (!spec.when(skill)) continue;
@@ -334,7 +341,7 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
           : `<span class="font-black ${elCfg.text} truncate">⚔️ ${escapeHtml(skill.name)}</span>`}
       </div>
       <div class="flex flex-wrap gap-1 items-center shrink-0">
-        ${getSkillBadgesHtml(skill)}
+        ${getSkillBadgesHtml(skill, cardType)}
         ${/* 🧬 진화형은 **카드 자신의 필드**라 스킬 뱃지와 따로 그린다 (DECISIONS #178).
               덱을 짤 때 "이 카드를 넣어야 진화한다"를 알려면 앞면에 보여야 한다 (규칙 71). */''}
         ${card.evolvesTo

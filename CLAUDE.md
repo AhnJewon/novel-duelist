@@ -1984,3 +1984,11 @@ console.log((await M.measure()).요약);   console.table((await M.measure()).턴
     ⚠️ 그런데 `damage`가 달린 건축물은 뱃지에 `💥 적 1체에 6 피해`가 뜨고 설명문
     (`describeStructurePassive`)은 **패시브만** 말합니다 — 카드가 언제 터지는지 말하지
     않습니다. 새 축을 열거나 설명문에 "건립 시"를 박으세요(규칙 24·82).
+
+332. **건축물의 즉발 효과에는 "건립 시"를 붙이세요** (DECISIONS #246).
+    소환수·주문은 시점을 안 적어도 읽히지만(내면 사라지거나 한 번 때린다) **건축물은
+    전장에 계속 남으므로** 시점이 없으면 지속 효과로 읽힙니다 — 유저가 실제로 그렇게
+    읽었습니다(규칙 24·82). `describeSkillFromData`가 패시브 분기 **직전의
+    `parts.length`**를 경계로 갈라 줍니다. 뱃지도 같은 말을 해야 합니다(규칙 71) —
+    판정은 `hasOneShotEffect(skill)`이고 `listActiveEffects`에서 **유도**합니다
+    (지속인 `passiveEffect`·`aura`·`trapTrigger`만 뺀다 — 규칙 26·270).
