@@ -45,14 +45,7 @@ export const BOSS_RAMP = {
   // 3턴 이후는 제한 없음 (SLOT_CAP / 기본 카드 수)
 };
 
-/** comboPatterns가 비어 있을 때 쓰는 기본 연계 */
-const DEFAULT_COMBOS = [{
-  name: '기본 연계',
-  steps: [
-    { type: 'summon_or_buff', name: '부하 소환/강화', value: 1 },
-    { type: 'attack', name: '일반 강타', value: 16 }
-  ]
-}];
+// 🗑️ `DEFAULT_COMBOS`는 지웠다 — 봇이 콤보를 돌지 않으므로 부를 곳이 없다 (DECISIONS #251).
 
 /**
  * 봇 컨트롤러를 만든다.
@@ -170,20 +163,20 @@ export function createBossController(ops) {
       await wait();
     }
 
-    // 2. 콤보 스텝 — 보스 고유. 마나를 쓰지 않는 스크립트 공세 (CLAUDE.md 금지사항 65).
-    if (!ops.isGameOver()) {
-      const own = state.currentBoss && Array.isArray(state.currentBoss.comboPatterns) ? state.currentBoss.comboPatterns : [];
-      const combos = own.length > 0 ? own : DEFAULT_COMBOS;
-      const idx = state.currentBoss.actionIdx || 0;
-      const combo = combos[idx % combos.length];
-      state.currentBoss.actionIdx = idx + 1;
-      ops.addBattleLog(`<span class="text-amber-400 font-bold">⚡ [보스 콤보 개시: ${escapeHtml(combo.name || '연계')}]</span>`);
-      for (const step of (combo.steps || [])) {
-        if (ops.isGameOver()) break;
-        await ops.applyFoeAction({ kind: 'comboStep', step });
-        ops.renderBattleUI();
-      }
-    }
+    // 🗑️ 2. 보스 고유 콤보는 **돌지 않는다** (DECISIONS #251).
+    //
+    // 유저 결정: *"보스의 고유 콤보를 없애고 대신 카드군 연계를 생각하며 플레이어의
+    // 보관함에서 가져오게 하고…"* — 보스의 힘은 이제 **덱**에서 온다(#250).
+    //
+    // 🐛 콤보는 마나를 쓰지 않는 스크립트 공세라 플레이어가 대응할 수 없었고, 실측으로
+    //    **플레이어를 죽이던 것이 이것**이었다(6판 중 패 6 → 콤보를 끄면 패 2 — #249·#251).
+    //    같은 판에서 규칙이 둘이면(카드는 마나를 쓰고 콤보는 안 쓴다) PvE는 "로컬 봇과의
+    //    PvP"가 아니게 된다(#94).
+    //
+    // ⚠️ `executeStep`·`applyFoeAction({kind:'comboStep'})`은 **남겨 둔다** — 하네스와
+    //    PvP 거절 경로(피어가 스텝을 주입할 수 없다)가 그 파이프를 쓴다. 죽은 것은
+    //    **봇이 매 턴 스스로 부르던 것**이다. 데이터(`comboPatterns`)와 생성 경로 정리는
+    //    별도 커밋이다(규칙 194).
 
     // 3. 소환수 공격 — 슬롯 **스냅샷**으로 순회 (함정이 도중에 전장을 바꿔도 인덱스가 밀리지 않는다)
     for (const bm of [...side.minions]) {

@@ -2927,10 +2927,22 @@ async function suiteBotController() {
     bossHand: [card({ name: '비쌈', cost: 9 })], bossDeck: [card({ cost: 9 })],
     bossMinions: [minion({ name: '준비됨', attack: 6, canAttack: true, summonedTurn: 1 }), minion({ name: '후유증', attack: 6, canAttack: false, summonedTurn: 5 })] });
   await (typeof T.takeBotTurn === 'function' ? T.takeBotTurn({ pace: 0 }) : BE.executeBossTurn({ handOff: false }));
-  const expected = 100 - 스텝딜(10) - 6;
-  check(S, '봇 턴: 콤보 스텝 + 준비된 소환수 1기만 공격, 비싼 카드는 손패에 남는다',
+  // 👹 **보스 고유 콤보는 봇 턴에 돌지 않는다** (DECISIONS #251).
+  //    픽스처의 보스는 `comboPatterns: [{ steps: [{ type:'attack', value: 10 }] }]`를 들고 있다 —
+  //    옛 코드라면 여기서 `스텝딜(10)`(=4)이 더 들어가므로 음성 통제가 성립한다(규칙 175).
+  const expected = 100 - 6;   // 준비된 소환수 1기의 평타뿐
+  check(S, '봇 턴: 카드 + 준비된 소환수 1기만 공격 (콤보 스텝은 돌지 않는다)',
     state.playerHp === expected && state.bossHand.length === 2 && state.bossMinions[0].canAttack === false && state.isAnimating === false,
     `php=${state.playerHp} (기대 ${expected}) hand=${state.bossHand.length} anim=${state.isAnimating}`);
+  check(S, '콤보를 들고 있어도 그 피해가 들어가지 않는다',
+    state.playerHp > 100 - 스텝딜(10) - 6,
+    `php=${state.playerHp} (콤보가 돌면 ${100 - 스텝딜(10) - 6})`);
+
+  // ⚙️ 스텝 실행기 자체는 남아 있다 — 하네스·PvP 거절 경로가 쓴다. 죽은 것은 **봇이 부르는 것**이다.
+  resetBoard({ playerHp: 100, boss: { maxHp: 300, currentHp: 300, shield: 0 } });
+  await T.bossStep({ type: 'attack', name: '직접호출', value: 10 });
+  check(S, '스텝 실행기를 직접 부르면 여전히 돈다 (API는 살아 있다)',
+    state.playerHp === 100 - 스텝딜(10), `php=${state.playerHp}`);
 }
 
 // ============================================================
@@ -7551,10 +7563,13 @@ async function suiteTurnCycle() {
   // 상대 턴 시작: 버프·가시 감소, 드로우 정확히 1장, 본체 기절은 턴을 건너뛰지 않는다
   //   (덱 카드는 cost 9 — 낼 수 없어야 손패 수로 드로우를 잴 수 있다)
   resetBoard({ turnCount: 3, playerHp: 100,
-    boss: { maxHp: 300, currentHp: 300, shield: 0, comboPatterns: [{ name: '검사', steps: [{ type: 'attack', name: '타격', value: 10 }] }] },
+    boss: { maxHp: 300, currentHp: 300, shield: 0 },
     // ⚠️ 손패를 하한 이상으로 세운다 (DECISIONS #231) — 빈 손이면 마름 보충이 끼어든다
     bossHand: Array.from({ length: BR.DRY_HAND_FLOOR }, () => card({ cost: 9 })),
-    bossDeck: Array.from({ length: 5 }, () => card({ cost: 9 })) });
+    bossDeck: Array.from({ length: 5 }, () => card({ cost: 9 })),
+    // 👊 "턴이 실제로 돌았다"는 **소환수 평타**로 잰다 — 콤보는 더 이상 돌지 않는다 (DECISIONS #251).
+    //    🐛 예전엔 이 검사가 콤보 피해로 그걸 쟀다. 봇의 행동을 콤보로 재면 콤보를 뺄 때 함께 죽는다.
+    bossMinions: [minion({ name: '선봉', attack: 7, canAttack: true, summonedTurn: 0 })] });
   BE.__test.buffs().boss.invulnerable = 1;
   BE.__test.buffs().boss.thorns = 0.3; BE.__test.buffs().boss.thornsTurns = 1;
   applyStatus(BE.__test.statuses().boss, 'stun', 1, 0);   // 본체에 직접 심어도 턴은 넘어가지 않아야 한다
@@ -7565,7 +7580,8 @@ async function suiteTurnCycle() {
     state.bossHand.length === BR.DRY_HAND_FLOOR + 1, `${state.bossHand.length}`);
   check(S, '상대 턴 시작: 마나 = 턴 수, 리더가 아니라 turnCount는 그대로',
     state.bossMana === 3 && state.turnCount === 3, `mana=${state.bossMana} t=${state.turnCount}`);
-  check(S, '본체 기절은 상대 턴을 건너뛰지 않는다 (양쪽 불가)', state.playerHp < 100, `php=${state.playerHp}`);
+  check(S, '본체 기절은 상대 턴을 건너뛰지 않는다 (양쪽 불가)',
+    state.playerHp === 93, `php=${state.playerHp} (선봉 평타 7이 들어와야 한다)`);
 
   // 본체 봉쇄는 bodyStatus로도 걸리지 않는다 — 소환수가 없으면 불발
   resetBoard({ bossMinions: [] });
