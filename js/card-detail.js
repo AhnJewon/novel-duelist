@@ -66,8 +66,14 @@ function detailHtml(card) {
 
       <div class="space-y-0.5 border-t border-slate-700/60 pt-1.5">
         ${Number.isFinite(card.cost) ? statRow('마나', card.cost, 'text-cyan-300') : ''}
-        ${type !== 'spell' && type !== 'trap' ? statRow('공격력', card.attack ?? 0, 'text-red-300') : ''}
-        ${type !== 'spell' && type !== 'trap' ? statRow('방어력', card.defense ?? 0, 'text-blue-300') : ''}
+        ${type !== 'spell' && type !== 'trap' && type !== 'structure' ? statRow('공격력', card.attack ?? 0, 'text-red-300') : ''}
+        ${/* 🧱 건축물의 방어력 칸은 방어막이다 (DECISIONS #245). 전장에 선 몸이면 잔량까지 보인다.
+              그리고 건축물은 공격하지 않으므로(#174) 늘 0인 공격력 줄은 아예 빼는 것이 정직하다. */''}
+        ${type === 'structure'
+          ? statRow('방어막', Number.isFinite(card.maxShield)
+              ? `${card.shield ?? 0} / ${card.maxShield}`
+              : (card.defense ?? 0), 'text-slate-200')
+          : (type !== 'spell' && type !== 'trap' ? statRow('방어력', card.defense ?? 0, 'text-blue-300') : '')}
         ${Number.isFinite(card.currentHp)
           ? statRow('체력', `${card.currentHp} / ${card.maxHp ?? card.hp ?? 0}`, 'text-emerald-300')
           : (type !== 'spell' && type !== 'trap' ? statRow('체력', card.hp ?? 0, 'text-emerald-300') : '')}

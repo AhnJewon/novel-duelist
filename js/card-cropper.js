@@ -448,9 +448,12 @@ function fillIdentitySelects(card) {
   const hint = document.getElementById('crop-card-identity-hint');
   if (hint) {
     const caps = RARITY_BALANCE_CAPS[card.rarity] || RARITY_BALANCE_CAPS.common;
+    // 🧱 건축물의 수비 칸은 **방어막**이다 (DECISIONS #245) — 같은 필드인데 뜻이 달라서,
+    //    라벨을 그대로 두면 유저가 소환수의 피격당 경감으로 읽는다.
+    const 방어라벨 = (card.cardType === 'structure') ? '방어막' : '수비';
     // 📊 상한을 **미리** 보여 준다 — 저장하고 나서야 깎이면 "왜 바뀌었지"가 된다 (규칙 71)
     hint.innerText = `${(card.rarity || 'common').toUpperCase()} 상한 — 코스트 ${caps.costRange.join('~')}`
-      + ` · 공격 ${caps.atkRange.join('~')} · 수비 ${caps.defRange.join('~')} · 체력 ${caps.hpRange.join('~')}`
+      + ` · 공격 ${caps.atkRange.join('~')} · ${방어라벨} ${caps.defRange.join('~')} · 체력 ${caps.hpRange.join('~')}`
       + ' (넘으면 저장할 때 맞춰집니다. 예산이 마지막 말을 합니다)';
   }
 }

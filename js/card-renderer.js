@@ -258,7 +258,9 @@ export function createCardElement(card, onClickHandler = null, isSmall = false, 
     statBarHtml = `
       <div class="mt-1 flex items-center justify-between px-2 py-0.5 rounded-lg bg-black/90 border border-amber-700/60 text-[11px] font-black relative z-10 shrink-0">
         <span class="text-amber-400 flex items-center gap-0.5">🏛️ 성물</span>
-        <span class="text-blue-400 flex items-center gap-0.5"><i data-lucide="shield" class="w-3 h-3"></i> ${card.defense || 0}</span>
+        <!-- 🧱 건축물의 방어력 칸은 **방어막**이다 (DECISIONS #245) — 피격마다 경감하는 소환수의
+             방어력과 뜻이 달라, 같은 아이콘을 쓰되 툴팁이 무엇인지 말해야 한다. -->
+        <span title="방어막 ${card.defense || 0} — 총량으로 흡수하고 다 쓰면 사라집니다" class="text-blue-400 flex items-center gap-0.5"><i data-lucide="shield" class="w-3 h-3"></i> ${card.defense || 0}</span>
         <span class="text-emerald-400 flex items-center gap-0.5"><i data-lucide="shield-plus" class="w-3 h-3"></i> ${card.hp || 30}</span>
       </div>
     `;

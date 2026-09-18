@@ -2121,6 +2121,116 @@ function suiteStructures() {
     minion({ name: 'A', cardType: 'structure', currentHp: 20, skills: [{ passiveEffect: { aura: { scope: 'all', damageReduction: 50 } } }] }),
     minion({ name: 'B', cardType: 'structure', currentHp: 20, skills: [{ passiveEffect: { aura: { scope: 'all', damageReduction: 50 } } }] })] });
   check(S, '오라 경감 합산 상한 75%', BE.auraDamageReduction() === 75, `${BE.auraDamageReduction()}`);
+
+  // ──────────────────────────────────────────────────────────
+  // 🧱 건축물 방어막 — 방어력을 **총량**으로 읽는다 (DECISIONS #245)
+  // ──────────────────────────────────────────────────────────
+  // ⚠️ 규칙 함수가 없으면 아래 검사들이 전부 "옛 동작이 옛 동작과 같다"를 확인하는
+  //    공허한 통과가 된다(규칙 175). 먼저 있는지부터 묻는다.
+  check(S, '규칙 함수 structureShieldFrom이 있다', typeof BR.structureShieldFrom === 'function');
+  if (typeof BR.structureShieldFrom === 'function') {
+    check(S, '건축물의 방어력이 곧 방어막',
+      BR.structureShieldFrom({ cardType: 'structure', defense: 14 }) === 14,
+      `${BR.structureShieldFrom({ cardType: 'structure', defense: 14 })}`);
+    check(S, '소환수는 방어막을 얻지 않는다',
+      BR.structureShieldFrom({ cardType: 'unit', defense: 14 }) === 0,
+      `${BR.structureShieldFrom({ cardType: 'unit', defense: 14 })}`);
+  }
+
+  // 건립 경로 — 실제 시전(playCardFor)을 지나야 한다. makeFieldEntity를 직접 부르면
+  // 화면·PvP가 쓰는 길을 검사하지 않는 것이 된다(규칙 49).
+  {
+    resetBoard({ playerMana: 10 });
+    const sides = BE.__test.sides();
+    sides.player.mana = 10;
+    const 요새 = card({ name: '검증 요새', cardType: 'structure', cost: 3, attack: 0, defense: 12, hp: 30,
+      skills: [{ name: '벽', passiveEffect: { aura: { scope: 'all', attackBonus: 1 } } }] });
+    state.playerHand = [요새];
+    BE.playCardFor(sides.player, 요새, {});
+    const e = state.playerMinions[0] || {};
+    check(S, '건립하면 방어막을 두른다 (12)', e.shield === 12, `shield=${e.shield}`);
+    check(S, '건립하면 방어력은 0이 된다', (e.defense || 0) === 0, `defense=${e.defense}`);
+    check(S, '방어막 최대치를 기억한다 (화면 표시용)', e.maxShield === 12, `maxShield=${e.maxShield}`);
+  }
+
+  // 흡수 — **총량**이다. 나눠 맞아도 합이 같다.
+  {
+    resetBoard({});
+    const 벽 = minion({ name: '벽', cardType: 'structure', defense: 0, currentHp: 30, maxHp: 30 });
+    벽.shield = 10; 벽.maxShield = 10;
+    const r1 = damageEntity(벽, 6);
+    check(S, '방어막이 먼저 막는다 (체력 그대로)',
+      벽.currentHp === 30 && 벽.shield === 4, `hp=${벽.currentHp} sh=${벽.shield}`);
+    check(S, '흡수량을 반환한다', r1.shielded === 6, `${r1.shielded}`);
+    const r2 = damageEntity(벽, 6);
+    check(S, '방어막이 떨어지면 나머지가 체력으로',
+      벽.shield === 0 && 벽.currentHp === 28, `hp=${벽.currentHp} sh=${벽.shield}`);
+    check(S, '두 번째 흡수는 남은 4만큼', r2.shielded === 4, `${r2.shielded}`);
+  }
+
+  // 🐛 옛 규칙(피격마다 경감·최소 1 관통)이면 잔공격 5회에 체력이 5 깎인다.
+  //    방어막이면 5회 합계 10을 통째로 먹고 체력은 온전하다 — 이 차이가 이번 변경의 전부다.
+  {
+    resetBoard({});
+    const 벽 = minion({ name: '벽', cardType: 'structure', defense: 0, currentHp: 30, maxHp: 30 });
+    벽.shield = 10; 벽.maxShield = 10;
+    for (let i = 0; i < 5; i++) damageEntity(벽, 2);
+    check(S, '잔공격 2×5는 방어막 10이 전부 받는다',
+      벽.currentHp === 30 && 벽.shield === 0, `hp=${벽.currentHp} sh=${벽.shield}`);
+  }
+
+  // 🎯 실드 관통은 건축물 방어막도 무시한다 — 이름 그대로여야 한다
+  // ⚠️ "관통이 방어막을 안 깎았다"만 보면 **방어막이 아예 없는 옛 코드에서도 통과**한다
+  //    (규칙 175). 관통 뒤에 같은 방어막이 **실제로 일하는지**를 이어서 물어야 한다.
+  {
+    resetBoard({});
+    const 벽 = minion({ name: '벽', cardType: 'structure', defense: 0, currentHp: 30, maxHp: 30 });
+    벽.shield = 10; 벽.maxShield = 10;
+    damageEntity(벽, 8, { pierce: true });
+    const 관통후 = { hp: 벽.currentHp, sh: 벽.shield };
+    damageEntity(벽, 8);                     // 같은 크기를 관통 없이 — 이번엔 방어막이 먹어야 한다
+    check(S, '실드 관통은 건축물 방어막을 무시한다 (그 방어막은 그대로 일한다)',
+      관통후.hp === 22 && 관통후.sh === 10 && 벽.currentHp === 22 && 벽.shield === 2,
+      `관통후 hp=${관통후.hp} sh=${관통후.sh} → 일반후 hp=${벽.currentHp} sh=${벽.shield}`);
+  }
+
+  // 소환수는 그대로 방어력 규칙 — 이번 변경이 소환수로 새지 않는지
+  {
+    resetBoard({});
+    const 병 = minion({ defense: 4, currentHp: 30, maxHp: 30 });
+    damageEntity(병, 10);
+    check(S, '소환수는 여전히 방어력으로 경감한다 (10-4=6)',
+      병.currentHp === 24 && !병.shield, `hp=${병.currentHp} sh=${병.shield}`);
+  }
+
+  // 🧱 본체 방어막과 **다른 규칙**이다 — 풍화도 상한도 없다
+  {
+    resetBoard({ playerMaxHp: 50 });
+    const 벽 = minion({ name: '벽', cardType: 'structure', defense: 0, currentHp: 30, maxHp: 30 });
+    벽.shield = 40; 벽.maxShield = 40;          // 본체 상한(50×0.5=25)을 일부러 넘긴다
+    state.playerMinions = [벽];
+    BE.__test.startTurn('player');
+    check(S, '건축물 방어막은 풍화하지 않는다 (40 유지)', 벽.shield === 40, `${벽.shield}`);
+    check(S, '건축물 방어막에는 본체 상한이 걸리지 않는다', 벽.shield > Math.floor(50 * BR.SHIELD_CAP_RATIO), `${벽.shield}`);
+    // ⚠️ 위 둘만으로는 **방어막이 없는 옛 코드도 통과**한다 (아무도 안 건드리니까 — 규칙 175).
+    //    턴을 넘긴 뒤에도 그 40이 실제로 막는지 물어야 음성 통제가 성립한다.
+    damageEntity(벽, 12);
+    check(S, '턴을 넘겨도 그 방어막이 그대로 막는다',
+      벽.shield === 28 && 벽.currentHp === 30, `sh=${벽.shield} hp=${벽.currentHp}`);
+  }
+
+  // 화면 — 동작해도 보이지 않으면 플레이어는 왜 안 죽는지 알 수 없다 (규칙 71)
+  {
+    resetBoard({});
+    const 벽 = minion({ name: '검증벽', cardType: 'structure', defense: 0, currentHp: 30, maxHp: 30 });
+    벽.shield = 7; 벽.maxShield = 12;
+    state.playerMinions = [벽];
+    BE.renderBattleUI();
+    const 칸 = [...document.querySelectorAll('#player-structures-field > div')]
+      .find(d => d.innerText.includes('검증벽')) || { innerText: '' };
+    const txt = 칸.innerText.replace(/\s+/g, ' ');
+    check(S, '건축물 칸이 방어막 잔량/최대를 보여준다', txt.includes('7') && txt.includes('12'), txt);
+  }
 }
 
 // ============================================================

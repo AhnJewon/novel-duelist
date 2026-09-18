@@ -42,7 +42,7 @@ import {
   registerPvpHandlers, slimCardForWire
 } from './pvp-battle.js';
 import { readDirectAttack, readFusionMaterials } from './card-keywords.js';
-import { SLOT_CAP, THORNS_TURNS, DRY_HAND_FLOOR, SHIELD_DECAY_PCT, countUnits, countStructures, isStructureEntity, TRANSFORM_TOKEN } from './battle-rules.js';
+import { SLOT_CAP, THORNS_TURNS, DRY_HAND_FLOOR, SHIELD_DECAY_PCT, countUnits, countStructures, isStructureEntity, structureShieldFrom, TRANSFORM_TOKEN } from './battle-rules.js';
 import { flavorRewrite } from './local-flavor.js';   // 🎭 로컬 플레이버 팩 (없으면 그대로 통과)
 
 // 전장 슬롯은 양 진영 동일 (battle-rules.js). 🐛 예전엔 보스만 3이었다 → DECISIONS #94
@@ -811,7 +811,7 @@ export function renderBattleUI() {
             <span class="font-bold text-[11px] text-amber-200 truncate max-w-[90px]">${escapeHtml(st.name)}</span>
             <div class="flex items-center gap-2 text-[10px] font-black">
               <span class="text-emerald-400">❤️${st.currentHp}/${st.maxHp}</span>
-              ${st.defense ? `<span class="text-blue-400">🛡️${st.defense}</span>` : ''}
+              ${st.maxShield ? `<span class="${(st.shield || 0) > 0 ? 'text-slate-200' : 'text-slate-600'}" title="방어막 — 총량으로 흡수합니다">🛡️${st.shield || 0}/${st.maxShield}</span>` : ''}
             </div>
           </div>
         `;
@@ -1083,7 +1083,11 @@ export function createMinionFieldElement(entity, slotIdx, synergyInfo = null) {
       ${isStructure
         ? '<span class="text-amber-400 flex items-center gap-0.5">🏛️ 성물</span>'
         : `<span class="flex items-center gap-0.5 ${auraAtk > 0 ? buffed(true) : 'text-red-400'}" title="${auraAtk > 0 ? `기본 ${entity.attack} + 건축물 오라 ${auraAtk}` : ''}">⚔️ ${displayAtk}${auraAtk > 0 ? `<span class="text-[8px]">+${auraAtk}</span>` : ''}</span>`}
-      <span class="flex items-center gap-0.5 ${auraDef > 0 ? buffed(true) : 'text-blue-400'}" title="${auraDef > 0 ? `기본 ${entity.defense || 0} + 건축물 오라 ${auraDef}` : ''}">🛡️ ${displayDef}${auraDef > 0 ? `<span class="text-[8px]">+${auraDef}</span>` : ''}</span>
+      ${isStructure
+        // 🧱 건축물은 방어력이 아니라 **방어막 총량**이다 (DECISIONS #245). 잔량/최대를 함께
+        //    보여야 "얼마를 더 때리면 부수는가"가 읽힌다 — 한 숫자만 보이면 방어력으로 오해한다.
+        ? `<span class="flex items-center gap-0.5 ${(entity.shield || 0) > 0 ? 'text-slate-200' : 'text-slate-600'}" title="방어막 — 총량으로 흡수하고 다 쓰면 사라집니다 (다시 차지 않습니다)">🛡️ ${entity.shield || 0}/${entity.maxShield || 0}</span>`
+        : `<span class="flex items-center gap-0.5 ${auraDef > 0 ? buffed(true) : 'text-blue-400'}" title="${auraDef > 0 ? `기본 ${entity.defense || 0} + 건축물 오라 ${auraDef}` : ''}">🛡️ ${displayDef}${auraDef > 0 ? `<span class="text-[8px]">+${auraDef}</span>` : ''}</span>`}
       <span class="text-emerald-400 flex items-center gap-0.5">❤️ ${entity.currentHp}/${entity.maxHp}</span>
     </div>
   `;
@@ -1288,12 +1292,21 @@ export function playCard(handIdx) {
  *    `refreshMinions`가 영영 안 풀거나(후자 없음) 후유증이 무효가 됩니다(전자 없음).
  */
 function makeFieldEntity(side, card) {
+  // 🧱 건축물의 방어력은 **방어막**으로 들어온다 (DECISIONS #245).
+  //    수치를 옮기는 곳은 여기 하나다 — 양 진영·PvP 거울이 전부 이 함수를 지나므로
+  //    `slimCard`가 싣는 `defense` 하나로 양 클라이언트가 같은 방어막을 깐다.
+  const struct = isStructureEntity(card);
+  const 방어막 = structureShieldFrom(card);
   return {
     ...card,
     instanceId: card.instanceId || `${card.id}#${side.key}${side.minions.length}`,
     maxHp: card.hp || 30,
     currentHp: card.hp || 30,
-    defense: card.defense || 0,
+    // ⚠️ 건축물은 0으로 **덮어쓴다**. 남겨 두면 방어력(피격마다 경감)과 방어막(총량)이
+    //    겹쳐 같은 수치로 두 번 막는다.
+    defense: struct ? 0 : (card.defense || 0),
+    shield: 방어막,
+    maxShield: 방어막,
     // 🗑️ 도발은 제거됐다 — 전장에 있는 것만으로 이미 벽이다 (DECISIONS #84)
     taunt: false,
     canAttack: false,                 // 소환 후유증

@@ -50,7 +50,7 @@ export function selectFrontTarget(minions = [], { pierceShield = false } = {}) {
  *      오라를 주던 건축물이 부서진 뒤에도 보너스가 남습니다.
  */
 export function damageEntity(entity, dmg, { pierce = false, defBonus = 0, chainBoard = null } = {}) {
-  if (!entity) return { died: false, dealt: 0, blocked: 0, amplified: 0, shockBonus: 0, chained: [] };
+  if (!entity) return { died: false, dealt: 0, blocked: 0, amplified: 0, shockBonus: 0, shielded: 0, chained: [] };
   const raw = Math.max(0, Math.floor(dmg));
   // 🧪 부식 — 방어력 약화. **읽는 시점에** 뺀다 (저장하면 상태가 풀려도 안 돌아온다 — 규칙 16) → DECISIONS #105
   const corroded = Math.max(0, (parseInt(entity.defense) || 0) - getDefensePenalty(entity.statuses));
@@ -73,7 +73,17 @@ export function damageEntity(entity, dmg, { pierce = false, defBonus = 0, chainB
   //    수비력을 무시한다 (전기는 갑옷을 타고 흐른다). 실제로 맞았을 때만 터진다.
   const shockBonus = afterDef > 0 ? getOnHitBonusDamage(entity.statuses) : 0;
 
-  const total = afterDef + amplified + shockBonus;
+  // 4) 🧱 **개체 방어막** — 건축물이 방어력 대신 두르는 총량 (DECISIONS #245).
+  //    순서는 본체(`dealFaceDamage`)와 같게 유지한다: 경감/수비 → 취약 → 감전 → **방어막** → 체력.
+  //    다르면 같은 상태이상이 대상에 따라 다른 피해를 낸다.
+  //    🎯 실드 관통은 이름 그대로 이것도 뚫는다 (수비력과 함께 `pierce`가 끈다).
+  let total = afterDef + amplified + shockBonus;
+  let shielded = 0;
+  if (!pierce && entity.shield > 0 && total > 0) {
+    shielded = Math.min(entity.shield, total);
+    entity.shield -= shielded;
+    total -= shielded;
+  }
   entity.currentHp -= total;
 
   // 3-b) ⚡ 연쇄 — 감전된 대상이 맞으면 **같은 전장의 감전된 전원**이 자기 위력만큼 함께 맞는다.
@@ -85,16 +95,19 @@ export function damageEntity(entity, dmg, { pierce = false, defBonus = 0, chainB
       chained.push({ name: c.entity.name, damage: c.damage, died: c.entity.currentHp <= 0, spec: c.spec });
     }
   }
-  return { died: entity.currentHp <= 0, dealt: total, blocked, amplified, shockBonus, chained };
+  return { died: entity.currentHp <= 0, dealt: total, blocked, amplified, shockBonus, shielded, chained };
 }
 
 /**
  * damageEntity 결과를 로그 꼬리말로 만든다.
  * 수치가 왜 그렇게 나왔는지 보여주지 않으면 상태이상이 동작하는지 알 수 없다.
  */
-export function describeDamageExtras({ blocked = 0, amplified = 0, shockBonus = 0, chained = [] } = {}) {
+export function describeDamageExtras({ blocked = 0, amplified = 0, shockBonus = 0, shielded = 0, chained = [] } = {}) {
   const bits = [];
   if (blocked > 0) bits.push(`<span class="text-cyan-400">방어 ${blocked} 흡수</span>`);
+  // 🧱 개체 방어막이 전부 먹으면 `dealt`가 0이라, 이 꼬리말이 없으면 로그가
+  //    "아무 일도 안 일어났다"로 읽힌다 (DECISIONS #245).
+  if (shielded > 0) bits.push(`<span class="text-slate-300">🛡️ 방어막 ${shielded} 흡수</span>`);
   if (amplified > 0) bits.push(`<span class="text-purple-400">💥 취약 +${amplified}</span>`);
   if (shockBonus > 0) bits.push(`<span class="text-amber-300">⚡ 감전 +${shockBonus}</span>`);
   if (chained && chained.length > 0) {
