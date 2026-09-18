@@ -457,35 +457,7 @@ export const BOSS_DATA = [
     currentHp: 130,
     shield: 10,
     imageUrl: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=600&auto=format&fit=crop&q=80',
-    comboPatterns: [
-      {
-        name: '화염의 진노 연계',
-        desc: '화염 토템 소환 ➔ 아군 화상 부여 ➔ 칠흑의 발톱 강타',
-        steps: [
-          { type: 'summon_or_buff', name: '화염 토템 기립', value: 1, icon: '🔥' },
-          { type: 'debuff', name: '작열의 열기', status: { type: 'burn', duration: 2, value: 8 }, text: '플레이어에게 화상 부여', icon: '♨️' },
-          { type: 'attack', name: '칠흑의 발톱', value: 16, text: '16 물리 피해', icon: '🗡️' }
-        ]
-      },
-      {
-        name: '멸망의 용숨결 차징 & 브레스',
-        desc: '용의 위압감(방어막 전개) ➔ 초강력 헬파이어 브레스',
-        steps: [
-          { type: 'shield', name: '용비늘 장벽', value: 20, text: '20 실드 전개', icon: '🛡️' },
-          { type: 'magic', name: '헬파이어 브레스', value: 28, isAoe: true, text: '28 광역 화염 폭격!', icon: '💥', dialogue: '크큭... 내 안의 불길을 감당할 수 있겠느냐!' }
-        ]
-      },
-      {
-        name: '심연의 마력 흡수 & 맹공',
-        desc: '플레이어 마나 1 흡수 ➔ 전원 공격력 버프 ➔ 파멸참',
-        steps: [
-          { type: 'disrupt', name: '마나 착취', manaBurn: 1, text: '플레이어 마나 -1 착취', icon: '🌀' },
-          { type: 'minion_buff', name: '지옥불 고양', buffAtk: 4, text: '부하 공격력 +4 강화', icon: '⚡' },
-          { type: 'attack', name: '암흑 참격', value: 18, text: '18 암흑 피해', icon: '🗡️' }
-        ]
-      }
-    ],
-    actionIdx: 0,
+    // 🗑️ comboPatterns는 지웠다 — 봇이 콤보를 돌지 않는다 (DECISIONS #251·#252).
     dialogueOnStart: '하찮은 듀얼리스트여, 내 불꽃 앞에서는 재가 될 뿐이다!',
     dialogueLowHp: '크아악! 네놈의 목숨을 불태워서라도 파멸시키겠다!'
   },
@@ -498,27 +470,7 @@ export const BOSS_DATA = [
     currentHp: 150,
     shield: 20,
     imageUrl: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80',
-    comboPatterns: [
-      {
-        name: '영구동토 결계 콤보',
-        desc: '빙벽 전개 ➔ 아군 1체 빙결 ➔ 얼음 송곳 강타',
-        steps: [
-          { type: 'shield', name: '절대 빙벽', value: 25, text: '25 빙벽 실드', icon: '🛡️' },
-          { type: 'debuff', name: '서리 결빙', status: { type: 'freeze', duration: 1, value: 0 }, text: '아군 소환수 1체 동결', icon: '❄️' },
-          { type: 'magic', name: '얼음 송곳', value: 18, text: '18 냉기 피해', icon: '🗡️' }
-        ]
-      },
-      {
-        name: '절대영도 블리자드',
-        desc: '서리 골렘 소환 ➔ 광역 한파 피해 + 플레이어 받피증',
-        steps: [
-          { type: 'summon_or_buff', name: '서리 골렘 소환', value: 1, icon: '⛄' },
-          { type: 'debuff', name: '취약 한파', status: { type: 'vulnerable', duration: 2, value: 0 }, text: '받는 피해 +50% 취약 부여', icon: '🌪️' },
-          { type: 'magic', name: '절대영도 블리자드', value: 24, isAoe: true, text: '24 광역 눈보라 폭격', icon: '❄️' }
-        ]
-      }
-    ],
-    actionIdx: 0,
+    // 🗑️ comboPatterns는 지웠다 — 봇이 콤보를 돌지 않는다 (DECISIONS #251·#252).
     dialogueOnStart: '차가운 침묵 속에서 영원히 잠드세요...',
     dialogueLowHp: '얼어붙은 심장이 깨어납니다... 진정한 혹한을 보아라!'
   },
@@ -531,26 +483,7 @@ export const BOSS_DATA = [
     currentHp: 160,
     shield: 15,
     imageUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600&auto=format&fit=crop&q=80',
-    comboPatterns: [
-      {
-        name: '초전도 과충전 연계',
-        desc: '충전탑 소환 ➔ 감전 부여 ➔ 뇌전 연타 강타',
-        steps: [
-          { type: 'summon_or_buff', name: '초전도 충전탑 가동', value: 1, icon: '⚡' },
-          { type: 'debuff', name: '고압 감전', status: { type: 'shock', duration: 2, value: 6 }, text: '감전 상태이상 부여', icon: '🌩️' },
-          { type: 'attack', name: '천벌의 뇌창', value: 22, text: '22 번개 물리 피해', icon: '🗡️' }
-        ]
-      },
-      {
-        name: '기가볼트 벼락 폭풍',
-        desc: '전자기 펄스 방어막 ➔ 전장 전체 벼락 폭격',
-        steps: [
-          { type: 'shield', name: '전자기 역장', value: 20, text: '20 전자기 실드', icon: '🛡️' },
-          { type: 'magic', name: '기가볼트 썬더스톰', value: 26, isAoe: true, text: '26 광역 번개 폭격', icon: '💥', dialogue: '하늘의 분노가 네놈들을 재로 만들리라!' }
-        ]
-      }
-    ],
-    actionIdx: 0,
+    // 🗑️ comboPatterns는 지웠다 — 봇이 콤보를 돌지 않는다 (DECISIONS #251·#252).
     dialogueOnStart: '우레와 벼락의 심판을 피할 수 없다!',
     dialogueLowHp: '크아악! 전력을 120%까지 방출하겠다!'
   },
@@ -563,26 +496,7 @@ export const BOSS_DATA = [
     currentHp: 170,
     shield: 30,
     imageUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600&auto=format&fit=crop&q=80',
-    comboPatterns: [
-      {
-        name: '천상의 수호 & 정화',
-        desc: '수호 천사 소환 ➔ 보스 체력 25 회복 ➔ 성스러운 일격',
-        steps: [
-          { type: 'summon_or_buff', name: '수호 천사 소환', value: 1, icon: '👼' },
-          { type: 'shield', name: '아이기스의 은총', value: 25, text: '25 신성 방어막 전개', icon: '🛡️' },
-          { type: 'magic', name: '빛의 심판', value: 20, text: '20 신성 마법 피해', icon: '✨' }
-        ]
-      },
-      {
-        name: '천벌의 성역 폭발',
-        desc: '아군 실드 파쇄 ➔ 대천사의 정화 불꽃 광역 강타',
-        steps: [
-          { type: 'disrupt', name: '실드 정화 파동', breakShield: true, text: '플레이어 방어막 전면 해제', icon: '💔' },
-          { type: 'magic', name: '세라핌 헤븐즈폴', value: 30, isAoe: true, text: '30 광역 신성 폭격', icon: '💥', dialogue: '죄악으로 물든 영혼이여, 정화되어라!' }
-        ]
-      }
-    ],
-    actionIdx: 0,
+    // 🗑️ comboPatterns는 지웠다 — 봇이 콤보를 돌지 않는다 (DECISIONS #251·#252).
     dialogueOnStart: '신의 정의 앞에 무릎 꿇고 참회하라.',
     dialogueLowHp: '빛의 결계가 무너지다니... 마지막 신벌을 내리노라!'
   },
@@ -595,27 +509,7 @@ export const BOSS_DATA = [
     currentHp: 200,
     shield: 25,
     imageUrl: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=600&auto=format&fit=crop&q=80',
-    comboPatterns: [
-      {
-        name: '영혼 수확 콤보',
-        desc: '사령술사 소환 ➔ 생명력 흡혈 ➔ 암흑 파동',
-        steps: [
-          { type: 'summon_or_buff', name: '심연의 군세 소환', value: 1, icon: '💀' },
-          { type: 'magic', name: '영혼 흡수', value: 16, lifesteal: true, text: '16 피해 & 체력 16 흡혈', icon: '🩸' },
-          { type: 'attack', name: '멸절참', value: 20, text: '20 단일 강타', icon: '🗡️' }
-        ]
-      },
-      {
-        name: '아포칼립스 파멸 강타',
-        desc: '심연의 에너지 응축 ➔ 아군 전원 실드 파쇄 ➔ 대재앙 폭발',
-        steps: [
-          { type: 'disrupt', name: '실드 분쇄 파동', breakShield: true, text: '아군 모든 실드 즉시 파괴', icon: '💔' },
-          { type: 'shield', name: '암흑의 장막', value: 30, text: '30 암흑 방어막 전개', icon: '🛡️' },
-          { type: 'magic', name: '종말의 아포칼립스', value: 35, isAoe: true, text: '35 파멸 폭발!', icon: '💥', dialogue: '빛은 사라지고 오직 영원한 어둠만이 남으리라!' }
-        ]
-      }
-    ],
-    actionIdx: 0,
+    // 🗑️ comboPatterns는 지웠다 — 봇이 콤보를 돌지 않는다 (DECISIONS #251·#252).
     dialogueOnStart: '빛은 사라지고 오직 영원한 어둠만이 남으리라!',
     dialogueLowHp: '크하하하! 심연의 문이 완전히 열렸다!'
   },
@@ -628,26 +522,7 @@ export const BOSS_DATA = [
     currentHp: 180,
     shield: 20,
     imageUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600&auto=format&fit=crop&q=80',
-    comboPatterns: [
-      {
-        name: '맹독 포자 & 생명 순환',
-        desc: '포자 버섯 소환 ➔ 아군 전체 맹독 중독 ➔ 대지의 치유',
-        steps: [
-          { type: 'summon_or_buff', name: '맹독 포자 버섯 소환', value: 1, icon: '🍄' },
-          { type: 'debuff', name: '치명적 맹독', status: { type: 'poison', duration: 3, value: 8 }, text: '플레이어 맹독 중독', icon: '☣️' },
-          { type: 'attack', name: '가시 덩굴 강타', value: 18, text: '18 자연 피해', icon: '🌿' }
-        ]
-      },
-      {
-        name: '대자연의 격노 폭풍',
-        desc: '나무 껍질 장벽 ➔ 세계수의 분노 대지진',
-        steps: [
-          { type: 'shield', name: '철갑 목피 장벽', value: 25, text: '25 자연 방어막', icon: '🛡️' },
-          { type: 'magic', name: '대지의 대재앙 분노', value: 28, isAoe: true, text: '28 광역 대지진 폭격', icon: '💥', dialogue: '숲을 더럽힌 대가를 뼈저리게 치르게 해주마!' }
-        ]
-      }
-    ],
-    actionIdx: 0,
+    // 🗑️ comboPatterns는 지웠다 — 봇이 콤보를 돌지 않는다 (DECISIONS #251·#252).
     dialogueOnStart: '대자연의 생명과 분노가 나를 인도한다.',
     dialogueLowHp: '세계수의 뿌리가 깨어난다... 모든 것을 삼켜라!'
   }

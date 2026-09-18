@@ -61,6 +61,21 @@ export const BOSS_ARCHETYPES = {
   }
 };
 
+/**
+ * 🗑️ 저장된 보스에서 죽은 콤보 데이터를 턴다 (DECISIONS #252).
+ *
+ * `data.js`에서 정의를 지워도 **유저 저장소의 사본은 그대로 남는다** — 실측으로 저장된
+ * 보스 6종이 전부 `comboPatterns`를 들고 있었다. 엔진은 이미 무시하지만(#251), 남겨 두면
+ * 다음에 읽는 사람이 "콤보가 있다"고 읽는다(규칙 92의 죽은 데이터).
+ *
+ * ⚠️ 유저가 고른 값이 아니라 **엔진이 넣었던 값**이라 지워도 잃는 것이 없다(규칙 297의 반대편).
+ */
+function stripDeadComboData(boss) {
+  if (!boss || typeof boss !== 'object') return boss;
+  const { comboPatterns, actionIdx, ...남은것 } = boss;
+  return 남은것;
+}
+
 export async function loadBosses() {
   try {
     const idbBosses = await dbLoad(STORAGE_KEY_BOSSES);
@@ -68,9 +83,9 @@ export async function loadBosses() {
       state.bossesList = idbBosses.map(b => {
         const defaultBoss = BOSS_DATA.find(db => db.id === b.id);
         if (defaultBoss) {
-          return { ...defaultBoss, ...b, comboPatterns: defaultBoss.comboPatterns || b.comboPatterns };
+          return stripDeadComboData({ ...defaultBoss, ...b });
         }
-        return b;
+        return stripDeadComboData(b);
       });
       BOSS_DATA.forEach(db => {
         if (!state.bossesList.some(b => b.id === db.id)) {
@@ -80,7 +95,8 @@ export async function loadBosses() {
       await dbSave(STORAGE_KEY_BOSSES, state.bossesList);
     } else {
       const stored = localStorage.getItem(STORAGE_KEY_BOSSES);
-      state.bossesList = stored ? JSON.parse(stored) : [...BOSS_DATA];
+      // ⚠️ 백업 경로도 같은 정리를 지나야 한다 — 한쪽만 털면 IndexedDB가 비었을 때 되살아난다.
+      state.bossesList = (stored ? JSON.parse(stored) : [...BOSS_DATA]).map(stripDeadComboData);
       await dbSave(STORAGE_KEY_BOSSES, state.bossesList);
     }
   } catch (e) {
@@ -133,123 +149,6 @@ export function closeBossForgeModal() {
   }
 }
 
-// 🧠 전술 아키타입 및 속성 기반 스마트 보스 패턴 생성기
-export function generateSmartBossPatterns(concept = '', element = 'fire', archetype = 'juggernaut') {
-  const el = element || 'fire';
-  const elName = ELEMENT_CONFIG[el] ? ELEMENT_CONFIG[el].name : '화염';
-
-  // 1. 👑 압도적 거수형 (Raid Boss)
-  if (archetype === 'juggernaut') {
-    return [
-      {
-        name: `파멸의 거수 ${elName} 연격`,
-        desc: '전투 부하 집결 ➔ 육중한 거구 방어벽 ➔ 분쇄의 지진 강타',
-        steps: [
-          { type: 'summon_or_buff', name: '거수 호위병 소환/강화', value: 1, icon: '👾' },
-          { type: 'shield', name: '거수의 철갑 외골격', value: 35, text: '35 대형 실드 전개', icon: '🛡️' },
-          { type: 'attack', name: '대지 분쇄 강타', value: 28, text: '28 육중한 물리 타격', icon: '🔨' }
-        ]
-      },
-      {
-        name: `종말의 ${elName} 일격필살 차징`,
-        desc: '차징 선언 ➔ 전장 전체 파멸급 광역 폭발',
-        steps: [
-          { type: 'shield', name: '차징 집속 장벽', value: 25, text: '25 집속 실드', icon: '🛡️' },
-          { type: 'magic', name: `기간틱 ${elName} 아포칼립스`, value: 45, isAoe: true, text: '45 전멸급 광역 대폭발!', icon: '💥', dialogue: '하찮은 벌레들아, 거수의 발아래 짓밟혀라!' }
-        ]
-      }
-    ];
-  }
-
-  // 2. 🃏 트릭키 전술가 (Trickster / Summoner)
-  if (archetype === 'tactician') {
-    return [
-      {
-        name: `사악한 교란 & 패 파기 술책`,
-        desc: '도발 부하 소환 ➔ 플레이어 손패 1장 파기 ➔ 마나 2 강탈',
-        steps: [
-          { type: 'summon_or_buff', name: '심연의 도발병 소환', value: 1, icon: '💀' },
-          { type: 'disrupt', name: '사악한 패 파기', discardCard: true, text: '플레이어 손패 1장 강제 파기!', icon: '🃏' },
-          { type: 'disrupt', name: '마나 흡수 주술', manaBurn: 2, text: '플레이어 마나 -2 강탈', icon: '🌀' }
-        ]
-      },
-      {
-        name: `상태이상 연쇄 & 영혼 흡수`,
-        desc: '전방 유닛 동결/기절 ➔ 치명적 맹독 ➔ 생명력 100% 흡혈',
-        steps: [
-          { type: 'debuff', name: '빙하의 서리 결빙', status: { type: 'freeze', duration: 1, value: 0 }, text: '아군 전방 유닛 1턴 동결', icon: '❄️' },
-          { type: 'debuff', name: '부식성 맹독 포자', status: { type: 'poison', duration: 3, value: 10 }, text: '플레이어 맹독 중독', icon: '☣️' },
-          { type: 'magic', name: '영혼 강탈', value: 16, lifestealPercent: 1.0, text: '16 피해 & 체력 16 전액 흡혈!', icon: '🩸', dialogue: '큭큭... 네 패와 마나는 이제 내 손안에 있다!' }
-        ]
-      }
-    ];
-  }
-
-  // 3. ⚡ 광전사 / 속공 암살자 (Berserker)
-  if (archetype === 'berserker') {
-    return [
-      {
-        name: `질풍노도의 3연속 폭풍참`,
-        desc: '3회 연속 타격 ➔ 가한 피해의 50% 흡혈',
-        steps: [
-          { type: 'attack', name: '광란의 3연격', value: 24, multiHit: 3, lifestealPercent: 0.5, text: '총 24 피해(3연타) & 50% 흡혈', icon: '🗡️' },
-          { type: 'debuff', name: '선혈의 취약 표식', status: { type: 'vulnerable', duration: 2, value: 0 }, text: '받는 피해 +50% 취약 부여', icon: '🩸' }
-        ]
-      },
-      {
-        name: `방어 무시 & 처형 일격`,
-        desc: '실드 완전 무시 직격 ➔ 플레이어 체력 35% 이하 시 2.2배 즉결 처형',
-        steps: [
-          { type: 'attack', name: '심장 관통참', value: 18, pierceShield: true, text: '18 실드 무시 직접 타격!', icon: '🎯' },
-          { type: 'attack', name: '선혈의 단두대 (처형)', value: 20, executeThreshold: 0.35, text: '체력 위기 시 44 처형 피해!', icon: '💀', dialogue: '피의 갈증을 멈출 수 없다! 네 심장을 바쳐라!' }
-        ]
-      }
-    ];
-  }
-
-  // 4. 🔮 원소 대마도사 (Archmage)
-  if (archetype === 'archmage') {
-    return [
-      {
-        name: `방어막 분쇄 & 감전 방전`,
-        desc: '플레이어 실드 강제 전면 파괴 ➔ 감전 부여 & 마나 방전',
-        steps: [
-          { type: 'disrupt', name: '비전 실드 분쇄 파동', breakShield: true, text: '아군 방어막 즉시 0으로 소멸', icon: '💔' },
-          { type: 'debuff', name: '과충전 감전 폭풍', status: { type: 'shock', duration: 2, value: 8 }, text: '감전 및 마나 -1 방전', icon: '⚡' },
-          { type: 'magic', name: '비전 마력탄', value: 22, text: '22 원소 마법 피해', icon: '✨' }
-        ]
-      },
-      {
-        name: `궁극의 원소 대격변`,
-        desc: '마력 방어막 ➔ 전장 전체 광역 초토화 폭격',
-        steps: [
-          { type: 'shield', name: '프리즈매틱 배리어', value: 28, text: '28 원소 실드 전개', icon: '🛡️' },
-          { type: 'magic', name: `궁극의 ${elName} 카타클리즘`, value: 34, isAoe: true, text: '34 전장 광역 대격변 폭격!', icon: '💥', dialogue: '원소의 진정한 파멸을 목도하라!' }
-        ]
-      }
-    ];
-  }
-
-  // 5. 🛡️ 불멸의 요새 (Immortal Fortress)
-  return [
-    {
-      name: '가시 반사 결계 & 대지의 치유',
-      desc: '피해 35% 반사 결계 전개 ➔ 체력 +20 자가 치유',
-      steps: [
-        { type: 'shield', name: '가시 반사 장막', value: 30, reflectPercent: 0.35, text: '30 실드 & 피해 35% 반사', icon: '🌵' },
-        { type: 'heal', name: '세계수의 재생력', value: 20, text: '보스 체력 +20 자가 회복', icon: '💖' }
-      ]
-    },
-    {
-      name: '수호 오벨리스크 & 성벽 강타',
-      desc: '방어형 토템 소환 ➔ 지진 격파',
-      steps: [
-        { type: 'summon_or_buff', name: '불멸의 수호 토템 소환', value: 1, icon: '🏛️' },
-        { type: 'attack', name: '요새의 성벽 충돌', value: 24, text: '24 물리 지진 강타', icon: '💥', dialogue: '내 철벽의 요새는 결코 무너지지 않는다!' }
-      ]
-    }
-  ];
-}
 
 export async function generateBossWithLLM() {
   const conceptInput = document.getElementById('boss-llm-concept');
@@ -362,7 +261,6 @@ Format:
   if (hpValEl) hpValEl.innerText = bHp;
   if (promptEl) promptEl.value = expandDanbooruTags(parsedBoss.visualPrompt || `giant ${bElem} monster`, bElem, 'unit', 28);
 
-  const patterns = generateSmartBossPatterns(parsedBoss.name, bElem, chosenArchetype);
 
   generatedBossPreviewData = {
     name: parsedBoss.name,
@@ -372,7 +270,6 @@ Format:
     maxHp: bHp,
     currentHp: bHp,
     shield: parseInt(parsedBoss.shield) || arcInfo.shield,
-    comboPatterns: patterns,
     dialogueOnStart: parsedBoss.dialogueOnStart,
     dialogueLowHp: parsedBoss.dialogueLowHp,
     // ⚜️ 카드군 보스 — buildBossTacticalDeck이 이 값으로 전술 덱을 거른다.
@@ -447,7 +344,6 @@ export async function showBossPreview(name, element, imageUrl) {
   const archetype = (archetypeSelect && archetypeSelect.value !== 'random') ? archetypeSelect.value : 'juggernaut';
   const optImg = await optimizeCardImage(imageUrl);
 
-  const patterns = generateSmartBossPatterns(name, element, archetype);
   const arcInfo = BOSS_ARCHETYPES[archetype] || BOSS_ARCHETYPES.juggernaut;
 
   generatedBossPreviewData = {
@@ -459,7 +355,6 @@ export async function showBossPreview(name, element, imageUrl) {
     currentHp: hp,
     shield: arcInfo.shield || 20,
     imageUrl: optImg,
-    comboPatterns: patterns,
     dialogueOnStart: `하찮은 필멸자여, 나의 ${ELEMENT_CONFIG[element].name}의 권능 앞에 무릎 꿇어라!`,
     dialogueLowHp: `크아악... 나의 진정한 ${ELEMENT_CONFIG[element].name}의 힘을 보여주마!`
   };
@@ -485,7 +380,6 @@ export async function saveAndFightBoss() {
   const newBoss = {
     ...generatedBossPreviewData,
     id: `custom-boss-${Date.now()}`,
-    actionIdx: 0,
     // ⚜️ 🐛 카드군 선택이 **한쪽 경로에서만** 반영되고 있었다.
     //    `generateBossWithLLM`은 readBossTheme()를 넣었지만,
     //    showBossPreview를 쓰는 `generateAIBoss`(메인 버튼)와 `generateMockBoss`는

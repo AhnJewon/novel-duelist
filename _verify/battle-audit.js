@@ -133,7 +133,7 @@ function resetBoard(over = {}) {
   seedBattleRng(12345);
   state.currentBoss = Object.assign({
     id: 'testboss', name: '검증보스', element: 'dark',
-    maxHp: 300, currentHp: 300, shield: 0, actionIdx: 0
+    maxHp: 300, currentHp: 300, shield: 0
   }, over.boss || {});
   state.turnCount = over.turnCount != null ? over.turnCount : 4;
   state.playerHp = over.playerHp != null ? over.playerHp : 50;
@@ -2973,10 +2973,11 @@ async function suitePvpInit() {
         && first.foeHand.length === 4,
       `foe=${first.foe.slice(0, 2)} mine=${first.mine.slice(0, 2)} hand=${first.foeHand.length}`);
 
-    // ② 원격 상대: 체력은 PLAYER_BASE_HP, 콤보 없음, 컨트롤러 remote (예전: 보스 템플릿 체력 130 / 50)
-    check(S, `원격 상대 체력 = PLAYER_BASE_HP (${PLAYER_BASE_HP}), 콤보 없음, controller=remote`,
+    // ② 원격 상대: 체력은 PLAYER_BASE_HP, 컨트롤러 remote (예전: 보스 템플릿 체력 130 / 50)
+    //    🗑️ "콤보 없음" 조항은 뺐다 — 콤보 자체가 사라져(#251·#252) 늘 참인 헛조항이 됐다(규칙 175).
+    check(S, `원격 상대 체력 = PLAYER_BASE_HP (${PLAYER_BASE_HP}), controller=remote`,
       state.currentBoss.maxHp === PLAYER_BASE_HP && state.currentBoss.isDuelist === true
-        && (state.currentBoss.comboPatterns || []).length === 0 && BE.getSide('boss').controller === 'remote',
+        && BE.getSide('boss').controller === 'remote',
       `hp=${state.currentBoss.maxHp} duelist=${state.currentBoss.isDuelist} ctrl=${BE.getSide('boss').controller}`);
 
     // ③ 내 덱 순서는 보관함 크기와 무관하다 (예전: 상대 자리에 전술 덱을 만들며 RNG를 먼저 소비)

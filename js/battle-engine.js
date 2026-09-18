@@ -586,10 +586,8 @@ export function initBattle({ seed = null, leader = SIDE_PLAYER, foe = null } = {
       maxHp: PLAYER_BASE_HP,
       currentHp: PLAYER_BASE_HP,
       shield: 0,
-      comboPatterns: [],
       dialogueOnStart: '',
       dialogueLowHp: '',
-      actionIdx: 0,
       isDuelist: true
     };
   } else {
@@ -598,7 +596,6 @@ export function initBattle({ seed = null, leader = SIDE_PLAYER, foe = null } = {
       ...bossTemplate,
       currentHp: bossTemplate.maxHp,
       shield: bossTemplate.shield || 0,
-      actionIdx: 0
     };
   }
 
