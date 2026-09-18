@@ -5723,6 +5723,76 @@ async function suiteFreeVariables() {
 }
 
 // ============================================================
+// ⚙️ 크롭 모달에서 **효과 말고 전부** 고칠 수 있다  → DECISIONS #244
+// ============================================================
+// 유저 요청: *"크롭 모달에서 효과를 제외한 카드의 모든 걸 바꿀 수 있게 해줘.
+// 그리고 레어도는 왜 선택이 아니라 문자열 입력 방식인 거야?"*
+async function suiteCardIdentityEdit() {
+  const S = '카드 정체 수정';
+  const src = await fetch('/index.html', { cache: 'reload' }).then(r => r.text()).catch(() => '');
+  if (!src) { check(S, 'index.html을 읽었다', false, 'fetch 실패 — 검사를 건너뛴다'); return; }
+
+  // ⓐ 편집 칸이 화면에 있는가 — 없으면 유저가 고칠 길이 없다
+  for (const [id, 라벨] of [['crop-card-rarity-input', '등급'], ['crop-card-element-input', '속성'],
+                            ['crop-card-type-input', '카드 타입'], ['crop-card-theme-input', '소속'],
+                            ['crop-card-cost-input', '코스트'], ['crop-card-attack-input', '공격'],
+                            ['crop-card-defense-input', '수비'], ['crop-card-hp-input', '체력']]) {
+    check(S, `크롭 모달에 ${라벨} 칸이 있다`, src.includes(`id="${id}"`), id);
+  }
+
+  // ⓑ ⭐ **등급은 셀렉트이고, option을 손으로 적지 않는다** (유저 질문의 답 — 규칙 92·168·285).
+  //     🐛 `#forge-rarity`는 셀렉트였지만 option 네 줄이 index.html에 박혀 있었다 —
+  //        등급을 하나 더해도 연성소에서는 못 고르는 죽은 UI였다.
+  const 셀렉트 = (id) => new RegExp(`<select[^>]*id="${id}"`).test(src);
+  check(S, '등급은 텍스트 입력이 아니라 셀렉트다 (크롭)', 셀렉트('crop-card-rarity-input'));
+  check(S, '등급은 텍스트 입력이 아니라 셀렉트다 (연성소)', 셀렉트('forge-rarity'));
+  const 연성소등급 = src.slice(src.indexOf('id="forge-rarity"'), src.indexOf('id="forge-rarity"') + 400);
+  check(S, '연성소 등급 option을 index.html에 손으로 적지 않는다',
+    !/<option value="(common|rare|epic|legendary)"/.test(연성소등급), 연성소등급.slice(0, 200));
+  // 표에서 채우는 코드가 실제로 있는가 (ⓐ의 반대편 — 칸만 있고 안 채우면 빈 셀렉트다)
+  const co = await fetch('/js/custom-overrides.js', { cache: 'reload' }).then(r => r.text()).catch(() => '');
+  check(S, '연성소 등급을 RARITY_STYLE에서 채운다',
+    /fill\('forge-rarity'/.test(co) && /RARITY_STYLE/.test(co), co ? 'fill 없음' : 'fetch 실패');
+
+  // ⓒ ✏️ 고친 항목이 **기록**되는가 — 빠지면 마이그레이션이 조용히 초기화한다 (규칙 176·285)
+  for (const f of ['rarity', 'element', 'cardType', 'themeId', 'cost', 'attack', 'defense', 'hp']) {
+    check(S, `USER_EDITABLE_CARD_FIELDS에 ${f}가 있다`,
+      CUE.USER_EDITABLE_CARD_FIELDS.includes(f), CUE.USER_EDITABLE_CARD_FIELDS.join(','));
+  }
+
+  // ⓓ ⚖️ **등급을 바꾸면 그 등급의 캡으로 정산된다** — 옛 등급 캡을 쓰면 값이 안 맞는다
+  const 올림 = sanitizeAndClampCardData({
+    name: '시험 승급', cardType: 'unit', rarity: 'legendary', cost: 9,
+    attack: 99, defense: 99, hp: 999, skills: [{ name: '한 방', damage: 10 }]
+  }, 'legendary');
+  const caps = CFG.RARITY_BALANCE_CAPS.legendary;
+  check(S, '스탯이 그 등급의 상한으로 묶인다',
+    올림.attack <= caps.atkRange[1] && 올림.hp <= caps.hpRange[1] && 올림.defense <= caps.defRange[1],
+    JSON.stringify({ a: 올림.attack, d: 올림.defense, h: 올림.hp, caps }));
+  // 상한 **안**의 값은 살아남는다 — 안 그러면 스탯 칸이 죽은 UI다 (규칙 92)
+  const 그대로 = sanitizeAndClampCardData({
+    name: '시험 보존', cardType: 'unit', rarity: 'rare',
+    cost: CFG.RARITY_BALANCE_CAPS.rare.costRange[0],
+    attack: CFG.RARITY_BALANCE_CAPS.rare.atkRange[0],
+    defense: CFG.RARITY_BALANCE_CAPS.rare.defRange[0],
+    hp: CFG.RARITY_BALANCE_CAPS.rare.hpRange[0], skills: [{ name: '무난', damage: 5 }]
+  }, 'rare');
+  check(S, '상한 안의 스탯은 그대로 살아남는다 (칸이 죽은 UI가 아니다)',
+    그대로.attack === CFG.RARITY_BALANCE_CAPS.rare.atkRange[0]
+      && 그대로.hp === CFG.RARITY_BALANCE_CAPS.rare.hpRange[0],
+    JSON.stringify({ a: 그대로.attack, h: 그대로.hp }));
+
+  // ⓔ 🃏 타입을 바꾸면 규칙이 따라온다 — 주문·함정은 스탯이 없다 (실측으로 화면에만 보이는 허수였다)
+  const 주문 = sanitizeAndClampCardData({
+    name: '시험 전직', cardType: 'spell', rarity: 'rare', cost: 3,
+    attack: 10, defense: 5, hp: 20, skills: [{ name: '한 방', damage: 10 }]
+  }, 'rare');
+  check(S, '타입을 주문으로 바꾸면 스탯이 0이 된다',
+    주문.attack === 0 && 주문.defense === 0 && 주문.hp === 0,
+    JSON.stringify({ a: 주문.attack, d: 주문.defense, h: 주문.hp }));
+}
+
+// ============================================================
 // 🎭 카드군은 연계를 **여러 개** 가질 수 있다  → DECISIONS #240
 // ============================================================
 // 유저 지적: *"아니 하나 말고 여러 개 갖는 걸 허용하면 되잖아."*
@@ -7695,7 +7765,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

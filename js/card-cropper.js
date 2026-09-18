@@ -11,8 +11,10 @@ import { renderPromptEditor, readPromptEditor, writeUsedPrompt } from './image-p
 // 🧬 종족·역할 수정 (DECISIONS #131) — 옵션은 테이블에서 채우고, 사이클 경고는 역할 게이트로 판정한다
 import { RACE_CONFIG, readRaces, canHaveRaces } from './races.js';
 import { canSeedCycle, canHostCycle, gateFor } from './cycle-roles.js';
+import { readThemeKeywords } from './archetype-identity.js';   // ⚜️ 소속 키워드는 읽는 자리 한 곳 (규칙 206)
 import { CARD_SEXES } from './card-sex.js';   // ⚥ 성별 축 (DECISIONS #140)
-import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData } from './config.js';
+import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData,
+         RARITY_STYLE, RARITY_BALANCE_CAPS, ELEMENT_CONFIG, CARD_TYPES } from './config.js';   // ⚙️ 정체 축 표 (DECISIONS #244)
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
 import { markUserEdits, rememberOriginalName } from './card-user-edits.js';   // ✏️ 고친 항목을 기록 (DECISIONS #138)
@@ -408,6 +410,51 @@ function renderCropFinalPrompt() {
   box.classList.remove('hidden');
 }
 
+/**
+ * ⚙️ **카드의 정체 축**을 채운다 — 등급·속성·타입·소속 + 스탯·코스트 (DECISIONS #244).
+ *
+ * 유저 요청: *"크롭 모달에서 효과를 제외한 카드의 모든 걸 바꿀 수 있게 해줘."*
+ *
+ * ⚠️ option을 `index.html`에 손으로 적지 않는다 — 표에 항목을 더해도 못 고르는 죽은 UI가
+ *    된다 (규칙 92·168·285). 여기서 `RARITY_STYLE`·`ELEMENT_CONFIG`·`CARD_TYPES`·
+ *    `state.archetypesList`를 읽어 채운다.
+ * ⚠️ 이 축들은 **성능에 영향이 있다** — 저장할 때 `sanitizeAndClampCardData`를 다시 태우고
+ *    무엇이 바뀌었는지 알린다 (규칙 162 · 종족·성별에서 이미 쓴 처방).
+ */
+function fillIdentitySelects(card) {
+  const fill = (id, head, entries, cur) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = `<option value="">${head}</option>`
+      + entries.map(([k, label]) => `<option value="${escapeHtml(k)}">${escapeHtml(label)}</option>`).join('');
+    el.value = [...el.options].some(o => o.value === cur) ? cur : '';
+  };
+  fill('crop-card-rarity-input', '⭐ 등급',
+    Object.entries(RARITY_STYLE).map(([k, s]) => [k, `⭐ ${s.name}`]), card.rarity || '');
+  fill('crop-card-element-input', '🎨 속성',
+    Object.entries(ELEMENT_CONFIG).map(([k, e]) => [k, `${e.icon} ${e.name}`]), card.element || '');
+  fill('crop-card-type-input', '🃏 카드 타입',
+    Object.entries(CARD_TYPES).map(([k, t]) => [k, `${t.icon} ${t.name}`]), card.cardType || 'unit');
+  // ⚜️ 소속 — 빈 값은 **범용**이다 (소속 없음). 판정 권위는 `themeId`다 (금지사항 7b).
+  fill('crop-card-theme-input', '🌐 범용 (소속 없음)',
+    (state.archetypesList || []).map(a => [a.id, `${a.icon || '⚜️'} ${a.name}`]), card.themeId || '');
+
+  const num = (id, v) => { const el = document.getElementById(id); if (el) el.value = Number.isFinite(v) ? v : 0; };
+  num('crop-card-cost-input', parseInt(card.cost) || 0);
+  num('crop-card-attack-input', parseInt(card.attack) || 0);
+  num('crop-card-defense-input', parseInt(card.defense) || 0);
+  num('crop-card-hp-input', parseInt(card.hp) || 0);
+
+  const hint = document.getElementById('crop-card-identity-hint');
+  if (hint) {
+    const caps = RARITY_BALANCE_CAPS[card.rarity] || RARITY_BALANCE_CAPS.common;
+    // 📊 상한을 **미리** 보여 준다 — 저장하고 나서야 깎이면 "왜 바뀌었지"가 된다 (규칙 71)
+    hint.innerText = `${(card.rarity || 'common').toUpperCase()} 상한 — 코스트 ${caps.costRange.join('~')}`
+      + ` · 공격 ${caps.atkRange.join('~')} · 수비 ${caps.defRange.join('~')} · 체력 ${caps.hpRange.join('~')}`
+      + ' (넘으면 저장할 때 맞춰집니다. 예산이 마지막 말을 합니다)';
+  }
+}
+
 /** ✏️ 크롭 모달의 이름·영문 제목·플레이버 입력을 카드에 반영한다 — 성능과 무관한 항목만 (DECISIONS #100) */
 function readCardInfoEdits(card) {
   const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : null; };
@@ -435,7 +482,51 @@ function readCardInfoEdits(card) {
   if (immuneEl && !!immuneEl.checked !== (card.hostImmune === true)) {
     changes.hostImmune = immuneEl.checked ? true : undefined;
   }
+
+  // ⚙️ 정체 축 (DECISIONS #244) — 등급·속성·타입·소속. 빈 값은 "안 바꾼다"가 아니라
+  //    소속에서만 **범용**을 뜻한다(셀렉트의 첫 항목이 곧 그 값이다).
+  const one = (id, cur, { blankMeans = null } = {}) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const val = String(el.value || '').trim();
+    if (!val && blankMeans === null) return;      // 비울 수 없는 축(등급·속성·타입)은 무시
+    const next = val || blankMeans;
+    return next !== (cur || blankMeans) ? next : undefined;
+  };
+  const rarity = one('crop-card-rarity-input', card.rarity);
+  if (rarity !== undefined) changes.rarity = rarity;
+  const element = one('crop-card-element-input', card.element);
+  if (element !== undefined) changes.element = element;
+  const cardType = one('crop-card-type-input', card.cardType || 'unit');
+  if (cardType !== undefined) changes.cardType = cardType;
+  // ⚜️ 소속은 **비울 수 있다** — 빈 값 = 범용(소속 없음)
+  const themeEl = document.getElementById('crop-card-theme-input');
+  if (themeEl) {
+    const tid = String(themeEl.value || '').trim();
+    if (tid !== (card.themeId || '')) changes.themeId = tid;
+  }
+
+  // 📊 스탯·코스트 — 등급 상한 안에서만 살아남는다. 예산이 마지막 말을 한다(규칙 34·91).
+  const n = (id, cur) => {
+    const el = document.getElementById(id);
+    if (!el || el.value === '') return undefined;
+    const num = parseInt(el.value, 10);
+    if (!Number.isFinite(num) || num < 0) return undefined;
+    return num !== (parseInt(cur) || 0) ? num : undefined;
+  };
+  for (const [key, id] of [['cost', 'crop-card-cost-input'], ['attack', 'crop-card-attack-input'],
+                           ['defense', 'crop-card-defense-input'], ['hp', 'crop-card-hp-input']]) {
+    const v2 = n(id, card[key]);
+    if (v2 !== undefined) changes[key] = v2;
+  }
   return changes;
+}
+
+/** ⚙️ 정체·스탯을 바꿨는가 — 바꿨으면 저장할 때 정산을 다시 태운다 (규칙 162 · DECISIONS #244) */
+const IDENTITY_FIELDS = ['rarity', 'element', 'cardType', 'themeId', 'cost', 'attack', 'defense', 'hp'];
+function touchesBalance(changes) {
+  return ['races', 'sex', 'hostImmune', ...IDENTITY_FIELDS]
+    .some(f => Object.prototype.hasOwnProperty.call(changes, f));
 }
 
 function applyCardInfoEdits(card, changes) {
@@ -463,6 +554,23 @@ function applyCardInfoEdits(card, changes) {
     if (changes.hostImmune) card.hostImmune = true;
     else delete card.hostImmune;
   }
+
+  // ⚙️ 정체 축 (DECISIONS #244). 수치는 그대로 넣고 **정산이 상한에 맞춘다** —
+  //    여기서 미리 깎으면 정산과 두 곳에서 같은 일을 하게 된다 (규칙 26).
+  for (const f of ['rarity', 'element', 'cardType', 'cost', 'attack', 'defense', 'hp']) {
+    if (Object.prototype.hasOwnProperty.call(changes, f)) card[f] = changes[f];
+  }
+  // ⚜️ 소속은 셋이 한 묶음이다 — id만 바꾸면 화면(이름)과 규칙(id)이 갈린다 (규칙 206·#17)
+  if (Object.prototype.hasOwnProperty.call(changes, 'themeId')) {
+    const t = (state.archetypesList || []).find(a => a.id === changes.themeId);
+    if (t) {
+      card.themeId = t.id;
+      card.themeName = t.name;
+      card.themeKeyword = readThemeKeywords(t)[0] || t.keyword || '';
+    } else {
+      delete card.themeId; delete card.themeName; delete card.themeKeyword;   // 🌐 범용
+    }
+  }
 }
 
 /**
@@ -486,6 +594,7 @@ function fillRaceRoleSelects(card) {
   if (raceEl) raceEl.disabled = !canRace;
   // ⚥ 성별 — 기생과 **다른 축**이다 (DECISIONS #140). 비우면 컨셉에서 추론한다.
   fill('crop-card-sex-input', '🎲 컨셉에서 추론', Object.entries(CARD_SEXES), card.sex || '');
+  fillIdentitySelects(card);
   const immune = document.getElementById('crop-card-host-immune');
   if (immune) immune.checked = card.hostImmune === true;
   paintCycleInfo(card);
@@ -827,16 +936,30 @@ export async function saveCardCropSettings() {
     //    붙는지가 달라진다. 그래서 고쳤으면 **정산을 다시 태운다** (DECISIONS #131).
     //    🐛 태우지 않으면 "파종체가 아닌데 기생을 들고 있는" 카드가 남아 규칙 119가 깨진다.
     //       정산은 멱등하므로(규칙 76) 안 바뀐 카드에는 아무 일도 없다.
-    if (infoChanges.races !== undefined || infoChanges.sex !== undefined
-        || Object.prototype.hasOwnProperty.call(infoChanges, 'hostImmune')) {
-      const before = JSON.stringify((targetCard.skills && targetCard.skills[0]) || {});
-      const fixed = sanitizeAndClampCardData(targetCard);
+    //    ⚙️ 등급·속성·타입·소속·스탯도 같은 이유로 정산을 탄다 (DECISIONS #244).
+    if (touchesBalance(infoChanges)) {
+      const 전 = {
+        skill: JSON.stringify((targetCard.skills && targetCard.skills[0]) || {}),
+        cost: targetCard.cost, attack: targetCard.attack, defense: targetCard.defense, hp: targetCard.hp
+      };
+      // ⚠️ 등급이 바뀌면 캡이 바뀌므로 **새 등급으로** 정산해야 한다 — 안 넘기면 옛 등급의 캡을 쓴다
+      const fixed = sanitizeAndClampCardData(targetCard, targetCard.rarity);
       Object.assign(targetCard, fixed);
       Object.assign(activeCroppingCard, fixed);
-      const after = JSON.stringify((targetCard.skills && targetCard.skills[0]) || {});
-      if (before !== after) {
-        console.log('[Race] 종족·역할 변경으로 효과가 정산됐습니다:', { before, after });
-        alert('🧬 종족·역할을 바꿔서 이 카드의 효과가 규칙에 맞게 정산됐습니다.\n(그 역할이 들고 다닐 수 없는 효과는 떼입니다)');
+
+      // 🔇 조용히 바꾸지 않는다 — 무엇이 왜 달라졌는지 말한다 (규칙 71·196)
+      const 달라진것 = [];
+      for (const [k, 라벨] of [['cost', '코스트'], ['attack', '공격'], ['defense', '수비'], ['hp', '체력']]) {
+        if ((parseInt(전[k]) || 0) !== (parseInt(targetCard[k]) || 0)) {
+          달라진것.push(`${라벨} ${전[k]} → ${targetCard[k]}`);
+        }
+      }
+      const 효과바뀜 = 전.skill !== JSON.stringify((targetCard.skills && targetCard.skills[0]) || {});
+      if (효과바뀜) 달라진것.push('효과 일부가 규칙에 맞게 정산됨');
+      if (달라진것.length > 0) {
+        console.log('[카드 수정] 정산이 값을 맞췄습니다:', 달라진것);
+        alert(`⚖️ 규칙에 맞게 정산됐습니다:\n· ${달라진것.join('\n· ')}\n\n`
+          + '(등급 상한과 파워 예산이 마지막 말을 합니다)');
       }
     }
   }

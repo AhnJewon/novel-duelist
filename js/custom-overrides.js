@@ -11,6 +11,7 @@ import { escapeHtml } from './dom-utils.js';
 import { CARD_SEXES, describeSexForGate } from './card-sex.js';   // ⚥ 성별 표 (DECISIONS #140)
 import { gateFor } from './cycle-roles.js';   // 🔄 설명은 **활성 래퍼**를 따른다 (규칙 142 · DECISIONS #230)
 import { state } from './storage.js';         // 🧬 진화형·합체 재료 후보 = 보유 카드
+import { RARITY_STYLE } from './config.js';   // ⭐ 등급 목록은 표에서 (DECISIONS #244)
 
 /**
  * 🎛️ 연성소 세부 커스터마이즈 값 수집.
@@ -296,6 +297,13 @@ export function refreshExtendedForgeOptions() {
       + entries.map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join('');
     if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
   };
+
+  // ⭐ 등급 — 🐛 예전엔 `index.html`에 option 네 줄이 **손으로** 박혀 있었다 (DECISIONS #244).
+  //    등급을 하나 더해도 연성소에서는 못 고르는 죽은 UI가 된다 (규칙 92·168·285).
+  //    빈 값은 "AI 결정 / 가챠"다 — 연성소 선택칸의 규약(규칙 105)과 같다.
+  fill('forge-rarity',
+    Object.entries(RARITY_STYLE).map(([k, s]) => [k, s.name]),
+    '🎲 AI 결정 / 가챠');
 
   fill('custom-playstyle',
     Object.entries(ARCHETYPE_PLAYSTYLES).map(([k, p]) => [k, `${p.label} — ${p.short}`]),

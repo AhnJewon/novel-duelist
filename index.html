@@ -839,13 +839,10 @@
                 <span>희귀도 (Rarity)</span>
                 <span id="forge-rarity-resolved" class="text-[10px] font-normal text-slate-500"></span>
               </label>
-              <select id="forge-rarity" onchange="_updateForgePromptPreview()" class="w-full bg-[#191d33] border border-brand-border text-amber-300 text-xs font-bold rounded-xl px-3 py-2.5 outline-none cursor-pointer">
-                <option value="" selected>🎲 AI 결정 / 가챠</option>
-                <option value="common">COMMON</option>
-                <option value="rare">RARE</option>
-                <option value="epic">EPIC</option>
-                <option value="legendary">LEGENDARY (홀로그램)</option>
-              </select>
+              <!-- ⚠️ option을 손으로 적지 마세요 — `refreshExtendedForgeOptions()`가 `RARITY_STYLE`에서
+                   채웁니다 (규칙 92·168·285 · DECISIONS #244). 손으로 적으면 등급을 하나 더해도
+                   연성소에서는 못 고르는 죽은 UI가 됩니다. -->
+              <select id="forge-rarity" onchange="_updateForgePromptPreview()" class="w-full bg-[#191d33] border border-brand-border text-amber-300 text-xs font-bold rounded-xl px-3 py-2.5 outline-none cursor-pointer"></select>
             </div>
             <div class="space-y-1.5">
               <label class="text-xs font-bold text-slate-300 flex items-center justify-between">
@@ -1857,6 +1854,31 @@
               </label>
               <p id="crop-card-cycle-info" class="text-[9.5px] text-slate-500 leading-snug"></p>
               <p id="crop-card-race-warn" class="hidden text-[9.5px] text-amber-300 leading-snug"></p>
+
+              <!-- ⚙️ 정체 축 — 등급·속성·타입·소속 (DECISIONS #244).
+                   ⚠️ option을 여기 손으로 적지 마세요. card-cropper.js가 표에서 채웁니다
+                      (규칙 92·168·285 — 표에 항목을 더해도 못 고르는 죽은 UI가 됩니다). -->
+              <div class="pt-1 border-t border-slate-700/60 space-y-1.5">
+                <p class="text-[10.5px] font-bold text-slate-300">⚙️ 카드의 정체 <span class="text-slate-500 font-normal">— 바꾸면 저장할 때 규칙에 맞게 다시 정산됩니다</span></p>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <select id="crop-card-rarity-input" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"></select>
+                  <select id="crop-card-element-input" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"></select>
+                  <select id="crop-card-type-input" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"></select>
+                  <select id="crop-card-theme-input" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"></select>
+                </div>
+                <!-- 📊 스탯·코스트 — 등급 상한 안에서만 살아남습니다. 예산이 마지막 말을 합니다(규칙 34·91). -->
+                <div class="grid grid-cols-4 gap-1.5">
+                  <label class="text-[9.5px] text-slate-400">💎 코스트
+                    <input type="number" id="crop-card-cost-input" min="0" max="10" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-white outline-none"></label>
+                  <label class="text-[9.5px] text-slate-400">⚔️ 공격
+                    <input type="number" id="crop-card-attack-input" min="0" max="99" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-white outline-none"></label>
+                  <label class="text-[9.5px] text-slate-400">🛡️ 수비
+                    <input type="number" id="crop-card-defense-input" min="0" max="99" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-white outline-none"></label>
+                  <label class="text-[9.5px] text-slate-400">❤️ 체력
+                    <input type="number" id="crop-card-hp-input" min="0" max="199" class="w-full bg-[#191d33] border border-brand-border focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-white outline-none"></label>
+                </div>
+                <p id="crop-card-identity-hint" class="text-[9.5px] text-slate-500 leading-snug"></p>
+              </div>
             </div>
 
             <!-- 📐 리롤 이미지 비율 및 해상도 선택기 -->
