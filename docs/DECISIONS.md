@@ -11290,3 +11290,58 @@ discharge (archetypePair, perCharge) → 3 모이면 방출
   죽었다"가 되어 뒤 검사까지 못 돌았다 (규칙 114·253). `(rows[1] || {})`로 막았다.
 - 과약속 픽스처로 쓴 문장이 접속어 패턴(하고/하며/또한/및)에 **하나만** 걸려 검사가 헛돌았다.
   판정이 "접속어 세기"라는 거친 힌트라는 걸 픽스처가 몰랐다 (규칙 175).
+
+---
+
+## 243. ✍️ 이미 돌아간 마이그레이션은 정책을 바꿔도 되돌아오지 않는다
+
+유저가 `explainArchetype('태양폭풍')`을 다시 돌린 결과:
+
+```
+1/1  overload (과부하 충전)   archetypePair / perCharge
+```
+
+`stockpile + discharge`가 아니라 **`overload` 하나**다. 왜냐하면:
+
+1. #238이 "소비만 있는 카드군은 `overload`로 **옮긴다**"를 만들었고,
+2. 그 보수가 **부팅 때 돌면서 저장**했고(`repairArchetypeRecords`가 `saveArchetypesToStorage`를 부른다),
+3. 그 **뒤에** #240이 정책을 "짝을 붙인다"로 바꿨다.
+
+원래 의도(`discharge`)가 데이터에서 지워졌으므로 새 정책이 붙잡을 것이 없다.
+`demoteChargeAxes`가 보기에 `overload`는 **멀쩡한 생산자**라 고칠 이유가 없다.
+
+👉 **저장하는 마이그레이션은 한 번 돌면 되돌릴 수 없다.** 정책이 바뀔 여지가 있으면
+   ① 원래 값을 남기거나 ② 되돌리는 길을 함께 주거나 ③ 확신이 설 때까지 저장하지 마라.
+   #238은 셋 다 안 했다.
+
+### 고친 방법 — 일괄로 되돌리지 않고 **하나만 직접 정하는 길**
+
+`overload`를 일괄로 되돌리면 안 된다. `overload`는 #154가 **일부러 남긴** 닫힌 형태이고,
+그걸 고른 카드군까지 덮으면 유저가 고른 것을 지운다 (규칙 297). 그래서 규칙 300의 처방
+(`setSubKeywords`와 같은 모양)을 쓴다:
+
+```js
+setThemeCombos('태양폭풍의 잔영',
+  [{ action: 'stockpile' }, { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }])
+```
+
+```
+전: 1/1 overload (과부하 충전)
+후: 1/2 stockpile (충전 축적)  always/flat
+    2/2 discharge (충전 방출)  charged/perCharge
+```
+
+- 손으로 넣어도 **정제 규칙은 같다**: 모르는 액션은 버리고 콘솔에 남기며(규칙 196),
+  `demoteChargeAxes`를 지나 충전 경제가 성립하는지 확인한다.
+- **빈 배열이면 지운다** — 평평한 대표 하나로 돌아간다 (규칙 300).
+- 대표(평평한 필드)와 `synergy.type`도 첫째로 맞춘다 (규칙 206).
+- `{ persist: false }`를 둔다 (규칙 267 — 하네스가 그걸 쓴다).
+
+### 🐛 하네스 사고 둘
+
+- **`await`를 비동기 아닌 스위트에 썼다.** `function suiteMultiCombo()`에 `await`를 넣어
+  `battle-audit.js`가 통째로 `SyntaxError`가 났다 — 규칙 245가 말한 그것이다:
+  "검사가 빨갛다"가 아니라 **하네스가 안 뜬다**. 증상은 콘솔의 한 줄뿐이었다.
+- **존재 여부로만 감싼 검사는 구버전에서 통째로 건너뛴다.** `if (typeof ARS.setThemeCombos === 'function')`
+  안에만 넣었더니 fail-first가 **24/24 전부 통과**로 나왔다 — 아무것도 증명하지 못한다(규칙 175).
+  **없을 때 빨개지는 문**을 `if` 앞에 따로 두어야 한다.

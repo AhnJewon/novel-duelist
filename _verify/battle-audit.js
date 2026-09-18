@@ -5727,7 +5727,7 @@ async function suiteFreeVariables() {
 // ============================================================
 // 유저 지적: *"아니 하나 말고 여러 개 갖는 걸 허용하면 되잖아."*
 // 유저 결정: **조건이 맞는 것만** 터진다 (각 연계가 자기 발동조건을 갖는다).
-function suiteMultiCombo() {
+async function suiteMultiCombo() {
   const S = '다중 연계';
   if (typeof AI.readThemeCombos !== 'function') {
     check(S, '카드군 연계 목록 읽기가 노출된다', false, '없음 — 카드군이 연계를 하나만 가진다');
@@ -5877,6 +5877,48 @@ function suiteMultiCombo() {
       const 과한것 = ARS.explainArchetype('시험 뇌운단');
       check(S, '연계 수보다 많이 약속하면 짚어 준다',
         /⚠️/.test((과한것[0] || {})['설명문이 더 약속하나'] || ''), String((과한것[0] || {})['설명문이 더 약속하나']));
+    } finally {
+      state.archetypesList = (원래 || []).filter(a => !/^시험 /.test(a.name || ''));
+    }
+  }
+
+  // ⓓ-4 ✍️ **하나만 직접 정하는 길** (DECISIONS #243 · 규칙 300).
+  //      🐛 #238의 부팅 보수가 discharge → overload로 **저장**한 뒤에 #240이 정책을 바꿨다.
+  //         이미 돌아간 마이그레이션은 정책을 바꿔도 안 돌아온다 — 유저가 직접 고칠 길이 필요하다.
+  //      ⚠️ **없을 때 빨개지는 문을 먼저 둔다.** 존재 여부로만 감싸면 구버전에서 검사가
+  //         통째로 건너뛰어 fail-first가 "전부 통과"로 보인다 (규칙 175).
+  check(S, '연계를 손으로 정하는 길이 있다', typeof ARS.setThemeCombos === 'function',
+    '없음 — 이미 저장된 카드군을 유저가 되돌릴 수 없다');
+  if (typeof ARS.setThemeCombos === 'function') {
+    const 원래 = state.archetypesList;
+    try {
+      state.archetypesList = [{
+        id: 't_fix', name: '시험 방전군', keyword: '방전', element: 'lightning', elements: ['lightning'],
+        comboAction: 'overload', comboTrigger: 'archetypePair', comboScaling: 'perCharge',
+        comboScope: 'archetype', synergy: { type: 'overload', desc: '' }
+      }];
+      // ⚠️ 저장하지 않는다 (규칙 267) — 하네스가 영속 계층을 건드리면 안 된다
+      const out = await ARS.setThemeCombos('시험 방전군',
+        [{ action: 'stockpile' }, { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }],
+        { persist: false });
+      check(S, '손으로 두 연계를 넣을 수 있다',
+        Array.isArray(out) && out.length === 2 && out[0].action === 'stockpile', JSON.stringify(out));
+      check(S, '대표(평평한 필드)도 첫째로 맞춰진다 (규칙 206)',
+        state.archetypesList[0].comboAction === 'stockpile'
+          && state.archetypesList[0].synergy.type === 'stockpile',
+        JSON.stringify({ a: state.archetypesList[0].comboAction, s: state.archetypesList[0].synergy.type }));
+      // 모르는 액션은 버린다 (규칙 196 — 콘솔에 남긴다)
+      const 걸러짐 = await ARS.setThemeCombos('시험 방전군',
+        [{ action: 'stockpile' }, { action: '없는연계' }], { persist: false });
+      check(S, '모르는 연계는 버린다', 걸러짐.length === 1 && 걸러짐[0].action === 'stockpile',
+        JSON.stringify(걸러짐));
+      // 빈 배열이면 지운다 — 대표 하나로 돌아간다 (규칙 300)
+      const 지움 = await ARS.setThemeCombos('시험 방전군', [], { persist: false });
+      check(S, '빈 배열이면 목록을 지운다 (대표 하나로)',
+        !state.archetypesList[0].combos && 지움.length === 1, JSON.stringify(지움));
+      // 없는 카드군은 조용히 만들지 않는다
+      check(S, '없는 카드군은 만들지 않는다',
+        (await ARS.setThemeCombos('없는카드군xyz', [{ action: 'draw' }], { persist: false })) === null);
     } finally {
       state.archetypesList = (원래 || []).filter(a => !/^시험 /.test(a.name || ''));
     }

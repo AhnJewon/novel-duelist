@@ -1106,6 +1106,66 @@ export async function setSubKeywords(nameOrId, list = [], { persist = true } = {
 }
 
 /**
+ * 🎭 **한 카드군의 연계를 직접 정한다** (DECISIONS #243).
+ *
+ * 유저 신고: `explainArchetype('태양폭풍')`이 `1/1 overload`로 나온다.
+ * 🐛 #238의 부팅 보수가 `discharge` → `overload`로 바꿔 **저장**한 뒤에 #240이 정책을
+ *    "짝을 붙인다"로 바꿨다. 이미 돌아간 마이그레이션은 정책을 바꿔도 **되돌아오지 않는다** —
+ *    원래 의도(`discharge`)가 데이터에서 지워졌기 때문이다.
+ *
+ * ⚠️ 그렇다고 `overload`를 일괄로 되돌리면 안 된다. `overload`는 #154가 **일부러 남긴**
+ *    닫힌 형태이고, 그걸 고른 카드군까지 덮으면 유저가 고른 것을 지운다(규칙 297).
+ *    그래서 **하나만 직접 정하는 길**을 연다 — `setSubKeywords`와 같은 처방(규칙 300).
+ *
+ * ⚠️ 손으로 넣어도 **정제 규칙은 같다**: 모르는 액션은 버리고(규칙 196으로 콘솔에 남긴다),
+ *    충전 경제가 성립하는지 `demoteChargeAxes`를 지난다.
+ * ⚠️ 빈 배열이면 **지운다** — 평평한 대표 하나로 돌아간다.
+ * ⚠️ 쓰기가 있으니 `{ persist: false }`를 함께 둔다 (규칙 267 — 하네스가 그걸 쓴다).
+ *
+ * @example setThemeCombos('태양폭풍의 잔영', [{ action:'stockpile' }, { action:'discharge', trigger:'charged', scaling:'perCharge' }])
+ */
+export async function setThemeCombos(nameOrId, list = [], { persist = true } = {}) {
+  const a = (state.archetypesList || []).find(x => x.id === nameOrId || x.name === nameOrId)
+    || (state.archetypesList || []).find(x => String(x.name || '').includes(nameOrId));
+  if (!a) {
+    console.warn(`[카드군] 🎭 "${nameOrId}" 카드군을 찾지 못했습니다. 있는 것: `
+      + (state.archetypesList || []).map(x => x.name).join(', '));
+    return null;
+  }
+
+  const raw = Array.isArray(list) ? list : [];
+  const 버려진 = [];
+  const 정제 = raw.map(c => {
+    const 원본 = typeof c === 'string' ? c : (c && c.action);
+    const action = normalizeComboAction(원본);
+    if (!action) { 버려진.push(String(원본)); return null; }
+    return { action, trigger: c && c.trigger, scaling: c && c.scaling };
+  }).filter(Boolean);
+  if (버려진.length) console.warn(`[카드군] 🎭 모르는 연계라 버렸습니다: ${버려진.join(', ')}`);
+
+  if (정제.length === 0) {
+    delete a.combos;                                   // 평평한 대표 하나로 되돌린다
+    if (persist) await saveArchetypesToStorage();
+    console.info(`[카드군] 🎭 [${a.name}]의 연계 목록을 지웠습니다 (대표 "${a.comboAction}" 하나만 남습니다).`);
+    return readThemeCombos(a);
+  }
+
+  // 충전 경제가 성립하는지 확인하고 필요하면 고친다 — 손으로 넣어도 관문은 같다
+  const fixed = demoteChargeAxes({ ...a, combos: 정제 });
+  if (fixed.demoted) console.info(`[카드군] ⚡ ${a.name}: ${fixed.demoted}`);
+  a.combos = fixed.combos;
+  a.comboAction = fixed.comboAction;                   // 대표는 늘 첫째 (규칙 206)
+  a.comboTrigger = fixed.comboTrigger;
+  a.comboScaling = fixed.comboScaling;
+  if (a.synergy) a.synergy.type = fixed.comboAction;
+
+  if (persist) await saveArchetypesToStorage();
+  console.info(`[카드군] 🎭 [${a.name}]의 연계: `
+    + fixed.combos.map(c => `${c.action}(${c.trigger}/${c.scaling})`).join(' + '));
+  return fixed.combos;
+}
+
+/**
  * 🔧 **옛 카드군에 하위 키워드를 붙인다** (DECISIONS #201·#202).
  *
  * 하위 키워드는 나중에 생겼다(#199). 이미 저장된 카드군은 `subKeywords`가 없어서
