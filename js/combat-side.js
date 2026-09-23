@@ -301,6 +301,7 @@ export function refreshMinions(side) {
     //    행동 가능 여부는 blockedBy(기절)와 소환 후유증만 본다.
     const summonSick = Number.isFinite(m.summonedTurn) && m.summonedTurn >= state.turnCount;
     m.canAttack = !m.blockedBy && !summonSick;
+    m.activatedUsed = 0;   // ⚡ 기동 횟수는 **내 턴마다** 되돌아온다 (DECISIONS #260)
   });
 }
 

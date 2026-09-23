@@ -149,6 +149,7 @@ export function knownSkillFields() {
     'elementShiftTo',    // 🎨 바꿀 속성 (그 효과의 값 — DECISIONS #236)
     'passiveEffect',     // 🏛️ 건축물 패시브 ('aura'는 이 안에 들어간다)
     'flavorText', 'isVanilla', 'activationCost',
+    'activated',         // ⚡ 기동 효과 — 전장에서 눌러 쓰는 두 번째 효과 (DECISIONS #260)
     'bodyStatus',        // 💫 본체 지정 상태이상 옵트인
     // 🏷️ LLM이 함께 반환하는 무해한 메타/참조 필드 (불필요한 재요청 방지)
     'effectType', 'value', 'element', 'target', 'power', 'type', 'buff', 'duration', 'scope', 'keywords',
@@ -712,6 +713,109 @@ export function statPower(cardData) {
  * 카드의 파워 수지를 계산한다. (진단용 — 아무것도 변경하지 않음)
  * @returns { affordable, effectPower, statPower, used, balance, overBudget, effects, illegal }
  */
+// ============================================================
+// ⚡ 기동 효과 (Activated Ability) — DECISIONS #260
+// ------------------------------------------------------------
+// 유저: *"지금 효과는 전부 등장할 때만 발동하잖아? 필드에 있을 때 한 턴에 한 번 혹은 여러 번
+//        적용하거나 아니면 코스트(손패 버리기·필드 카드 제물·소환수 제물·본체 체력 희생)로 하면 안 됨?"*
+//       *"기동을 하게 하고 횟수는 효과의 성능 정도에 따르게 해. 기본은 그냥 한 번, 좋은 거면 한 번 할 때
+//        코스트 내게 하고, 대신 코스트 낸다고 무한히 하게 하면 아닌 것 같아 — 무한 콤보가 생길 수 있으니까."*
+//
+// 모양: `skill.activated = { name, <효과 필드>, activationCost }`. 전장에 선 몸(소환수·건축물)만 갖는다.
+// 횟수는 **저장하지 않고 효과의 파워에서 유도한다**(규칙 26) — 표가 바뀌면 같이 움직인다.
+// ============================================================
+export const ACTIVATED_RULES = {
+  // 🔒 한 턴 최대 횟수. **비용을 내도 넘지 못한다** — 유저가 짚은 무한 콤보의 문이다.
+  maxUses: 2,
+  // "가벼운 효과"면 한 턴 2번: 효과가 **하나**이고 그 크기가 1단위의 이 비율 이하(피해 5 · 방어막/회복 4 · 약화 1).
+  //    🐛 처음엔 파워(`activatedRawPower`)로 쟀다 — 그런데 효과 파워는 **1단위가 바닥**이라 피해 2와 피해 10이
+  //       똑같이 1이었다. 그 잣대로는 아무것도 가볍지 않거나(문턱 < 1), 피해 10이 한 턴 2번(문턱 1)이 됐다.
+  //       그래서 반올림 전 크기(`EFFECT_MAGNITUDE`의 read/perUnit)로 잰다.
+  lightRatio: 0.5,
+  // 이 파워를 넘으면 "좋은 효과"라 **비용이 필수**다. (피해 15쯤)
+  strongPower: 1.5,
+  // 좋은 효과인데 비용이 없으면 붙일 기본 비용 — 네 타입 누구나 치를 수 있는 가장 가벼운 것
+  defaultCost: 'payHp',
+  // 💰 예산: 한 번의 파워 × 횟수 × **전장에서 쓸 수 있는 기대 턴 수**. 소환수는 맞아 죽고 소환된
+  //    턴에는 못 쓰므로 짧고, 건축물은 공격으로 못 부순다(#174)라 길다. ⚠️ 실측값이 아니다.
+  expectedTurns: { unit: 1.5, structure: 2.5 }
+};
+
+/**
+ * 반복하면 판이 무너지는 효과는 기동에 담지 않는다 — 한 턴 2번이라도 **몸이 늘거나 덱이 빠지는** 것은
+ * 다음 턴의 기동 횟수를 늘려 사실상 무한이 된다(유저가 걱정한 그 콤보).
+ */
+const ACTIVATED_BANNED = new Set(['passiveEffect', 'aura', 'trapTrigger', 'directAttack', 'isAoeSpell',
+  'fuseSummon', 'evolve', 'summonToken', 'searchDeck', 'doubleCastNext', 'invulnerableTurns']);
+
+/** 효과 하나의 파워 — `evaluateCardPower`·정산이 **같은 식**을 쓴다(아래 두 곳 모두 이걸 부른다). */
+function skillEffectPower(skill) {
+  const effects = listActiveEffects(skill || {});
+  const TARGET_SCALED = new Set(['damage', 'heal', 'statusEffect', 'multiHit', 'lifestealPercent']);
+  const tMult = targetCostMultiplier(skill), hMult = hpTargetCostMultiplier(skill), dMult = damageTargetCostMultiplier(skill);
+  return effects.reduce((sum, e) => {
+    let c = e.cost;
+    if (TARGET_SCALED.has(e.key)) c *= tMult;
+    if (e.key === 'heal') c *= hMult;
+    if (e.key === 'damage' || e.key === 'multiHit') c *= dMult;
+    return sum + c;
+  }, 0);
+}
+
+/** 비용을 빼기 **전** 기동 효과 한 번의 파워 — 횟수·비용 필수 판정의 잣대 */
+export function activatedRawPower(act) {
+  return act ? skillEffectPower(act) : 0;
+}
+
+/** ⚡ 한 턴에 몇 번 쓸 수 있나 — 가벼우면 2, 아니면 1. 상한은 `maxUses`. */
+export function activatedUsesPerTurn(act) {
+  if (!act) return 0;
+  return Math.min(ACTIVATED_RULES.maxUses, isLightActivated(act) ? 2 : 1);
+}
+
+/** 가벼운 기동인가 — 효과 하나 · 크기형 효과 · 반올림 전 크기가 `lightRatio` 이하 · 비용 없음 */
+export function isLightActivated(act) {
+  if (!act || readActivationCost(act) !== 'none') return false;   // 비용을 무는 것은 "좋은 효과"다
+  const effects = listActiveEffects(act);
+  if (effects.length !== 1) return false;
+  const mag = EFFECT_MAGNITUDE[effects[0].key];
+  return !!mag && mag.read(act) / mag.perUnit <= ACTIVATED_RULES.lightRatio;
+}
+
+/** 💰 기동 효과가 카드 예산에서 먹는 값 */
+export function activatedBudgetPower(skill, cardType = 'unit') {
+  const act = skill && skill.activated;
+  if (!act) return 0;
+  const turns = ACTIVATED_RULES.expectedTurns[cardType];
+  if (!turns) return 0;   // 몸이 없는 카드(마법·함정)는 기동이 없다 — 정산이 뗀다
+  return activatedRawPower(act) * activationDiscount(act) * activatedUsesPerTurn(act) * turns;
+}
+
+/**
+ * ⚡ 기동 효과 정제 — 멱등하다(규칙 76). 못 쓰는 것이면 `null`(떼라는 뜻).
+ *   · 몸이 없는 카드(마법·함정)는 기동이 없다 — 전장에 남지 않는다
+ *   · 반복하면 판이 무너지는 효과는 뗀다(`ACTIVATED_BANNED`)
+ *   · 모르는 키·중첩 기동은 뗀다
+ *   · 좋은 효과(`strongPower` 초과)인데 비용이 없으면 기본 비용을 붙인다 — 유저 규칙
+ */
+export function sanitizeActivated(act, cardType = 'unit') {
+  if (!act || typeof act !== 'object') return null;
+  if (cardType !== 'unit' && cardType !== 'structure') return null;
+  const known = knownSkillFields();
+  const out = {};
+  for (const [k, v] of Object.entries(act)) {
+    if (k === 'activated' || ACTIVATED_BANNED.has(k) || !known.has(k)) continue;
+    out[k] = v;
+  }
+  if (out.activationCost !== undefined && !isActivationCost(out.activationCost)) delete out.activationCost;
+  if (listActiveEffects(out).length === 0) return null;
+  if (activatedRawPower(out) > ACTIVATED_RULES.strongPower && readActivationCost(out) === 'none') {
+    out.activationCost = ACTIVATED_RULES.defaultCost;
+  }
+  if (!out.name) out.name = '기동';
+  return out;
+}
+
 export function evaluateCardPower(cardData) {
   const rarity = (cardData && RARITY_POWER[cardData.rarity]) ? cardData.rarity : 'common';
   const cardType = (cardData && cardData.cardType) || 'unit';   // 타입별 예산 배수용
@@ -745,7 +849,8 @@ export function evaluateCardPower(cardData) {
     if (e.key === 'heal') c *= hMult;
     if (e.key === 'damage' || e.key === 'multiHit') c *= dMult;
     return sum + c;
-  }, 0) * aMult;
+  }, 0) * aMult
+    + activatedBudgetPower(skill, cardType);   // ⚡ 기동 효과 (DECISIONS #260) — 정산과 같은 함수
   // 🔩 합체 재료 할인 (DECISIONS #180) — 재료 한 장마다 **카드 한 장 + 전장 한 자리**를 치른다.
   //    ⚠️ 활성 비용(#158)과 달리 **스탯에도** 곱한다: 합체체는 "여러 장을 바쳐 세우는 몸"이라
   //       몸 자체가 보상이다. 여기서 스탯을 할인하지 않으면 재료 요구가 순수한 손해가 된다.
@@ -873,6 +978,12 @@ export function enforcePowerBudget(cardData, skill) {
   //    ⚠️ 여기에 타입 예외를 다시 추가하고 싶어지면, 먼저 TYPE_POWER 쪽이
   //       잘못된 게 아닌지 보세요. 예외는 거의 항상 예산 모델의 오류 신호입니다.
   const cardType = cardData.cardType || 'unit';
+  // ⚡ 기동 효과 정제 (DECISIONS #260) — 예산을 재기 **전에** 한다. 못 쓰는 기동(마법·함정의 것, 반복 금지 효과뿐인 것)이
+  //    예산을 먹고 나서 떼이면 카드가 이유 없이 비싸진다. 멱등하다.
+  if (out.activated !== undefined) {
+    const 기동 = sanitizeActivated(out.activated, cardType);
+    if (기동) out.activated = 기동; else delete out.activated;
+  }
   for (const e of listActiveEffects(out)) {
     if (rarityRank(e.minRarity) > rarityRank(rarity)) {
       clearEffect(e.key);
@@ -894,7 +1005,8 @@ export function enforcePowerBudget(cardData, skill) {
       if (e.key === 'heal') c *= h;      // ❤️ 본체 회복이 소환수 회복보다 비싸다
       if (e.key === 'damage' || e.key === 'multiHit') c *= d;   // 💥 본체 직격이 더 비싸다
       return s + c;
-    }, 0) + statPower({ ...cardData, attack: atk, hp, defense: def });
+    }, 0) + activatedBudgetPower(out, cardType)   // ⚡ 기동 효과 (#260) — evaluateCardPower와 같은 함수
+      + statPower({ ...cardData, attack: atk, hp, defense: def });
   };
 
   // 💎 코스트가 **미리 정해진** 카드인가 (덱 커브에서 굴려 LLM에 넘긴 값).
@@ -1075,7 +1187,8 @@ export function enforcePowerBudget(cardData, skill) {
   //      🐛 세는 바람에 효과 0인 함정이 "효과 1개"로 통과했고,
   //         설명문이 "조건 충족 시 발동합니다."만 남았다 — 터져도 아무 일이 없다.
   const realEffects = listActiveEffects(out).filter(e => e.key !== 'trapTrigger');
-  if (realEffects.length === 0) {
+  // ⚡ 기동 효과만 가진 소환수는 바닐라가 아니다 (DECISIONS #260) — 효과가 있다, 전장에서 쓸 뿐이다
+  if (realEffects.length === 0 && !out.activated) {
     if (cardType === 'unit') {
       // 효과가 없으면 바닐라다. 여기서 피해 효과를 **지어내지 않는다** — 예산 정산 뒤 효과를 되살리면
       // 검사를 통과한 뒤 카드가 조용히 예산을 넘기고(규칙 35), 모든 소환수가 "피해 N" 카드로 균질화된다(#85).
@@ -1298,13 +1411,26 @@ export function describeSkillFromData(skill = {}, cardType = 'unit') {
   //       건축물들의 효과가 계속 매 턴마다 들어가는지 확인하고 싶어."* — 확인해 보니
   //       매 턴이 아니라 **깔 때 한 번**인데, 카드에는 언제인지가 한 글자도 없었다.
   //       건축물은 전장에 계속 남으므로 시점을 안 적으면 지속 효과로 읽힌다(규칙 24·82).
+  // ⚡ 기동 효과는 **따로 한 문장**이다 (DECISIONS #260) — 섞으면 등장 효과인지 누를 때인지 안 읽힌다.
+  //    횟수는 저장하지 않고 파워에서 유도하므로 문구도 그 함수를 읽는다(규칙 26).
+  const 기동문 = describeActivatedPart(skill, cardType);
+  if (parts.length === 0 && 기동문) return flavorRewrite(기동문);
   if (cardType === 'structure' && 즉발끝 > 0) {
     const 즉발 = parts.slice(0, 즉발끝).join(' · ');
     const 지속 = parts.slice(즉발끝).join(' · ');
     return flavorRewrite((costPrefix ? costPrefix + ' ' : '')
-      + `건립 시 ${즉발}` + (지속 ? ` · ${지속}` : '') + '.');
+      + `건립 시 ${즉발}` + (지속 ? ` · ${지속}` : '') + '.' + (기동문 ? ` ${기동문}` : ''));
   }
-  return flavorRewrite((costPrefix ? costPrefix + ' ' : '') + parts.join(' · ') + '.');
+  return flavorRewrite((costPrefix ? costPrefix + ' ' : '') + parts.join(' · ') + '.' + (기동문 ? ` ${기동문}` : ''));
+}
+
+/** ⚡ "기동(턴 1회) [비용: 내 체력 6]: 적 1체에게 5 피해." — 없으면 빈 문자열 */
+function describeActivatedPart(skill, cardType) {
+  const act = skill && skill.activated;
+  if (!act || (cardType !== 'unit' && cardType !== 'structure')) return '';
+  const 본문 = describeSkillFromData({ ...act, activated: undefined }, 'unit');   // 'unit' — "건립 시"가 붙지 않게
+  if (!본문 || 본문 === '.') return '';
+  return `⚡ 기동(턴 ${activatedUsesPerTurn(act)}회): ${본문}`;
 }
 
 // ============================================================

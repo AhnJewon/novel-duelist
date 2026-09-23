@@ -3017,6 +3017,121 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// ⚡ 기동 효과 — 전장의 몸이 눌러 쓰는 두 번째 효과 (DECISIONS #260)
+// ------------------------------------------------------------
+// 유저: "기동을 하게 하고 횟수는 효과의 성능 정도에 따르게 해. 기본은 그냥 한 번, 좋은 거면 한 번 할 때
+//        코스트 내게 하고, 대신 코스트 낸다고 무한히 하게 하면 아닌 것 같아 — 무한 콤보가 생길 수 있으니까."
+// ============================================================
+async function suiteActivatedAbility() {
+  const S = '기동 효과';
+  check(S, '엔진이 activateAbility·canActivate를 노출한다',
+    typeof BE.activateAbility === 'function' && typeof BE.canActivate === 'function');
+  check(S, 'config가 기동 규칙을 노출한다',
+    typeof CFG.sanitizeActivated === 'function' && typeof CFG.activatedUsesPerTurn === 'function' && !!CFG.ACTIVATED_RULES);
+  if (typeof BE.activateAbility !== 'function' || typeof CFG.sanitizeActivated !== 'function') return;
+
+  // ① 정제 — 몸이 없는 카드는 없다 · 반복 금지 효과는 뗀다 · 좋은 효과는 비용이 붙는다 · 멱등
+  const 카드 = (act, cardType = 'unit') => ({ name: '기동 검사', cardType, rarity: 'rare', cost: 4, attack: 4, hp: 12, defense: 1,
+    skills: [{ name: '함성', damage: 3, targetSide: 'foe', activated: act }] });
+  const 기동 = (c) => c.skills[0].activated;
+  check(S, '정제: 마법·함정은 기동을 갖지 않는다 (전장에 남지 않는다)',
+    !기동(CFG.sanitizeAndClampCardData(카드({ damage: 4, targetSide: 'foe' }, 'spell')))
+      && !기동(CFG.sanitizeAndClampCardData(카드({ damage: 4, targetSide: 'foe' }, 'trap'))));
+  check(S, '정제: 반복하면 판이 무너지는 효과(토큰·서치·진화)는 기동에 못 담는다',
+    !기동(CFG.sanitizeAndClampCardData(카드({ summonToken: 1 })))
+      && !기동(CFG.sanitizeAndClampCardData(카드({ searchDeck: 1 })))
+      && !기동(CFG.sanitizeAndClampCardData(카드({ evolve: 1 }))));
+  const 강한 = CFG.sanitizeAndClampCardData(카드({ damage: 18, targetSide: 'foe' }));
+  check(S, '정제: 좋은 효과(파워가 문턱 초과)인데 비용이 없으면 기본 비용이 붙는다',
+    기동(강한) && 기동(강한).activationCost === CFG.ACTIVATED_RULES.defaultCost, JSON.stringify(기동(강한)));
+  const 두번 = CFG.sanitizeAndClampCardData(JSON.parse(JSON.stringify(강한)));
+  check(S, '정제: 멱등하다 (규칙 76)', JSON.stringify(두번.skills[0]) === JSON.stringify(강한.skills[0]) && 두번.cost === 강한.cost);
+  const 기동만 = CFG.sanitizeAndClampCardData({ ...카드({ shield: 3 }), skills: [{ name: '함성', activated: { shield: 3 } }] });
+  check(S, '정제: 기동만 가진 소환수는 바닐라가 아니다', !기동만.skills[0].isVanilla && !!기동(기동만), JSON.stringify(기동만.skills[0]));
+
+  // ② 횟수 — 효과의 크기에 따른다 · 상한은 비용과 무관하다
+  const U = CFG.activatedUsesPerTurn;
+  check(S, '횟수: 가벼운 효과(피해 4)는 한 턴 2번', U({ damage: 4, targetSide: 'foe' }) === 2);
+  check(S, '횟수: 기본(피해 10)은 한 턴 1번', U({ damage: 10, targetSide: 'foe' }) === 1);
+  check(S, '횟수: 비용을 무는 효과는 가벼워도 1번 ("좋은 것"은 한 번 할 때마다 비용)',
+    U({ damage: 4, targetSide: 'foe', activationCost: 'discardHand' }) === 1);
+  check(S, '횟수: 어떤 경우도 상한을 넘지 않는다',
+    [{ damage: 1 }, { shield: 1 }, { damage: 30, activationCost: 'payHp' }].every(a => U(a) <= CFG.ACTIVATED_RULES.maxUses));
+
+  // ③ 예산 — 기동은 값을 먹는다 · 건축물(부서지지 않는다)이 소환수보다 더 먹는다
+  const 맨 = CFG.evaluateCardPower(카드(null)).effectPower;
+  const 기동유닛 = CFG.evaluateCardPower(카드({ damage: 10, targetSide: 'foe' })).effectPower;
+  const 기동건물 = CFG.evaluateCardPower(카드({ damage: 10, targetSide: 'foe' }, 'structure')).effectPower;
+  check(S, '예산: 기동 효과가 카드 파워에 더해진다', 기동유닛 > 맨, `맨 ${맨} / 기동 ${기동유닛}`);
+  check(S, '예산: 건축물의 기동이 소환수의 것보다 비싸다 (전장에 더 오래 남는다)', 기동건물 > 기동유닛, `소환수 ${기동유닛} / 건축물 ${기동건물}`);
+
+  // ④ 엔진 — 쓰고, 횟수를 세고, 다음 턴에 되돌아온다
+  const 몸 = (act, over = {}) => minion({ name: '기동병', instanceId: 'act#1', summonedTurn: 1,
+    skills: [{ name: '함성', activated: act }], ...over });
+  const 판 = (m, extra = {}) => {
+    resetBoard({ playerMinions: [m], ...extra });
+    BE.__test.sides().boss.shield = 0;
+    state.turnCount = 5;
+    return BE.__test.sides();
+  };
+  let s = 판(몸({ name: '찌르기', damage: 4, targetSide: 'foe' }));
+  const 전 = s.boss.hp;
+  const r1 = BE.activateAbility(s.player, 0), r2 = BE.activateAbility(s.player, 0), r3 = BE.activateAbility(s.player, 0);
+  check(S, '엔진: 가벼운 기동은 두 번 쓰이고 세 번째는 막힌다', r1 && r2 && !r3 && s.boss.hp === 전 - 8,
+    `${r1}/${r2}/${r3} 보스 ${전} → ${s.boss.hp}`);
+  refreshMinions(s.player);
+  check(S, '엔진: 내 턴이 돌아오면 횟수가 되돌아온다', BE.activateAbility(s.player, 0) === true);
+
+  s = 판(몸({ damage: 4, targetSide: 'foe' }, { summonedTurn: 5 }));
+  check(S, '엔진: 소환된 턴에는 못 쓴다 (공격과 같은 문)', BE.activateAbility(s.player, 0) === false);
+  s = 판(몸({ damage: 4, targetSide: 'foe' }, { blockedBy: 'stun' }));
+  check(S, '엔진: 기절(행동 불가)이면 못 쓴다', BE.activateAbility(s.player, 0) === false);
+  s = 판(몸({ damage: 4, targetSide: 'foe' }, { cardType: 'structure', attack: 0, disabled: true }));
+  check(S, '엔진: 무효화된 필드는 못 쓴다', BE.activateAbility(s.player, 0) === false);
+
+  // ⑤ 비용 — 못 치르면 횟수를 먹지 않는다 · 치르고 쓴다 · 비용을 내도 상한은 그대로 · 자기 자신은 제물이 아니다
+  s = 판(몸({ damage: 12, targetSide: 'foe', activationCost: 'discardHand' }));
+  s.player.hand = [];
+  const 못냄 = BE.activateAbility(s.player, 0);
+  check(S, '비용: 못 치르면 불발하고 횟수를 먹지 않는다', !못냄 && !(s.player.minions[0].activatedUsed > 0));
+  s = 판(몸({ damage: 12, targetSide: 'foe', activationCost: 'payHp' }));
+  s.player.hp = 50;
+  const 냄 = BE.activateAbility(s.player, 0);
+  const 또 = BE.activateAbility(s.player, 0);
+  check(S, '비용: 체력을 치르고 쓴다', 냄 && s.player.hp === 50 - (BR.PAY_HP_COST || 6), `체력 ${s.player.hp}`);
+  check(S, '비용: 비용을 또 낼 수 있어도 상한을 넘지 못한다 (무한 콤보 금지)', !또 && s.player.hp === 50 - (BR.PAY_HP_COST || 6));
+  s = 판(몸({ damage: 12, targetSide: 'foe', activationCost: 'sacrificeMinion' }, { attack: 1, currentHp: 1 }));
+  s.player.minions.push(minion({ name: '동료', attack: 9, currentHp: 30 }));
+  BE.activateAbility(s.player, 0);
+  check(S, '비용: 제물 비용은 기동하는 자신을 바치지 않는다',
+    s.player.minions.some(m => m.name === '기동병') && !s.player.minions.some(m => m.name === '동료'),
+    s.player.minions.map(m => m.name).join(','));
+
+  // ⑥ 상대도 같은 파이프 (금지사항 14)
+  resetBoard({ bossMinions: [minion({ name: '적 기동병', summonedTurn: 1, skills: [{ name: 'x', activated: { damage: 4, targetSide: 'foe' } }] })] });
+  state.turnCount = 5;
+  const 내전 = BE.__test.sides().player.hp;
+  BE.__test.sides().player.shield = 0;
+  const 상대 = await BE.applyFoeAction({ kind: 'activate', slotIdx: 0 });
+  check(S, '상대: applyFoeAction({kind:"activate"})로 같은 해결 지점을 지난다',
+    상대 === true && BE.__test.sides().player.hp === 내전 - 4, `${상대} / 내 체력 ${내전} → ${BE.__test.sides().player.hp}`);
+
+  // ⑦ 화면 — 내 칸에는 버튼, 상대 칸에는 표시 · 설명문은 따로 한 문장
+  s = 판(몸({ name: '찌르기', damage: 4, targetSide: 'foe' }), { bossMinions: [minion({ name: '적 기동병', skills: [{ activated: { shield: 3 } }] })] });
+  BE.renderBattleUI && BE.renderBattleUI();
+  check(S, '화면: 내 칸에 기동 버튼이 있다', !!document.querySelector('[data-activate-slot="0"]'));
+  check(S, '화면: 상대 칸에도 기동 표시가 있다 (규칙 341)',
+    [...document.querySelectorAll('#boss-minions-field *')].some(e => /⚡\d\/\d/.test(e.textContent || '')));
+  const 문구 = CFG.describeSkillFromData({ damage: 3, targetSide: 'foe', activated: { damage: 4, targetSide: 'foe' } }, 'unit');
+  check(S, '설명문: 기동은 따로 한 문장이고 횟수를 말한다', /⚡ 기동\(턴 2회\): 적 1체에게 4 피해/.test(문구), 문구);
+  const 건물문구 = CFG.describeSkillFromData({ damage: 3, targetSide: 'foe', activated: { shield: 3 } }, 'structure');
+  check(S, '설명문: 건축물의 기동에는 "건립 시"가 붙지 않는다', /기동\(턴 \d회\): 본체 방어막/.test(건물문구) && !/기동\(턴 \d회\): 건립 시/.test(건물문구), 건물문구);
+  // PvP — 내 기동은 상대 화면으로 간다
+  const src = await fetch('/js/battle-engine.js', { cache: 'reload' }).then(r => r.text()).catch(() => '');
+  check(S, 'PvP: 내 기동을 상대에게 보낸다', /sendPvpAction\(\{ kind: 'activate', slotIdx \}\)/.test(src));
+}
+
+// ============================================================
 // 💰 비용 확장 — 필드 카드 제물 · 본체 체력 희생 (DECISIONS #259)
 // ------------------------------------------------------------
 // 유저: "코스트 예를 들면 손패 버리기 · 필드 카드 제물 · 소환수 제물 · 본체 체력 희생 같은 걸로"
@@ -8648,7 +8763,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['비용 확장', suiteActivationCostsMore], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['기동 효과', suiteActivatedAbility], ['비용 확장', suiteActivationCostsMore], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

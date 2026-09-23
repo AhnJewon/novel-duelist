@@ -77,6 +77,8 @@ const SKILL_BADGE_SPECS = [
   { key: 'invulnerable', tone: 'yellow', when: s => s.invulnerableTurns > 0, label: s => `🛡️ ${s.invulnerableTurns}턴 무적` },
   // 🌵 가시 반사 — 카드가 걸 수 있게 열렸다 (DECISIONS #237). 화면에 보여야 덱을 짤 때 셀 수 있다(규칙 71)
   { key: 'thorns', tone: 'cyan', when: s => s.thornsPercent > 0, label: s => `🌵 ${Math.round(s.thornsPercent * 100)}% 반사` },
+  // ⚡ 기동 효과 — 전장에서 눌러 쓰는 두 번째 효과 (DECISIONS #260). 등장 효과와 따로 보여야 한다(규칙 71)
+  { key: 'activated', tone: 'yellow', when: s => !!s.activated, label: s => `⚡ 기동${s.activated.activationCost && s.activated.activationCost !== 'none' ? ' (비용)' : ''}` },
   { key: 'execute', tone: 'execute', when: s => s.executeThreshold > 0, label: s => `💀 ${Math.round(s.executeThreshold * 100)}%이하 처형` },
   // 🐛 아래는 **규칙을 바꾸는 키워드인데 카드에 표시가 없었다.**
   //    설명문에만 적혀 있어서 한눈에 알 수 없었다. 전장이 곧 방벽이 된

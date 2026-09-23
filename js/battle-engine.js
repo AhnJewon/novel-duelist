@@ -1,6 +1,7 @@
 // battle-engine.js - 정통 카드 배틀 엔진 (소환수 / 주문 / 건축물 & 보스 멀티액션)
 
-import { ELEMENT_CONFIG, PLAYER_BASE_HP, BOSS_ADD_RARITY, RARITY_BALANCE_CAPS, sanitizeAndClampCardData } from './config.js';
+import { ELEMENT_CONFIG, PLAYER_BASE_HP, BOSS_ADD_RARITY, RARITY_BALANCE_CAPS, sanitizeAndClampCardData, activatedUsesPerTurn, describeSkillFromData } from './config.js';
+import { canPayActivation, describeActivationCost } from './activation-cost.js';   // ⚡ 기동 비용 관문 (DECISIONS #260)
 import { audio } from './audio.js';
 import { BLANK_ART } from './card-art.js';   // 🖼️ 요청 없는 투명 1×1 (DECISIONS #224)
 import { state } from './storage.js';
@@ -839,6 +840,7 @@ export function renderBattleUI() {
         // 상대 전장 카드도 상세를 볼 수 있어야 판단이 선다
         // (필드에 나와 있는 카드는 이미 공개된 정보다 — 손패와 다르다)
         attachCardDetail(bmEl, bm);
+        if (readActivated(bm)) bmEl.appendChild(foeActivatedBadge(bm));   // ⚡ 상대 기동도 보여야 대응한다 (#260 · 규칙 341)
         bossMinionsField.appendChild(bmEl);
       });
     }
@@ -869,6 +871,7 @@ export function renderBattleUI() {
           </div>
         `;
         attachCardDetail(el, st);
+        if (readActivated(st)) el.appendChild(foeActivatedBadge(st));   // ⚡ 상대 기동도 보여야 대응한다 (#260 · 규칙 341)
         foeStructField.appendChild(el);
       });
     }
@@ -1161,6 +1164,10 @@ export function createMinionFieldElement(entity, slotIdx, synergyInfo = null) {
     if (isTargeting()) { pickTarget(`ally:${slotIdx}`); return; }
     if (canAtk) attackWithMinion(slotIdx);
   };
+
+  // ⚡ 기동 버튼 (DECISIONS #260) — 판정은 `canActivate` 한 곳(해결 지점과 같은 판정 — 규칙 49).
+  //    못 쓸 때도 **보이게** 두고 이유를 툴팁으로 말한다 — 사라지면 "기동이 없는 카드"로 읽힌다(규칙 71).
+  if (readActivated(entity)) div.appendChild(activateButton(sides.player, entity, slotIdx));
 
   // 🎯 이 카드 **앞에** 끼워 넣기.
   //    빈 슬롯만으로는 뒤에 붙이는 것밖에 못 한다. 앞자리는 적의 공격을
@@ -1756,6 +1763,114 @@ function logFoeCast(side, card) {
  * 카드의 스킬을 그 진영 기준으로 적용한다. 더블캐스트 예약이 있으면 두 번.
  * 주문(allowAoe)과 전투의 함성(광역 금지)이 이 하나를 공유한다.
  */
+/** ⚡ 이 몸의 기동 효과 (DECISIONS #260). 몸이 없는 카드·없는 경우 null. */
+export function readActivated(entity) {
+  const skill = entity && ((entity.skills && entity.skills[0]) || entity.skill);
+  return (skill && skill.activated) || null;
+}
+
+/**
+ * ⚡ 지금 이 몸이 기동할 수 있는가 — 이유까지 돌려준다(버튼·봇·해결 지점이 같은 판정을 쓴다 — 규칙 49).
+ * @returns {{ ok: boolean, why?: string, left?: number, max?: number }}
+ */
+export function canActivate(side, entity) {
+  const act = readActivated(entity);
+  if (!act) return { ok: false, why: '기동 효과가 없습니다' };
+  const max = activatedUsesPerTurn(act);
+  const left = Math.max(0, max - (entity.activatedUsed || 0));
+  const base = { left, max };
+  if (!(entity.currentHp > 0)) return { ok: false, why: '쓰러졌습니다', ...base };
+  // 🐣 소환된 턴에는 못 쓴다 — 공격(소환 후유증)과 같은 문. 등장 효과 + 기동을 한 턴에 몰아 쓰는 폭발을 막는다.
+  if (Number.isFinite(entity.summonedTurn) && entity.summonedTurn >= state.turnCount) {
+    return { ok: false, why: '이번 턴에 나와서 아직 쓸 수 없습니다', ...base };
+  }
+  if (entity.blockedBy) return { ok: false, why: `${(STATUS_EFFECTS[entity.blockedBy] || {}).name || '행동 불가'} 상태입니다`, ...base };
+  if (entity.disabled) return { ok: false, why: '무효화된 필드입니다', ...base };
+  if (left <= 0) return { ok: false, why: `이번 턴 기동을 다 썼습니다 (${max}/${max})`, ...base };
+  // 💰 치를 수 있는가 — **횟수를 쓰기 전에** 본다. 못 치르면 횟수를 먹지 않는다.
+  const ctx = { card: entity, game: viewFor(side), helpers: helpersFor(side), sourceEntity: entity };
+  if (!canPayActivation(act, ctx)) return { ok: false, why: `${describeActivationCost(act)} 치를 것이 없습니다`, ...base };
+  return { ok: true, ...base };
+}
+
+/**
+ * ⚡ **기동** — 전장의 몸이 두 번째 효과를 쓴다 (DECISIONS #260). 양 진영 한 벌이다(금지사항 14):
+ * 플레이어 버튼 → 여기, 봇·원격 → `applyFoeAction({kind:'activate'})` → 여기.
+ *
+ * ⚠️ 비용은 `applyPlayerSkillEffects` 맨 앞의 관문이 치른다(#158) — 여기서 따로 치르면 두 번 문다.
+ *    `sourceEntity`를 넘겨 제물 비용이 자기 자신을 고르지 않게 한다(#259).
+ * ⚠️ 횟수는 턴마다 `refreshMinions`가 되돌린다. **비용을 내도 상한을 넘지 못한다** — 무한 콤보의 문.
+ * ⚠️ 대상은 묻지 않는다 — 등장 효과와 같은 기본 대상(`defaultEntryTargets`: 적 소환수 → 본체)이다.
+ */
+export function activateAbility(side, slotIdx) {
+  const foe = sides[opponentOf(side.key)];
+  const entity = (side.minions || [])[slotIdx];
+  if (!entity || side.hp <= 0 || foe.hp <= 0) return false;
+  const gate = canActivate(side, entity);
+  if (!gate.ok) {
+    if (side.key === SIDE_PLAYER) {
+      addBattleLog(`<span class="text-slate-400">⚡ [${escapeHtml(entity.name)}] 기동 불가 — ${escapeHtml(gate.why || '')}</span>`);
+    }
+    return false;
+  }
+  const act = readActivated(entity);
+  entity.activatedUsed = (entity.activatedUsed || 0) + 1;
+  // 🌐 PvP: 상대 화면도 같은 몸을 같은 순서로 기동해야 한다 — 공격과 같은 자리에서 보낸다
+  if (side.key === SIDE_PLAYER && isPvpActive()) sendPvpAction({ kind: 'activate', slotIdx });
+  addBattleLog(`<span class="text-yellow-300 font-bold">⚡ [${escapeHtml(entity.name)}] 기동 — ${escapeHtml(act.name || '기동')} `
+    + `(${entity.activatedUsed}/${gate.max})</span>`);
+  audio.playMagic();
+  const game = viewFor(side);
+  applyPlayerSkillEffects(act, { card: entity, game, helpers: helpersFor(side), sourceEntity: entity },
+    { sourceLabel: '기동', allowAoe: false, picked: defaultEntryTargets(game, act) });
+  side.minions = removeDead(side.minions);
+  foe.minions = removeDead(foe.minions);
+  renderBattleUI();
+  checkBattleStatus();
+  return true;
+}
+
+/**
+ * ⚡ 기동 버튼 한 개. 내 몸이면 누를 수 있고(내 턴 · 관문 통과), 상대 몸이면 **표시만** 한다 —
+ * 한쪽 진영에만 있는 표시는 버그다(규칙 341): 상대가 무엇을 기동할 수 있는지 보여야 대응한다.
+ */
+function activateButton(side, entity, slotIdx) {
+  const act = readActivated(entity);
+  const mine = side.key === SIDE_PLAYER;
+  const gate = canActivate(side, entity);
+  const 누를수있나 = mine && gate.ok && activeSideKey === SIDE_PLAYER && !isTargeting();
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `absolute right-1 bottom-7 z-30 px-1.5 py-0.5 rounded-md text-[9px] font-black border transition ${
+    누를수있나 ? 'bg-yellow-400 text-black border-yellow-200 hover:bg-yellow-300 shadow shadow-yellow-500/50'
+      : 'bg-black/80 text-yellow-300/70 border-yellow-700/60 cursor-default'}`;
+  btn.textContent = `⚡ ${gate.left ?? 0}/${gate.max ?? 0}`;
+  const 설명 = describeSkillFromData({ ...act, activated: undefined }, 'unit');
+  btn.title = `기동: ${act.name || '기동'} — ${설명}${누를수있나 ? '' : (mine ? `\n(${gate.why || '지금은 쓸 수 없습니다'})` : '\n(상대의 기동 효과)')}`;
+  btn.disabled = !누를수있나;
+  btn.setAttribute('data-activate-slot', String(slotIdx));
+  // ⚠️ stopPropagation — 카드 클릭(공격)과 겹친다(규칙 74)
+  btn.onclick = (e) => { e.stopPropagation(); if (누를수있나) activateMinionAbility(slotIdx); };
+  return btn;
+}
+
+/** ⚡ 상대 칸의 기동 표시 — 누를 수 없고, 남은 횟수와 효과만 말한다 */
+function foeActivatedBadge(entity) {
+  const act = readActivated(entity);
+  const gate = canActivate(sides.boss, entity);
+  const b = document.createElement('span');
+  b.className = 'ml-1 text-[9px] font-black text-yellow-300 bg-black/70 border border-yellow-700/60 px-1 rounded';
+  b.textContent = `⚡${gate.left ?? 0}/${gate.max ?? 0}`;
+  b.title = `상대의 기동: ${act.name || '기동'} — ${describeSkillFromData({ ...act, activated: undefined }, 'unit')}`;
+  return b;
+}
+
+/** 🖱️ 플레이어 버튼 — 내 턴에만 */
+export function activateMinionAbility(slotIdx) {
+  if (activeSideKey !== SIDE_PLAYER) return false;
+  return activateAbility(sides.player, slotIdx);
+}
+
 function castSkill(side, card, picked, { sourceLabel, allowAoe }) {
   const skill = (card.skills && card.skills[0]) || card.skill || null;
   if (!skill) return;
@@ -2494,6 +2609,9 @@ export async function applyFoeAction(action) {
       if (!card) return false;
       return playCardFor(foe, card, { slot: Number.isInteger(action.slot) ? action.slot : null, picked: action.picked || null, trusted: remote });
     }
+    case 'activate':
+      // ⚡ 기동 (DECISIONS #260) — 봇도 원격도 같은 해결 지점을 지난다. 관문은 거기 있다(규칙 49).
+      return activateAbility(foe, action.slotIdx);
     case 'attack':
       return resolveAttack(foe, action.slotIdx, action.targetKey || null);
     case 'comboStep': {

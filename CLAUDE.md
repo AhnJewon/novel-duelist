@@ -2088,3 +2088,10 @@ console.log((await M.measure()).요약);   console.table((await M.measure()).턴
     (`readThemeCombos`·`demoteChargeAxes`·등록·`setThemeCombos`·`slimTheme`)에 필드를 더하면 **다섯 곳 모두**
     싣으세요 — 한 곳이라도 `{action, trigger, scaling}`만 복사하면 그 경로에서 조용히 사라집니다.
     ⚠️ 여러 개를 거는 값은 `statusPackage` 한 곳입니다 — 개수 × 턴 × 세기가 1종×2턴과 같습니다.
+
+347. **기동 효과는 `activateAbility(side, slot)` 한 곳입니다** (DECISIONS #260). 버튼·봇·원격이 모두 지나고, 판정은
+    `canActivate`(버튼 표시와 해결 지점이 같은 판정 — 규칙 49). ⚠️ 한 턴 상한(`ACTIVATED_RULES.maxUses`)은
+    **비용을 내도 못 넘게** 두세요 — 비용을 횟수로 바꾸는 순간 무한 콤보입니다. ⚠️ 몸을 늘리거나 덱을 빼는 효과를
+    기동에 담지 마세요(`ACTIVATED_BANNED`) — 다음 턴의 기동 수가 늘어 결국 무한이 됩니다. ⚠️ 횟수는 저장하지 말고
+    `activatedUsesPerTurn`으로 유도하세요. ⚠️ 비용 가능 여부는 **횟수를 쓰기 전에** 보세요 — 못 치른 시도가 횟수를
+    먹으면 안 됩니다.
