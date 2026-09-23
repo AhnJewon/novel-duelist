@@ -372,7 +372,7 @@ export function proposeEffectSchemaLine(large) {
  */
 export function themeCombosSchemaLine(large) {
   if (!large) return '';
-  return `"themeCombos": [{"action": "연계", "trigger": "발동조건", "scaling": "증가방식"}],   // 선택 — 두 연계가 서로를 살릴 때만 (아래 🎭 참고)`;
+  return `"themeCombos": [{"action": "연계", "trigger": "발동조건", "scaling": "증가방식", "statuses": ["선택 — 방출에 얹을 상태이상, 없으면 생략"]}],   // 선택 — 두 연계가 서로를 살릴 때만 (아래 🎭 참고)`;
 }
 
 /**
@@ -382,7 +382,7 @@ export function themeCombosSchemaLine(large) {
  */
 export function themeStatusesSchemaLine(large) {
   if (!large) return '';
-  return `"comboStatuses": ["comboStatus와 같은 선택지"],   // 선택 — 컨셉이 상태이상 **둘을 함께** 다룰 때만(예: 뇌염 = shock + burn). 최대 2개, 첫째가 comboStatus와 같아야 한다. 둘이면 지속 턴을 나눠 가지므로 더 세지지 않는다 — 컨셉이 하나면 비워라`;
+  return `"comboStatuses": ["comboStatus와 같은 선택지"],   // 선택 — 컨셉이 상태이상 **둘을 함께** 다룰 때만(예: 뇌염 = shock + burn). 최대 4개, 첫째가 comboStatus와 같아야 한다. 여럿이면 지속 턴과 세기를 나눠 가지므로 더 세지지 않는다 — 컨셉이 하나면 비워라`;
 }
 
 /**

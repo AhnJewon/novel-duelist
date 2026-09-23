@@ -91,7 +91,8 @@ export function slimTheme(theme) {
     // 🎭 **연계는 여럿일 수 있다** (DECISIONS #240). 안 실으면 내 화면의 거울이 대표 하나만
     //    돌려 상대는 둘이 터졌는데 내 화면에서는 하나만 터진다 — 락스텝이 조용히 어긋난다(규칙 172).
     combos: Array.isArray(theme.combos) ? theme.combos.map(c => ({
-      action: c && c.action, trigger: c && c.trigger, scaling: c && c.scaling
+      action: c && c.action, trigger: c && c.trigger, scaling: c && c.scaling,
+      statuses: c && Array.isArray(c.statuses) ? [...c.statuses] : undefined   // 💫 연계별 상태이상 (#258 · 규칙 172)
     })) : undefined,
     comboScope: theme.comboScope,
     comboScopeValue: theme.comboScopeValue,

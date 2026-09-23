@@ -25,7 +25,7 @@ import { escapeHtml } from './dom-utils.js';
 import { isGrantableKeyword, describeCardKeyword } from './card-keywords.js';
 import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope,
          readThemeConceptKeywords,
-         readThemeCombos, readThemeStatuses, comboCountMult } from './archetype-identity.js';
+         readThemeCombos, comboCountMult, comboStatusesOf, statusPackage, statusDamageMult } from './archetype-identity.js';
 import { SLOT_CAP, HAND_CAP, countUnits, OVERLOAD_THRESHOLD, CHARGE_CAP, DISCHARGE_PER_CHARGE, CHARGED_THRESHOLD } from './battle-rules.js';
 // 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
 import { isCycleStatus } from './status-cycles.js';
@@ -98,7 +98,7 @@ export function belongsToTheme(card, theme) {
 // 이미 정한다. 여기서는 **어느 진영에** 거는가만 정한다.
 // ============================================================
 
-/** 이 카드군이 다루는 상태이상은 `readThemeStatuses()` 한 곳에서 읽는다 (목록 · DECISIONS #256). */
+/** 연계가 거는 상태이상은 `comboStatusesOf()` 한 곳에서 읽는다 (카드군 목록 · 연계별 목록 — DECISIONS #256·#258). */
 
 /**
  * 이로운 상태이상은 **내 쪽**에 건다 (규칙 141·143).
@@ -526,15 +526,9 @@ export const ARCHETYPE_COMBO_ACTIONS = {
     // 💫 목록을 전부 건다 (DECISIONS #256) — "뇌염" = 감전 + 화상.
     //    ⚖️ **상태이상×턴 총량을 보존한다**: 1종×2턴 = 2종×1턴. 그대로 두면 2종 카드군의 부여가
     //       1종 카드군의 두 배가 되어 상위호환이 된다(규칙 212). 새 상수 없이 기존 값에서 유도한다.
+    //    📈 3종 이상은 세기도 깎는다 — `statusPackage` 한 곳 (DECISIONS #258).
     run(ctx) {
-      const 목록 = readThemeStatuses(ctx.theme);
-      const turns = Math.max(1, Math.round(COMBO_STATUS_TURNS / 목록.length));
-      let 결과 = null;
-      for (const type of 목록) {
-        const r = inflictStatus(ctx, type, turns);
-        if (r) 결과 = r;
-      }
-      return 결과;
+      return inflictPackage(ctx, comboStatusesOf(ctx.theme, ctx.combo, true));
     }
   },
 
@@ -546,10 +540,10 @@ export const ARCHETYPE_COMBO_ACTIONS = {
     hint: '확산: 이미 걸린 comboStatuses를 전장 전체로 퍼뜨린다 (하나도 없으면 불발)',
     // 🌊 목록의 **종류마다** 퍼뜨린다 (DECISIONS #256). 걸려 있는 것만 번지므로 부여가 없으면
     //    그대로 불발이다 — 부여·전염의 2단 전개는 목록에서도 같다.
-    run({ theme, game, helpers }) {
+    run({ theme, game, helpers, combo }) {
       const { addBattleLog, audio } = helpers;
       const 번진것 = [];
-      for (const type of readThemeStatuses(theme)) {
+      for (const type of comboStatusesOf(theme, combo, true)) {
         const spec = STATUS_EFFECTS[type];
         if (!spec) continue;
         // 이로운 것은 내 전장에서, 해로운 것은 상대 전장에서 퍼진다
@@ -585,9 +579,9 @@ export const ARCHETYPE_COMBO_ACTIONS = {
     hint: '회수: comboStatuses 중 하나라도 걸린 수에 비례해 상대 본체를 친다 (아무도 없으면 불발)',
     // 🌾 목록 중 **하나라도** 걸린 소환수를 **한 번씩** 센다 (DECISIONS #256). 종류마다 세면
     //    2종 카드군은 같은 소환수를 두 번 거둬 1종 카드군의 두 배를 친다 — 상위호환(규칙 212).
-    run({ theme, game, helpers, scale }) {
+    run({ theme, game, helpers, scale, combo }) {
       const { addBattleLog, audio, dealDamageToFoe } = helpers;
-      const 목록 = readThemeStatuses(theme).filter(t => STATUS_EFFECTS[t]);
+      const 목록 = comboStatusesOf(theme, combo, true).filter(t => STATUS_EFFECTS[t]);
       if (목록.length === 0) return null;
       const 걸린 = new Set();
       for (const type of 목록) {
@@ -747,20 +741,31 @@ export const ARCHETYPE_COMBO_ACTIONS = {
   //    overload와 다른 점: 터뜨릴 **시점을 고른다**. 1충전에 쓰면 약하고, 5까지 참으면 세다.
   discharge: {
     label: '충전 방출', tier: 3,
-    hint: '소비: 쌓인 충전을 전부 소모해 충전량만큼 피해 (언제 터뜨릴지 고른다)',
-    run({ theme, helpers, scale }) {
+    hint: '소비: 쌓인 충전을 전부 소모해 충전량만큼 피해 (언제 터뜨릴지 고른다). 연계에 statuses를 적으면 그것도 건다',
+    // 💫 방출은 **상태이상 목록을 들 수 있다** (DECISIONS #258). 유저 제안:
+    //    *"방출을 배열처럼 해서 배열 안에 상태이상 종류를 넣어서 있으면 있는 것들로 적용하고 없으면 데미지만"*
+    //    ⚠️ 연계에 **적은** `statuses`만 읽는다 — 카드군 목록(`comboStatus`)을 읽으면 기본값 감전을 든
+    //       방출 카드군 **전부**가 감전을 걸기 시작한다(`comboStatusesOf`의 ③).
+    //    ⚖️ 얹을수록 피해가 준다(`statusDamageMult`) — 얹은 상태이상이 그만큼 값을 한다.
+    run(ctx) {
+      const { theme, helpers, scale, combo } = ctx;
       const { addBattleLog, audio, dealDamageToFoe, charge } = helpers;
       if (!charge) return null;
       const stacks = charge.get(theme.id);
       if (stacks <= 0) return null;   // 빈손으로 터지지 않는다
       charge.set(theme.id, 0);
+      const 얹을것 = comboStatusesOf(theme, combo, false);
       // ⚠️ 로그에는 **실제로 들어간 값**을 찍는다 (규칙 30)
-      const dealt = dealDamageToFoe(scale(stacks * DISCHARGE_PER_CHARGE), `${theme.name} 충전 방출`);
+      const dealt = dealDamageToFoe(
+        scale(Math.max(1, Math.round(stacks * DISCHARGE_PER_CHARGE * statusDamageMult(얹을것.length)))),
+        `${theme.name} 충전 방출`);
       audio.playCrit();
       addBattleLog(comboLog('red', `💥 [${escapeHtml(who(theme, helpers))} 충전 방출]`,
         dealt > 0
           ? `충전 ${stacks}을(를) 모두 소모 — ${foeLabel(helpers)}에게 <b>${dealt}</b> 피해!`
           : `충전 ${stacks}을(를) 모두 소모 — 그러나 ${foeLabel(helpers)}의 방어가 받아냈습니다.`));
+      // 피해 **뒤에** 건다 — 로그가 "방출 → 감전·화상" 순으로 읽힌다(규칙 343)
+      if (얹을것.length) inflictPackage(ctx, 얹을것);
       return { name: `${theme.name} 충전 방출`, triggered: true };
     }
   },
@@ -1044,7 +1049,26 @@ export const ARCHETYPE_COMBO_ACTIONS = {
  * 어디에 걸리는가(본체 / 최전방 / 숙주 가능한 뒤쪽)는 **엔진 관문**이 정한다 —
  * 여기서 다시 판단하면 규칙이 두 벌이 된다 (규칙 120).
  */
-function inflictStatus({ theme, card, game, helpers }, type, turns = COMBO_STATUS_TURNS) {
+/**
+ * 💫 상태이상 **묶음**을 건다 — 부여와 방출이 같은 규칙을 쓴다 (DECISIONS #258).
+ * 턴·세기는 `statusPackage(개수)` 한 곳에서 나온다. 하나라도 걸렸으면 그 결과를 돌려준다.
+ */
+function inflictPackage(ctx, 목록) {
+  const 쓸것 = (목록 || []).filter(t => STATUS_EFFECTS[t]);
+  if (쓸것.length === 0) return null;
+  const { turns, valueMult } = statusPackage(쓸것.length);
+  let 결과 = null;
+  for (const type of 쓸것) {
+    const 기본 = STATUS_EFFECTS[type].defaultValue || 0;
+    // 세기를 안 깎는 경우(1~2종)는 값을 넘기지 않는다 — 넘기면 표의 기본값과 갈라질 여지가 생긴다
+    const value = valueMult < 1 && 기본 > 0 ? Math.max(1, Math.round(기본 * valueMult)) : undefined;
+    const r = inflictStatus(ctx, type, turns, value);
+    if (r) 결과 = r;
+  }
+  return 결과;
+}
+
+function inflictStatus({ theme, card, game, helpers }, type, turns = COMBO_STATUS_TURNS, value = undefined) {
   const { addBattleLog, audio, setFoeStatus, setSelfStatus } = helpers;
   const spec = STATUS_EFFECTS[type];
   if (!spec) return null;
@@ -1061,8 +1085,8 @@ function inflictStatus({ theme, card, game, helpers }, type, turns = COMBO_STATU
 
   const toSelf = statusGoesToSelf(type);
   const applied = toSelf
-    ? setSelfStatus(type, turns)
-    : setFoeStatus(type, turns);
+    ? setSelfStatus(type, turns, value)
+    : setFoeStatus(type, turns, value);
   if (!applied) return null;
 
   audio.playMagic();
@@ -1080,7 +1104,7 @@ function inflictStatus({ theme, card, game, helpers }, type, turns = COMBO_STATU
     ? `[${escapeHtml(숙주.name)}]에게`
     : `${toSelf ? '아군' : escapeHtml(foeLabel(helpers))} 본체에`;
   addBattleLog(comboLog(toSelf ? 'emerald' : 'blue', `${spec.icon} [${escapeHtml(who(theme, helpers))} ${escapeHtml(spec.name)}]`,
-    `${대상} ${escapeHtml(spec.name)} ${turns}턴.`));
+    `${대상} ${escapeHtml(spec.name)} ${turns}턴${value !== undefined ? ` (세기 ${applied.value})` : ''}.`));   // 깎인 세기는 실제 기록값으로 (규칙 30)
   return { name: `${theme.name} ${spec.name}`, triggered: true };
 }
 
@@ -1177,6 +1201,11 @@ export function multiComboGuide() {
     '- ⚖️ 여러 개를 골라도 **더 세지지 않는다** — 개수만큼 각각의 위력이 깎인다.',
     '  얻는 것은 세기가 아니라 **리듬**이다(쌓다가 터진다 / 걸고 나서 번진다).',
     '- ❌ 피해 두 개처럼 **같은 축을 두 번** 고르지 마라. 그건 새 축이 아니라 그냥 큰 값이다.',
+    // 💫 연계별 상태이상 (DECISIONS #258) — 방출에 얹는 길을 모델도 알아야 쓴다(규칙 324)
+    ...(ARCHETYPE_COMBO_ACTIONS.discharge ? [
+      '- 💫 "discharge"(방출)에는 "statuses": [...]를 얹을 수 있다 — 컨셉이 "터지면서 태운다"처럼 상태이상을',
+      '  함께 말할 때만. 얹을수록 **방출 피해가 줄고** 상태이상 하나하나도 약해진다(많이 = 세다가 아니다).'
+    ] : []),
     ...(짝.length ? ['- ✅ 서로를 살리는 짝의 보기:', ...짝] : []),
     '- 💡 하나로 충분하면 하나가 낫다. 억지로 둘을 만들면 카드군이 산만해진다.'
   ].join('\n');
@@ -1249,6 +1278,7 @@ export function runArchetypeCombo(theme, card, game, helpers) {
     try {
       const out = ARCHETYPE_COMBO_ACTIONS[action].run({
         ...ctx,
+        combo: c,   // 💫 연계마다 따로 드는 상태이상(`statuses`)을 액션이 읽는다 (DECISIONS #258)
         scale: (base) => Math.max(1, Math.round(
           applyScaling({ ...theme, comboScaling: c.scaling },
             scopeAdjustedBase(theme, tierAdjustedBase(action, base)), ctx) * 배수))

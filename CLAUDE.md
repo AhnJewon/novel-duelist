@@ -2081,3 +2081,10 @@ console.log((await M.measure()).요약);   console.table((await M.measure()).턴
     ⚠️ 목록을 거는 연계는 **상태이상×턴 총량을 보존**하세요 — 2종×2턴이면 1종 카드군의 상위호환입니다(규칙 212).
     세는 연계는 소환수를 **한 번씩** 세세요. ⚠️ `readThemeStatuses`는 빈 입력에 **기본값을 채웁니다** —
     "상태이상을 쓰지 않는 연계"를 설명할 때 부르면 기본값을 약속합니다(#255의 재발).
+
+346. **연계가 거는 상태이상은 `comboStatusesOf(theme, combo, usesStatus)`로만 읽으세요** (DECISIONS #258).
+    연계 항목의 `statuses`가 카드군 목록을 이깁니다. ⚠️ 상태이상을 안 쓰던 액션(방출)이 카드군 목록을
+    **몰래** 읽게 하지 마세요 — 기본값 감전을 든 카드군 전부가 바뀝니다. ⚠️ 연계 항목을 새로 만드는 곳
+    (`readThemeCombos`·`demoteChargeAxes`·등록·`setThemeCombos`·`slimTheme`)에 필드를 더하면 **다섯 곳 모두**
+    싣으세요 — 한 곳이라도 `{action, trigger, scaling}`만 복사하면 그 경로에서 조용히 사라집니다.
+    ⚠️ 여러 개를 거는 값은 `statusPackage` 한 곳입니다 — 개수 × 턴 × 세기가 1종×2턴과 같습니다.

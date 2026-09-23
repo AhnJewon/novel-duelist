@@ -9,7 +9,7 @@ import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed, getAllowedElements, ELEMENT_OPPOSITES,
-         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, comboStatusList, readThemeStatuses, sanitizeThemeStatuses, MAX_THEME_STATUSES, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
+         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, comboStatusList, readThemeStatuses, sanitizeThemeStatuses, MAX_THEME_STATUSES, filterComboStatuses, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
          sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, demoteChargeAxes, readThemeCombos, sanitizeSubKeywords } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
@@ -474,7 +474,8 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
             console.info(`[카드군] 🎭 ${trimmedName}: 모르는 연계 "${typeof c === 'string' ? c : (c && c.action)}"를 버렸습니다.`);
             return null;
           }
-          return { action: a, trigger: c && c.trigger, scaling: c && c.scaling };
+          return { action: a, trigger: c && c.trigger, scaling: c && c.scaling,
+            ...(c && Array.isArray(c.statuses) ? { statuses: c.statuses } : {}) };   // 💫 연계별 상태이상 (#258 · 규칙 42)
         }).filter(Boolean),
       comboAction, comboTrigger: themeData.comboTrigger, comboScaling: themeData.comboScaling
     }),
@@ -1140,7 +1141,8 @@ export async function setThemeCombos(nameOrId, list = [], { persist = true } = {
     const 원본 = typeof c === 'string' ? c : (c && c.action);
     const action = normalizeComboAction(원본);
     if (!action) { 버려진.push(String(원본)); return null; }
-    return { action, trigger: c && c.trigger, scaling: c && c.scaling };
+    return { action, trigger: c && c.trigger, scaling: c && c.scaling,
+      ...(c && Array.isArray(c.statuses) ? { statuses: filterComboStatuses(c.statuses) } : {}) };   // 💫 연계별 상태이상 (#258)
   }).filter(Boolean);
   if (버려진.length) console.warn(`[카드군] 🎭 모르는 연계라 버렸습니다: ${버려진.join(', ')}`);
 
@@ -1162,7 +1164,7 @@ export async function setThemeCombos(nameOrId, list = [], { persist = true } = {
 
   if (persist) await saveArchetypesToStorage();
   console.info(`[카드군] 🎭 [${a.name}]의 연계: `
-    + fixed.combos.map(c => `${c.action}(${c.trigger}/${c.scaling})`).join(' + '));
+    + fixed.combos.map(c => `${c.action}(${c.trigger}/${c.scaling}${c.statuses && c.statuses.length ? ' · ' + c.statuses.join('+') : ''})`).join(' + '));
   return fixed.combos;
 }
 
@@ -1915,7 +1917,7 @@ export function explainArchetype(nameLike = '') {
       rows.push({
         이름: i === 0 ? a.name : '　↳',                      // 같은 카드군의 둘째 줄임을 눈으로 알게
         '연계': `${i + 1}/${combos.length}`,
-        '실제로 도는 것': spec ? `${c.action} (${spec.label})` : '❌ 없음',
+        '실제로 도는 것': spec ? `${c.action} (${spec.label})${c.statuses && c.statuses.length ? ' · ' + c.statuses.join('+') : ''}` : '❌ 없음',   // 💫 연계별 상태이상 (#258)
         발동조건: c.trigger,
         증가방식: c.scaling,
         // 아래 셋은 카드군 단위 축이라 첫 줄에만 찍는다 (같은 값을 반복하면 표가 읽기 어렵다)

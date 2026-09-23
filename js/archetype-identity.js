@@ -585,7 +585,10 @@ export function normalizeComboStatus(s) {
  * ⚠️ 못 쓰는 값(봉쇄·없는 이름)은 걸러낸다 — 하나도 안 남으면 대표를 정규화해 한 칸을 준다.
  * @returns {string[]} 최소 1칸, 최대 `MAX_THEME_STATUSES`칸
  */
-export const MAX_THEME_STATUSES = 2;
+// 📈 #256은 2였다. 유저: *"상태 이상도 많이 가질 수 있는데 대신 많을수록 위력이 줄면 되지 않아?"* (#258)
+//    그래서 상한을 넓히고 `statusPackage`가 하나하나를 깎는다. 4에서 멈추는 이유: 값이 `2/n`배라
+//    5종부터는 대부분의 상태이상이 1~2짜리가 되어 **걸렸다는 표시만 있고 하는 일이 없다.**
+export const MAX_THEME_STATUSES = 4;
 export function readThemeStatuses(theme = {}) {
   // 🔑 **대표가 늘 첫째**다 (규칙 206) — 목록이 대표를 빠뜨렸거나(연성소가 대표만 골랐다)
   //    순서가 어긋나도 대표를 앞에 세운다. 어긋난 채 두면 화면(대표)과 규칙(목록)이 갈린다.
@@ -597,6 +600,51 @@ export function readThemeStatuses(theme = {}) {
   }
   if (out.length === 0) out.push(normalizeComboStatus(theme.comboStatus));
   return out.slice(0, MAX_THEME_STATUSES);
+}
+
+/** 선택지 안의 것만, 중복 없이, 상한까지. **빈 배열은 빈 배열로** 둔다 — "없음"을 적은 것이다. */
+export function filterComboStatuses(list) {
+  const 허용 = comboStatusList();
+  const out = [];
+  for (const s of (Array.isArray(list) ? list : [])) {
+    if (허용.includes(s) && !out.includes(s)) out.push(s);
+  }
+  return out.slice(0, MAX_THEME_STATUSES);
+}
+
+/**
+ * ⚖️ **상태이상 여러 개를 한 번에 걸 때의 값** (DECISIONS #258) — 부여·방출이 같은 규칙을 쓴다.
+ *
+ * 총량(개수 × 턴 × 세기)을 1종×2턴과 같게 둔다. 그래야 많이 든 쪽이 그냥 세지 않다(규칙 212):
+ *   1종 → 2턴 · 세기 ×1    2종 → 1턴 · ×1    3종 → 1턴 · ×0.67    4종 → 1턴 · ×0.5
+ * @param n 걸 상태이상 수
+ * @returns {{ turns: number, valueMult: number }}
+ */
+export const COMBO_STATUS_TOTAL_TURNS = 2;
+export function statusPackage(n) {
+  const k = Math.max(1, n | 0);
+  const turns = Math.max(1, Math.round(COMBO_STATUS_TOTAL_TURNS / k));
+  return { turns, valueMult: Math.min(1, COMBO_STATUS_TOTAL_TURNS / (k * turns)) };
+}
+
+/**
+ * 💥 방출에 상태이상을 얹으면 피해가 준다 — 얹은 것이 그만큼의 값을 하기 때문이다 (DECISIONS #258).
+ * 없으면 ×1(유저: *"없으면 데미지만 주는 방식"*). 1종 0.8 · 2종 0.67 · 3종 0.57 · 4종 0.5.
+ */
+export function statusDamageMult(n) {
+  return 1 / (1 + 0.25 * Math.max(0, n | 0));
+}
+
+/**
+ * 💫 **이 연계가 거는 상태이상** (DECISIONS #258). 읽기는 여기 한 곳이다.
+ *   ① 연계에 `statuses`를 적었으면 그것(빈 배열 = 없음)
+ *   ② 안 적었고 상태이상을 쓰는 액션(부여·전염·회수)이면 카드군 목록(`readThemeStatuses`)
+ *   ③ 나머지는 없음 — 방출이 카드군 목록을 **몰래** 읽으면 방출 카드군 전부가 바뀐다(유저가 거절한 A안).
+ * @param usesStatus 그 액션이 상태이상을 쓰는가 (`ARCHETYPE_COMBO_ACTIONS[a].usesStatus` — 순환 import를 피해 호출부가 넘긴다)
+ */
+export function comboStatusesOf(theme = {}, combo = null, usesStatus = false) {
+  if (combo && Array.isArray(combo.statuses)) return filterComboStatuses(combo.statuses);
+  return usesStatus ? readThemeStatuses(theme) : [];
 }
 
 /** 저장할 모양으로 정규화한다 — 대표 = 목록의 첫째 (`sanitizeThemeKeywords`와 같은 짝). */
@@ -852,10 +900,13 @@ export function demoteKeywordVarietyAxes(theme = {}) {
  * @returns {Array<{action, trigger, scaling}>} 최소 1칸. 못 쓰는 액션은 걸러진다.
  */
 export function readThemeCombos(theme = {}) {
-  const 만들기 = (a, t, s) => ({
+  const 만들기 = (a, t, s, st) => ({
     action: a,
     trigger: normalizeTrigger(t),
-    scaling: normalizeScaling(s)
+    scaling: normalizeScaling(s),
+    // 💫 연계마다 따로 드는 상태이상 목록 (DECISIONS #258) — **적었을 때만** 싣는다.
+    //    없으면 `comboStatusesOf`가 액션에 맞게 정한다(부여류는 카드군 목록, 나머지는 없음).
+    ...(Array.isArray(st) ? { statuses: filterComboStatuses(st) } : {})
   });
   const list = Array.isArray(theme.combos) ? theme.combos : null;
   const out = [];
@@ -864,7 +915,7 @@ export function readThemeCombos(theme = {}) {
       if (!c) continue;
       const a = typeof c === 'string' ? c : c.action;
       if (!a) continue;
-      out.push(만들기(a, (c && c.trigger) || 'always', (c && c.scaling) || 'flat'));
+      out.push(만들기(a, (c && c.trigger) || 'always', (c && c.scaling) || 'flat', c && c.statuses));
     }
   }
   if (out.length === 0) {
@@ -962,7 +1013,7 @@ export function demoteChargeAxes(theme = {}) {
     // ③ 그래도 잔고가 없으면 충전을 **읽는** 축이 영원히 빈손이다
     if (!생산있나 && trigger === 'charged') { trigger = 'always'; 바뀐것.push('발동조건 charged → always'); }
     if (!생산있나 && scaling === 'perCharge') { scaling = 'flat'; 바뀐것.push('증가방식 perCharge → flat'); }
-    return { action, trigger, scaling };
+    return { action, trigger, scaling, ...(Array.isArray(c.statuses) ? { statuses: c.statuses.slice() } : {}) };   // 💫 연계별 상태이상은 보존 (#258)
   });
 
   // 대표(첫째)는 평평한 필드로도 돌려준다 — 호출부·저장 호환 (규칙 206)

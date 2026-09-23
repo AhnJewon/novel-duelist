@@ -3017,6 +3017,101 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// 💥 방출 상태이상 — 연계마다 상태이상 목록을 들고, 많을수록 하나하나 약해진다 (DECISIONS #258)
+// ------------------------------------------------------------
+// 유저 제안: "방출을 배열처럼 해서 배열 안에 상태이상 종류를 넣어서 있으면 있는 것들로 적용하고
+//            없으면 데미지만" / "상태이상도 많이 가질 수 있는데 대신 많을수록 위력이 줄면"
+// ============================================================
+async function suiteDischargeStatuses() {
+  const S = '방출 상태이상';
+  const KS = await import('/js/keyword-service.js');   // ⚠️ ?v= 없이 (규칙 245)
+  const themedM = (n, over = {}) => minion(Object.assign({ name: n, themeId: 'th-test', themeName: '검증군' }, over));
+  const src = () => card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' });
+  const 걸린것 = (type) => !!BE.__test.statuses().boss[type]
+    || (BE.__test.sides().boss.minions || []).some(m => m && m.statuses && m.statuses[type]);
+
+  // ① 값 규칙 — 총량(개수 × 턴 × 세기)이 1종×2턴과 같다
+  check(S, 'statusPackage가 있다', typeof AI.statusPackage === 'function');
+  if (typeof AI.statusPackage === 'function') {
+    const 총량 = n => { const p = AI.statusPackage(n); return +(n * p.turns * p.valueMult).toFixed(2); };
+    check(S, 'statusPackage: 1~4종 모두 총량이 같다 (많이 든 쪽이 그냥 세지 않다 — 규칙 212)',
+      [1, 2, 3, 4].every(n => 총량(n) === 총량(1)), [1, 2, 3, 4].map(n => `${n}종=${총량(n)}`).join(' '));
+    check(S, 'statusPackage: 3종부터 세기가 준다', AI.statusPackage(3).valueMult < 1 && AI.statusPackage(2).valueMult === 1);
+  }
+
+  // ② 방출 — 적은 게 없으면 피해만, 적으면 피해를 깎고 건다
+  const 방출 = (statuses) => {
+    resetBoard({ bossMinions: [themedM('적A')], playerMinions: [themedM('아A')] });
+    BE.__test.helpers('player').charge.set('th-test', 6);
+    const combo = { action: 'discharge', trigger: 'always', scaling: 'flat', ...(statuses ? { statuses } : {}) };
+    const 전 = BE.__test.sides().boss.hp;
+    // ⚠️ 카드군 대표는 감전이다 — 방출이 그걸 **몰래** 읽으면 안 된다(음성 통제)
+    runArchetypeCombo(themeOf({ comboAction: 'discharge', comboStatus: 'shock', combos: [combo] }), src(), state, BE.__test.helpers('player'));
+    return 전 - BE.__test.sides().boss.hp;
+  };
+  const 맨방출 = 방출(null);
+  check(S, 'discharge: 적은 게 없으면 피해만 준다 (카드군 대표 감전을 몰래 걸지 않는다)',
+    맨방출 > 0 && !걸린것('shock'), `피해 ${맨방출} / 감전 ${걸린것('shock')}`);
+  const 얹은방출 = 방출(['shock', 'burn']);
+  check(S, 'discharge: 적은 상태이상을 전부 건다 (감전 + 화상)', 걸린것('shock') && 걸린것('burn'),
+    JSON.stringify({ 본체: BE.__test.statuses().boss, 판: (BE.__test.sides().boss.minions || []).map(m => Object.keys(m.statuses || {})) }));
+  check(S, 'discharge: 얹으면 피해가 준다 (얹은 것이 그만큼 값을 한다)',
+    얹은방출 > 0 && 얹은방출 < 맨방출, `맨 ${맨방출} / 2종 ${얹은방출}`);
+  const 빈방출 = 방출([]);
+  check(S, 'discharge: 빈 배열은 "없음"이다 (피해 그대로)', 빈방출 === 맨방출 && !걸린것('shock'), `빈 ${빈방출} / 맨 ${맨방출}`);
+
+  // ③ 부여 — 3종이면 세기가 깎인다
+  resetBoard({ bossMinions: [themedM('적A'), themedM('적B')], playerMinions: [themedM('아A')] });
+  const 셋 = ['corrosion', 'freeze', 'burn'];
+  runArchetypeCombo(themeOf({ comboAction: 'inflict', comboStatus: 'corrosion', comboStatuses: 셋 }), src(), state, BE.__test.helpers('player'));
+  const st = state.bossMinions[0].statuses || {};
+  const 깎였나 = 셋.every(t => st[t] && st[t].turns === 1 && st[t].value < STATUS_EFFECTS[t].defaultValue && st[t].value >= 1);
+  check(S, 'inflict: 3종이면 각각 1턴 · 세기가 기본값보다 작다', 깎였나,
+    JSON.stringify(셋.map(t => [t, st[t] && st[t].turns, st[t] && st[t].value, STATUS_EFFECTS[t].defaultValue])));
+  // 연계에 빈 목록을 적으면 부여도 아무것도 안 건다
+  resetBoard({ bossMinions: [themedM('적A')], playerMinions: [themedM('아A')] });
+  const 빈부여 = runArchetypeCombo(themeOf({ comboAction: 'inflict', comboStatus: 'corrosion',
+    combos: [{ action: 'inflict', trigger: 'always', scaling: 'flat', statuses: [] }] }), src(), state, BE.__test.helpers('player'));
+  check(S, 'inflict: 연계에 빈 목록을 적으면 아무것도 안 건다', !빈부여 && !state.bossMinions[0].statuses.corrosion);
+
+  // ④ 연계별 목록이 끝까지 살아남는가 — 읽기·충전 보정·PvP·콘솔 세터 (규칙 42·172)
+  const 태양 = themeOf({ id: 'th-sun2', name: '검증태양폭풍', comboAction: 'stockpile',
+    combos: [{ action: 'stockpile', trigger: 'always', scaling: 'flat' },
+             { action: 'discharge', trigger: 'charged', scaling: 'flat', statuses: ['shock', 'burn', 'stun'] }] });
+  const 읽음 = AI.readThemeCombos(태양);
+  check(S, '읽기: 연계별 statuses가 실린다 (봉쇄는 걸러진다)',
+    JSON.stringify(읽음[1] && 읽음[1].statuses) === '["shock","burn"]' && !('statuses' in 읽음[0]), JSON.stringify(읽음));
+  const 보정 = AI.demoteChargeAxes({ ...태양, combos: 읽음 });
+  check(S, '충전 보정이 연계별 statuses를 지우지 않는다',
+    JSON.stringify(보정.combos[1] && 보정.combos[1].statuses) === '["shock","burn"]', JSON.stringify(보정.combos));
+  const wired = PSS.slimTheme({ ...태양, combos: 읽음 });
+  check(S, 'PvP 전송에 연계별 statuses가 실린다',
+    JSON.stringify(wired.combos && wired.combos[1] && wired.combos[1].statuses) === '["shock","burn"]', JSON.stringify(wired.combos));
+  const _arcs = state.archetypesList;
+  try {
+    state.archetypesList = [...(_arcs || []), 태양];
+    await ARS.setThemeCombos('검증태양폭풍', [{ action: 'stockpile' },
+      { action: 'discharge', trigger: 'charged', scaling: 'flat', statuses: ['shock', 'burn'] }], { persist: false });
+    check(S, 'setThemeCombos가 연계별 statuses를 저장한다',
+      JSON.stringify(태양.combos && 태양.combos[1] && 태양.combos[1].statuses) === '["shock","burn"]', JSON.stringify(태양.combos));
+  } finally {
+    state.archetypesList = _arcs;
+  }
+
+  // ⑤ 설명 — 방출 줄에만 상태이상이 붙는다
+  const 줄 = typeof KS.describeThemeCombos === 'function' ? KS.describeThemeCombos({ ...태양, combos: 읽음 }) : [];
+  check(S, '설명: 방출 줄에 [감전 · 화상], 쌓기 줄에는 없음',
+    줄.length === 2 && !/감전/.test(줄[0]) && /감전/.test(줄[1]) && /화상/.test(줄[1]), 줄.join(' | '));
+
+  // ⑥ 프롬프트 — 방출에 얹는 길을 모델도 안다 (규칙 324)
+  const CDR = await import('/js/card-design-roll.js');
+  const ACmod = await import('/js/archetype-combos.js');
+  check(S, '프롬프트: themeCombos 칸에 statuses가 있고 안내문이 방출에 얹는 법을 말한다',
+    /"statuses"/.test(CDR.themeCombosSchemaLine(true)) &&
+    typeof ACmod.multiComboGuide === 'function' && /discharge[\s\S]*statuses/.test(ACmod.multiComboGuide()));
+}
+
+// ============================================================
 // ⚔️ 효과명 편집 — 크롭 모달에서 효과 이름표를 고친다 (DECISIONS #257)
 // ------------------------------------------------------------
 // 유저 요청: "크롭 모달에서 효과명도 수정 가능하게 해줘"
@@ -3094,8 +3189,10 @@ async function suiteThemeStatuses() {
   if (typeof AI.readThemeStatuses === 'function') {
     const r1 = JSON.stringify(AI.readThemeStatuses({ comboStatus: 'burn', comboStatuses: ['shock'] }));
     check(S, '읽기: 대표가 늘 첫째다 (목록이 대표를 빠뜨려도)', r1 === '["burn","shock"]', r1);
-    const r2 = JSON.stringify(AI.readThemeStatuses({ comboStatus: 'shock', comboStatuses: ['stun', 'shock', '없는것', 'burn', 'poison'] }));
-    check(S, '읽기: 봉쇄·없는 이름은 걸러지고 최대 2칸', r2 === '["shock","burn"]', r2);
+    const r2 = JSON.stringify(AI.readThemeStatuses({ comboStatus: 'shock', comboStatuses: ['stun', 'shock', '없는것', 'burn', 'shock', 'poison', 'corrosion', 'freeze'] }));
+    // 📈 상한은 #258에서 2 → MAX_THEME_STATUSES(4)로 넓어졌다 — 숫자를 박지 않고 상수에서 읽는다(규칙 70)
+    const 기대2 = JSON.stringify(['shock', 'burn', 'poison', 'corrosion', 'freeze'].slice(0, AI.MAX_THEME_STATUSES || 2));
+    check(S, '읽기: 봉쇄·없는 이름·중복은 걸러지고 상한까지', r2 === 기대2, `${r2} (기대 ${기대2})`);
     check(S, '읽기: 옛 카드군(목록 없음)은 대표 한 칸',
       JSON.stringify(AI.readThemeStatuses({ comboStatus: 'poison' })) === '["poison"]');
   }
@@ -8476,7 +8573,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
