@@ -762,6 +762,15 @@ function skillEffectPower(skill) {
   }, 0);
 }
 
+/**
+ * 💰 카드 본 효과가 예산에서 먹는 값 — 활성 비용 할인(#158)까지 곱한다.
+ *    `evaluateCardPower`·정산의 `usedPower`가 **둘 다 이걸 부른다** (DECISIONS #262).
+ *    🐛 정산 쪽이 할인을 빠뜨려서, 비용 카드가 상세 화면에서만 할인을 받았다.
+ */
+function mainEffectBudgetPower(skill) {
+  return skillEffectPower(skill) * activationDiscount(skill);
+}
+
 /** 비용을 빼기 **전** 기동 효과 한 번의 파워 — 횟수·비용 필수 판정의 잣대 */
 export function activatedRawPower(act) {
   return act ? skillEffectPower(act) : 0;
@@ -826,30 +835,18 @@ export function evaluateCardPower(cardData) {
   //    안 하면 "적 전체 20 피해"가 "적 1체 20 피해"와 같은 값으로 취급된다.
   //    ⚠️ 대상과 무관한 효과(방어막·마나 수급 등)에는 곱하지 않는다 —
   //       내 방어막은 상대가 몇 명이든 똑같이 하나다.
-  const tMult = targetCostMultiplier(skill);
-  const TARGET_SCALED = new Set(['damage', 'heal', 'statusEffect', 'multiHit', 'lifestealPercent']);
-
   // ❤️ 체력 대상 배수 — 본체 회복이 소환수 회복보다 비싸다.
   //    본체 체력은 패배까지의 거리를 늘리지만, 소환수 체력은 그 소환수가 죽으면 사라진다.
-  const hMult = hpTargetCostMultiplier(skill);
-
   // 💥 피해 대상 배수 — 본체 직격이 기물 제거보다 비싸다.
   //    전장 차단 규칙(DECISIONS #81) 때문에 본체를 직접 때리는 마법은
   //    "전장을 뚫지 않고 승리 조건에 다가가는" 유일한 수단이다.
-  const dMult = damageTargetCostMultiplier(skill);
-
+  //    (세 배수는 `skillEffectPower`가 곱한다.)
   // 💰 활성 비용 할인 (DECISIONS #158) — 손패·필드를 치르는 효과는 파워를 덜 먹는다.
   //    유저 요청: *"코스트의 정도에 따라 카드의 성능 포인트에도 영향을 줄 수 있잖아?"*
   //    ⚠️ 스탯에는 곱하지 않는다 — 비용은 **효과를 쓸 때** 치르는 것이고, 소환수의 몸은
   //       비용과 무관하게 전장에 남는다. 스탯까지 할인하면 "비용 붙인 거대 소환수"가 된다.
-  const aMult = activationDiscount(skill);
-  const effectPower = effects.reduce((sum, e) => {
-    let c = e.cost;
-    if (TARGET_SCALED.has(e.key)) c *= tMult;
-    if (e.key === 'heal') c *= hMult;
-    if (e.key === 'damage' || e.key === 'multiHit') c *= dMult;
-    return sum + c;
-  }, 0) * aMult
+  //    대상 배수 × 할인은 `mainEffectBudgetPower` 한 곳에서 곱한다 — 정산과 같은 함수 (#262)
+  const effectPower = mainEffectBudgetPower(skill)
     + activatedBudgetPower(skill, cardType);   // ⚡ 기동 효과 (DECISIONS #260) — 정산과 같은 함수
   // 🔩 합체 재료 할인 (DECISIONS #180) — 재료 한 장마다 **카드 한 장 + 전장 한 자리**를 치른다.
   //    ⚠️ 활성 비용(#158)과 달리 **스탯에도** 곱한다: 합체체는 "여러 장을 바쳐 세우는 몸"이라
@@ -994,18 +991,10 @@ export function enforcePowerBudget(cardData, skill) {
   // ⚠️ evaluateCardPower와 **같은 식**을 써야 한다.
   //    여기서 대상 배수를 빠뜨리면 "예산 통과"라 판정해놓고 카드 상세에는
   //    "예산 초과"로 뜨는 모순이 생긴다.
-  const TARGET_SCALED = new Set(['damage', 'heal', 'statusEffect', 'multiHit', 'lifestealPercent']);
+  //    🐛 활성 비용 할인도 빠뜨렸었다(#262) — 그래서 이제 식을 여기 쓰지 않고 같은 함수를 부른다.
   const usedPower = () => {
-    const m = targetCostMultiplier(out);
-    const h = hpTargetCostMultiplier(out);
-    const d = damageTargetCostMultiplier(out);
-    return listActiveEffects(out).reduce((s, e) => {
-      let c = e.cost;
-      if (TARGET_SCALED.has(e.key)) c *= m;
-      if (e.key === 'heal') c *= h;      // ❤️ 본체 회복이 소환수 회복보다 비싸다
-      if (e.key === 'damage' || e.key === 'multiHit') c *= d;   // 💥 본체 직격이 더 비싸다
-      return s + c;
-    }, 0) + activatedBudgetPower(out, cardType)   // ⚡ 기동 효과 (#260) — evaluateCardPower와 같은 함수
+    return mainEffectBudgetPower(out)   // 대상 배수 · 본체 회복/직격 배수 · 활성 비용 할인
+      + activatedBudgetPower(out, cardType)   // ⚡ 기동 효과 (#260) — evaluateCardPower와 같은 함수
       + statPower({ ...cardData, attack: atk, hp, defense: def });
   };
 

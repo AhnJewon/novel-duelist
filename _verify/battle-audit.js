@@ -3256,6 +3256,23 @@ async function suiteActivationCostsMore() {
   const 수 = (p) => (p && p.effectPower) || 0;
   check(S, '예산: 필드 제물·체력 희생은 효과 파워를 할인한다', 수(필드) < 수(맨) && 수(체력) < 수(맨),
     `맨 ${JSON.stringify(맨).slice(0, 60)} / 필드 ${JSON.stringify(필드).slice(0, 60)} / 체력 ${JSON.stringify(체력).slice(0, 60)}`);
+  // 🐛 (#262) 정산의 usedPower가 할인을 빠뜨려서, 비용 카드가 상세 화면에서는 할인을 받고 정산에서는 못 받았다.
+  //    정산이 매긴 마나가 곧 evaluateCardPower의 판정이어야 한다 — 한 마나 내려도 예산 안이면 정산이 덜 깎은 것.
+  const 정산카드 = (cost) => CFG.sanitizeAndClampCardData({ name: '정산 검사', cardType: 'spell', rarity: 'rare', cost: 3,
+    skills: [{ name: 'x', damage: 18, targetSide: 'foe', shield: 10, drawCards: 1, ...(cost ? { activationCost: cost } : {}) }] });
+  const 정산맨 = 정산카드(null);
+  const 판정일치 = (c) => !CFG.evaluateCardPower(c).overBudget
+    && (c.cost <= 1 || CFG.evaluateCardPower({ ...c, cost: c.cost - 1 }).overBudget);
+  const 비용들 = ['payHp', 'discardHand', 'sacrificeMinion', 'sacrificeStructure'].map(k => [k, 정산카드(k)]);
+  check(S, '정산: 비용 카드의 마나가 evaluateCardPower 판정과 같다 (할인을 정산도 받는다)',
+    판정일치(정산맨) && 비용들.every(([, c]) => 판정일치(c)),
+    `맨 ${정산맨.cost}마나 / ` + 비용들.map(([k, c]) => `${k} ${c.cost}마나(한 칸 아래 ${CFG.evaluateCardPower({ ...c, cost: c.cost - 1 }).overBudget ? '초과' : '예산 안'})`).join(' / '));
+  check(S, '정산: 같은 효과에 비용을 붙이면 마나가 내려간다',
+    비용들.every(([, c]) => c.cost < 정산맨.cost && c.skills[0].damage === 18 && c.skills[0].shield === 10),
+    비용들.map(([k, c]) => `${k} ${c.cost}`).join(' / ') + ` (맨 ${정산맨.cost})`);
+  const 핵심 = (c) => JSON.stringify([c.cost, c.skills[0]]);
+  check(S, '정산: 비용 카드 정산은 멱등하다 (규칙 76)',
+    비용들.every(([, c]) => 핵심(CFG.sanitizeAndClampCardData(JSON.parse(JSON.stringify(c)))) === 핵심(c)));
   const 문구 = CFG.describeSkillFromData({ damage: 5, targetSide: 'foe', activationCost: 'payHp' }, 'trap');
   check(S, '설명문: 함정도 비용을 앞에 적는다', /비용: 내 체력/.test(문구), 문구);
   check(S, '설명문: 조사 리터럴이 없다 (규칙 220)', !/\(을\)|을\(를\)|\(이\)/.test(AX.activationCostGuide()));
