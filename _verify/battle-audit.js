@@ -3017,6 +3017,81 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// 💰 비용 확장 — 필드 카드 제물 · 본체 체력 희생 (DECISIONS #259)
+// ------------------------------------------------------------
+// 유저: "코스트 예를 들면 손패 버리기 · 필드 카드 제물 · 소환수 제물 · 본체 체력 희생 같은 걸로"
+//       "소환수·건축물 그리고 마법·함정도 코스트를 가질 수 있게"
+// 손패·소환수는 #158에 있었다. 필드·체력이 없었고, 제물 비용이 **발동하는 자기 자신**을 고를 수 있었다.
+// ============================================================
+async function suiteActivationCostsMore() {
+  const S = '비용 확장';
+  const AX = await import('/js/activation-cost.js');   // ⚠️ ?v= 없이 (규칙 245)
+  check(S, '비용 표에 필드 제물·체력 희생이 있다',
+    !!(AX.ACTIVATION_COSTS.sacrificeStructure && AX.ACTIVATION_COSTS.payHp));
+  const 건물 = (n, cost) => minion({ name: n, cardType: 'structure', attack: 0, cost, shield: 0, maxHp: 20, currentHp: 20 });
+  const 쏘기 = (skill, card = {}) => {
+    applyPlayerSkillEffects(skill, { card: { name: '비용 주문', cardType: 'spell', ...card }, game: state,
+      helpers: BE.__test.helpers('player') }, { sourceLabel: '주문', allowAoe: true });
+  };
+
+  // ① 필드 제물 — 가장 싼 건축물을 무너뜨리고, 없으면 불발
+  resetBoard({ playerMinions: [건물('비싼 탑', 5), 건물('싼 오두막', 1), minion({ name: '병사' })] });
+  let 전 = BE.__test.sides().boss.hp;
+  쏘기({ name: '제물 일격', damage: 5, targetSide: 'foe', activationCost: 'sacrificeStructure' });
+  check(S, 'sacrificeStructure: 가장 싼 건축물을 바치고 발동한다 (소환수는 안 건드린다)',
+    !state.playerMinions.some(m => m.name === '싼 오두막') && state.playerMinions.some(m => m.name === '비싼 탑')
+      && state.playerMinions.some(m => m.name === '병사') && BE.__test.sides().boss.hp < 전,
+    `${state.playerMinions.map(m => m.name).join(',')} / 보스 ${전} → ${BE.__test.sides().boss.hp}`);
+  resetBoard({ playerMinions: [minion({ name: '병사' })] });
+  전 = BE.__test.sides().boss.hp;
+  쏘기({ name: '제물 일격', damage: 5, targetSide: 'foe', activationCost: 'sacrificeStructure' });
+  check(S, 'sacrificeStructure: 건축물이 없으면 불발 (소환수로 대신 치르지 않는다)',
+    BE.__test.sides().boss.hp === 전 && state.playerMinions.length === 1);
+
+  // ② 체력 희생 — 치르고 발동, 모자라면 불발(비용으로 죽지 않는다)
+  resetBoard({});
+  BE.__test.sides().player.hp = 50;
+  전 = BE.__test.sides().boss.hp;
+  쏘기({ name: '피의 일격', damage: 5, targetSide: 'foe', activationCost: 'payHp' });
+  const 치른뒤 = BE.__test.sides().player.hp;
+  check(S, 'payHp: 내 체력을 치르고 발동한다', 치른뒤 === 50 - (BR.PAY_HP_COST || 6) && BE.__test.sides().boss.hp < 전,
+    `내 체력 50 → ${치른뒤} / 보스 ${전} → ${BE.__test.sides().boss.hp}`);
+  BE.__test.sides().player.hp = (BR.PAY_HP_COST || 6);
+  전 = BE.__test.sides().boss.hp;
+  쏘기({ name: '피의 일격', damage: 5, targetSide: 'foe', activationCost: 'payHp' });
+  check(S, 'payHp: 체력이 비용 이하면 불발 (비용으로 스스로 죽지 않는다)',
+    BE.__test.sides().player.hp === (BR.PAY_HP_COST || 6) && BE.__test.sides().boss.hp === 전);
+  // 방어막·무적은 대가를 막지 못한다 — 피해가 아니라 비용이다
+  resetBoard({});
+  BE.__test.sides().player.hp = 50;
+  BE.__test.sides().player.shield = 30;
+  쏘기({ name: '피의 일격', damage: 5, targetSide: 'foe', activationCost: 'payHp' });
+  check(S, 'payHp: 내 방어막이 비용을 대신 내지 않는다', BE.__test.sides().player.hp === 50 - (BR.PAY_HP_COST || 6),
+    `체력 ${BE.__test.sides().player.hp} / 방어막 ${BE.__test.sides().player.shield}`);
+
+  // ③ 제물 비용이 **발동하는 자신**을 고르지 않는다 (손의 카드와 전장의 몸은 다른 객체 — instanceId로 가린다)
+  resetBoard({ playerMinions: [minion({ name: '자신', attack: 1, currentHp: 1, instanceId: 'me#1' }),
+                               minion({ name: '동료', attack: 9, currentHp: 30 })] });
+  쏘기({ name: '바침', damage: 5, targetSide: 'foe', activationCost: 'sacrificeMinion' }, { name: '자신', instanceId: 'me#1', cardType: 'unit' });
+  check(S, '제물 비용은 발동하는 자신을 바치지 않는다 (가장 약해도)',
+    state.playerMinions.some(m => m.name === '자신') && !state.playerMinions.some(m => m.name === '동료'),
+    state.playerMinions.map(m => m.name).join(','));
+
+  // ④ 예산 — 새 비용도 할인을 받는다(금지사항 8의 짝) · 설명문이 비용을 말한다(규칙 24)
+  const 카드 = (cost) => ({ name: '예산 검사', cardType: 'spell', rarity: 'rare', cost: 3,
+    skills: [{ name: 'x', damage: 12, targetSide: 'foe', ...(cost ? { activationCost: cost } : {}) }] });
+  const 맨 = CFG.evaluateCardPower(카드(null));
+  const 필드 = CFG.evaluateCardPower(카드('sacrificeStructure'));
+  const 체력 = CFG.evaluateCardPower(카드('payHp'));
+  const 수 = (p) => (p && p.effectPower) || 0;
+  check(S, '예산: 필드 제물·체력 희생은 효과 파워를 할인한다', 수(필드) < 수(맨) && 수(체력) < 수(맨),
+    `맨 ${JSON.stringify(맨).slice(0, 60)} / 필드 ${JSON.stringify(필드).slice(0, 60)} / 체력 ${JSON.stringify(체력).slice(0, 60)}`);
+  const 문구 = CFG.describeSkillFromData({ damage: 5, targetSide: 'foe', activationCost: 'payHp' }, 'trap');
+  check(S, '설명문: 함정도 비용을 앞에 적는다', /비용: 내 체력/.test(문구), 문구);
+  check(S, '설명문: 조사 리터럴이 없다 (규칙 220)', !/\(을\)|을\(를\)|\(이\)/.test(AX.activationCostGuide()));
+}
+
+// ============================================================
 // 💥 방출 상태이상 — 연계마다 상태이상 목록을 들고, 많을수록 하나하나 약해진다 (DECISIONS #258)
 // ------------------------------------------------------------
 // 유저 제안: "방출을 배열처럼 해서 배열 안에 상태이상 종류를 넣어서 있으면 있는 것들로 적용하고
@@ -8573,7 +8648,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['비용 확장', suiteActivationCostsMore], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

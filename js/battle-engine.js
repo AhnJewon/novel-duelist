@@ -277,6 +277,11 @@ function helpersFor(side) {
     // 💰 **내** 손패를 버린다 — 활성 비용이 쓴다 (DECISIONS #158).
     //    ⚠️ battleRng를 거친다: 무작위 파기는 PvP 락스텝에 영향을 준다 (규칙 5).
     discardFromSelf: () => discardRandom(side, battleRng()),
+    // 🩸 체력 희생 비용 (DECISIONS #259). 피해가 아니라 **대가**라 무적·방어막·경감을 지나지 않지만,
+    //    체력이 줄어든 것은 같으므로 본체 피해의 **마지막 구간**(격노·"체력이 낮을 때" 함정)은 지난다(#220).
+    //    `reflected: true` — 때린 사람이 없으니 가시도 없다.
+    selfHp: () => side.hp,
+    paySelfHp: (n) => (side.hp > n ? finishFaceDamage(side, n, { source: '체력 희생', reflected: true }) : 0),
     /**
      * 🃏 덱 맨 위를 **마나 없이** 시전한다 (DECISIONS #161 — `deckCast` 연계).
      *

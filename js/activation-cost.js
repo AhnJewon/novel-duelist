@@ -36,7 +36,7 @@
  * ⚠️ 할인을 더 키우지 마세요. 0.5 밑으로 내리면 "비용을 붙이고 효과를 두 배로"가 늘
  *    이득이 되어 **모든 카드가 비용 카드**가 됩니다. 비용은 선택지여야 합니다.
  */
-import { isStructureEntity } from './battle-rules.js';
+import { isStructureEntity, PAY_HP_COST } from './battle-rules.js';
 
 export const ACTIVATION_COSTS = {
   none: {
@@ -81,8 +81,54 @@ export const ACTIVATION_COSTS = {
       field.splice(idx, 1);
       return `소환수 [${victim.name}]`;
     }
+  },
+  // 🏗️ 필드 카드(건축물) 제물 (DECISIONS #259) — 유저: *"필드 카드 제물"*
+  //    💰 0.7: 건축물은 공격을 안 하고 맞지도 않지만(#174) 패시브·오라가 **매 턴** 값을 낸다.
+  //       소환수(0.6)보다는 싸고 손패(0.75)보다는 비싸다.
+  sacrificeStructure: {
+    label: '내 필드 1장',
+    discount: 0.7,
+    desc: '내 건축물(필드) 1장을 무너뜨리고 발동한다. 필드가 없으면 발동하지 않는다.',
+    canPay: (ctx) => aliveStructures(ctx).length > 0,
+    pay: (ctx) => {
+      const field = (ctx && ctx.game && ctx.game.playerMinions) || [];
+      const alive = aliveStructures(ctx);
+      if (alive.length === 0) return null;
+      // 🏚️ **가장 싼 것**을 바친다 — 소환수 제물이 가장 약한 것을 고르는 것과 같은 이유(무작위 없음 → 락스텝 무관)
+      let victim = alive[0];
+      for (const s of alive) if ((s.cost || 0) < (victim.cost || 0)) victim = s;
+      const idx = field.indexOf(victim);
+      if (idx === -1) return null;
+      field.splice(idx, 1);
+      return `필드 [${victim.name}]`;
+    }
+  },
+  // 🩸 본체 체력 희생 (DECISIONS #259) — 유저: *"본체 체력 희생"*
+  //    💰 0.8: 체력은 되돌릴 수 있는 자원(회복·방어막)이고 손패처럼 **선택지**를 잃지 않는다 — 가장 가벼운 비용.
+  //    ⚠️ 체력이 `PAY_HP_COST` 이하면 못 치른다 — 비용으로 스스로 죽는 길을 열지 않는다.
+  //    ⚠️ 차감은 엔진의 본체 피해 마지막 구간을 지난다(`paySelfHp`) — 격노·"체력이 낮을 때" 함정이 따라온다.
+  payHp: {
+    label: `내 체력 ${PAY_HP_COST}`,
+    discount: 0.8,
+    desc: `내 본체 체력을 ${PAY_HP_COST}만큼 깎고 발동한다. 체력이 ${PAY_HP_COST} 이하면 발동하지 않는다.`,   // 조사 없이 — 값이 바뀌어도 안 깨진다(규칙 220)
+    canPay: (ctx) => {
+      const hp = ctx && ctx.helpers && typeof ctx.helpers.selfHp === 'function' ? ctx.helpers.selfHp() : 0;
+      return hp > PAY_HP_COST && typeof ctx.helpers.paySelfHp === 'function';
+    },
+    pay: (ctx) => {
+      if (!ACTIVATION_COSTS.payHp.canPay(ctx)) return null;
+      const paid = ctx.helpers.paySelfHp(PAY_HP_COST);
+      return paid > 0 ? `체력 ${paid}` : null;
+    }
   }
 };
+
+/** 살아 있는 **건축물** — 발동하는 자신은 뺀다(자기를 바쳐 자기 효과를 쓰는 길은 기동에서 막는다) */
+function aliveStructures(ctx) {
+
+  return ((ctx && ctx.game && ctx.game.playerMinions) || [])
+    .filter(m => m && !isSelf(m, ctx) && m.currentHp > 0 && isStructureEntity(m));
+}
 
 function handOf(ctx) {
   return (ctx && ctx.game && ctx.game.playerHand) || [];
@@ -97,7 +143,7 @@ function handOf(ctx) {
  */
 function aliveMinions(ctx) {
   return ((ctx && ctx.game && ctx.game.playerMinions) || [])
-    .filter(m => m && m.currentHp > 0 && !isStructureEntity(m));
+    .filter(m => m && !isSelf(m, ctx) && m.currentHp > 0 && !isStructureEntity(m));   // 발동하는 자신은 제물이 못 된다 (#259)
 }
 
 export const ACTIVATION_COST_KEYS = Object.keys(ACTIVATION_COSTS);
@@ -157,4 +203,17 @@ export function activationCostGuide() {
     return `  * "${k}" — ${s.label}: ${s.desc}`
       + (pct > 0 ? ` (효과 예산 ${pct}% 할인 — 같은 마나로 더 센 효과를 담을 수 있다)` : '');
   }).join('\n');
+}
+
+/**
+ * 🪞 **발동하는 자신**인가 (DECISIONS #259) — 제물 비용이 자기 몸을 고르면 안 된다.
+ * 손에서 낸 카드(`ctx.card`)와 전장에 선 몸은 **다른 객체**다(`makeFieldEntity`가 복사한다) —
+ * 그래서 객체 비교만으로는 못 가린다. `instanceId`로도 본다.
+ * 🐛 안 가리면 "소환수 1체를 바치고 등장"하는 소환수가 가장 약한 자기 자신을 바쳤다.
+ */
+function isSelf(m, ctx) {
+  if (!ctx) return false;
+  if (ctx.sourceEntity && m === ctx.sourceEntity) return true;
+  const id = ctx.card && ctx.card.instanceId;
+  return !!id && m.instanceId === id;
 }

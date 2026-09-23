@@ -219,3 +219,9 @@ export const BOT_PACE_MS = 400;
  * 같은 값을 쓴다. 🐛 예전엔 카드 2배 / 스텝 2.2배 / 키워드 사전 "2.2배 이상"으로 셋이 달랐다 (DECISIONS #94).
  */
 export const EXECUTE_MULT = 2;
+
+/**
+ * 🩸 체력 희생 비용의 양 (DECISIONS #259) — 활성 비용 `payHp`가 치르는 본체 체력.
+ * 기본 체력 100 기준 6%. 체력이 이 값 **이하**면 치를 수 없다 — 비용으로 자살하는 길은 없다.
+ */
+export const PAY_HP_COST = 6;
