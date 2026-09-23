@@ -815,7 +815,7 @@ function fallbackEffectFor(role, rarity, spellDmg) {
  * ⚠️ 중복 뽑기도 여기서 판정한다(LLM을 아예 안 부른다).
  */
 async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], persistLedger = true } = {}) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], persistLedger = true, activatedSlot = null } = {}) {
 
   // 🔁 확률적으로 이미 가진 카드를 중복으로 뽑는다 — AI 호출을 건너뛰어 카드깡이 빨라진다
   const packMode = getSelectedPackMode();
@@ -849,7 +849,13 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
   const spellDmg = caps.spellDamage[0] + Math.floor(Math.random() * (caps.spellDamage[1] - caps.spellDamage[0] + 1));
 
   // ⚡ 기동 슬롯 (DECISIONS #261) — 코드가 굴려 사실로 지시한다(규칙 197). 큰 모델에만 칸이 열린다(규칙 278).
-  const 기동슬롯 = rollActivatedSlot(cardType, effectRole);
+  //    `activatedSlot`이 true/false면 그대로(실험실이 축을 지정한다), null이면 굴린다.
+  const 기동슬롯 = typeof activatedSlot === 'boolean'
+    ? (activatedSlot && (cardType === 'unit' || cardType === 'structure') && effectRole !== 'vanilla')
+    : rollActivatedSlot(cardType, effectRole);
+  // 🐛 강제로 켜도 바닐라 성향이면 닫는다 — 열어 두면 프롬프트는 기동을 요구하고 조립(`enforceEffectRole`)은 떼어,
+  //    모델이 만든 기동이 **조용히** 사라졌다(실험실 실측: 응답엔 "뇌제 발차" 피해 5, 카드는 바닐라).
+  if (activatedSlot === true && !기동슬롯) console.info(`[기동] ⚡ 기동 슬롯을 켰지만 ${effectRole === 'vanilla' ? '바닐라 성향' : cardType + ' 타입'}이라 닫습니다.`);
   const 큰모델 = isLargeModel(state.settings, state._effectiveLlmModel);
 
   // 함정도 스탯이 없다 (필드에 나오지 않고 효과만 터진다)
@@ -1203,11 +1209,11 @@ ${activationCostGuide()}
  * 카드군·종족 등록처럼 **공유 상태를 쓰는 일은 전부 여기**에 있다(순차 실행이 보장된다).
  */
 async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardType, fastMode, ollamaOnline, loadingLabel, progressText, cardIndex, packThemeName = 'Fantasy Pack',
-  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], persistLedger = true } = {}, planned = null) {
+  { newArchetype = false, effectRole = null, trapPlan = null, packNewRaceSlot = false, packRolledRace = null, pinnedArchetype = null, forceGeneric = false, subjectCount = 1, evolveRole = null, evolveBaseHint = null, evolveCondition = null, proposeMode = 'allow', elementPolicy = null, elementSet = [], persistLedger = true, activatedSlot = null } = {}, planned = null) {
 
   const plan = planned || await planPackCard(baseConcept, element, rarity, cardType, fastMode, ollamaOnline,
     loadingLabel, progressText, cardIndex, packThemeName,
-    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint, evolveCondition, proposeMode, elementPolicy, elementSet });
+    { newArchetype, effectRole, trapPlan, packNewRaceSlot, packRolledRace, pinnedArchetype, forceGeneric, subjectCount, evolveRole, evolveBaseHint, evolveCondition, proposeMode, elementPolicy, elementSet, activatedSlot });
   if (plan.dup) return plan.dup;
   const { caps, cost, atk: rolledAtk, def: rolledDef, hp: rolledHp, spellDmg } = plan.nums;
   let atk = rolledAtk, def = rolledDef, hp = rolledHp;

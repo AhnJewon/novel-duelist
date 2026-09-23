@@ -85,6 +85,8 @@
       <label>진화 조건 (소환수만)</label><select id="evolveCond"></select>
       <label>효과 제안 슬롯</label>
       <select id="proposeMode"><option value="allow">선택 (기본)</option><option value="require">반드시 하나 제안</option><option value="off">끔</option></select>
+      <label>⚡ 기동 슬롯 (소환수·건축물 · 큰 모델만 — #261)</label>
+      <select id="activatedSlot"><option value="">굴림 (30%)</option><option value="on">강제로 켬</option><option value="off">끔</option></select>
     </fieldset>
 
     <div class="row">
@@ -113,7 +115,7 @@ import * as DR from '/js/card-design-roll.js';
 import * as LP from '/js/llm-providers.js';
 import * as ER from '/js/effect-requests.js';
 import { RACE_CONFIG } from '/js/races.js';
-import { ELEMENT_CONFIG, RARITY_BALANCE_CAPS } from '/js/config.js';
+import { ELEMENT_CONFIG, RARITY_BALANCE_CAPS, describeSkillFromData } from '/js/config.js';
 import { checkOllamaOnline } from '/js/ai-service.js';
 
 const $ = (id) => document.getElementById(id);
@@ -187,6 +189,7 @@ $('go').onclick = async () => {
       packRolledRace: $('race').value || null,
       evolveCondition: $('evolveCond').value || null,
       proposeMode: $('proposeMode').value,
+      activatedSlot: $('activatedSlot').value === 'on' ? true : ($('activatedSlot').value === 'off' ? false : null),
       elementPolicy: mode === 'new' ? policy : null,
       elementSet: mode === 'new' ? DR.rollElementSet(policy, element, Object.keys(ELEMENT_CONFIG)) : []
     });
@@ -195,6 +198,7 @@ $('go').onclick = async () => {
     $('prompt').textContent = dbg.prompt || '(프롬프트를 못 받았습니다 — 중복 카드나 오프라인 경로일 수 있습니다)';
     $('resp').textContent = dbg.response ? JSON.stringify(dbg.response, null, 1) : '(없음)';
 
+    window.__labCard = card;   // 🧪 콘솔에서 방금 만든 카드를 볼 수 있게
     const sk = (card && card.skill) || {};
     $('card').innerHTML = card ? `
       <div><span class="k">이름</span> <b class="v">${card.name || '?'}</b>
@@ -202,7 +206,9 @@ $('go').onclick = async () => {
         · <span class="k">${card.cost}마나</span> ${card.attack != null ? `· <span class="k">${card.attack}/${card.defense}/${card.hp}</span>` : ''}</div>
       <div><span class="k">소속</span> ${card.themeName || '범용'} ${card.themeKeyword ? `[${card.themeKeyword}]` : ''}</div>
       <div><span class="k">종족</span> ${(card.races || []).join(', ') || '—'} · <span class="k">속성</span> ${card.element}</div>
-      <div><span class="k">효과</span> ${sk.description || '(바닐라)'}</div>
+      <!-- 규칙 텍스트는 describeSkillFromData가 만든다(규칙 82) — skill.description은 산문일 수 있다 -->
+      <div><span class="k">효과</span> ${sk.isVanilla ? '(바닐라)' : describeSkillFromData(sk, card.cardType)}</div>
+      ${sk.activated ? `<div><span class="k">⚡ 기동</span> <code>${JSON.stringify(sk.activated).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch])}</code></div>` : '<div><span class="k">⚡ 기동</span> —</div>'}
       ${card.evolvesTo ? `<div><span class="k">진화</span> ${card.evolveCondition || ''} → ${card.evolvesTo}</div>` : ''}
       <div><span class="k">플레이버</span> ${card.flavorText || sk.flavorText || '—'}</div>
     ` : '(생성 실패)';

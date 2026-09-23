@@ -817,7 +817,14 @@ export function sanitizeActivated(act, cardType = 'unit') {
     out[k] = v;
   }
   if (out.activationCost !== undefined && !isActivationCost(out.activationCost)) delete out.activationCost;
-  if (listActiveEffects(out).length === 0) return null;
+  if (listActiveEffects(out).length === 0) {
+    // 🔇 조용히 떼지 않는다(규칙 196) — 실측: 4B가 기동 칸을 전부 0으로 채워 와서 카드가 기동 없이 나왔는데
+    //    콘솔에 아무 흔적이 없었다. 떼인 키가 있으면 그것도 말한다(반복 금지 효과만 담았던 경우).
+    const 떼인것 = Object.keys(act).filter(k => ACTIVATED_BANNED.has(k) && act[k]);
+    console.info(`[기동] ⚡ "${act.name || '기동'}"에 쓸 수 있는 효과가 없어 뗐습니다`
+      + (떼인것.length ? ` (기동에 못 담는 효과: ${떼인것.join(', ')})` : ' (효과 칸이 전부 비었거나 0)'));
+    return null;
+  }
   if (activatedRawPower(out) > ACTIVATED_RULES.strongPower && readActivationCost(out) === 'none') {
     out.activationCost = ACTIVATED_RULES.defaultCost;
   }

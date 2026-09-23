@@ -748,7 +748,9 @@ export function rollActivatedSlot(cardType, effectRole = null, rng = Math.random
 /** 스키마 칸 한 줄 — 기동 슬롯이고 큰 모델일 때만 */
 export function activatedSchemaLine(large, on) {
   if (!large || !on) return '';
-  return `"activated": {"name": "기동 이름", "damage": 0, "shield": 0, "heal": 0, "drawCards": 0, "attackDown": 0, "targetSide": "foe|ally|self", "activationCost": "${activationCostEnum()}"},   // ⚡ 기동 효과 — 아래 ⚡ 지시 참고`;
+  // 🐛 처음엔 예시를 `"damage": 0, "shield": 0 …`으로 적었다 — 4B가 그대로 **전부 0**을 채워 기동이 떼였다(실험실 실측).
+  //    예시가 곧 문법이다(규칙 198). 본 스키마처럼 **범위**로 적고, 하나 이상은 채우라고 말한다.
+  return `"activated": {"name": "기동 이름", "damage": 0-15, "shield": 0-12, "heal": 0-12, "drawCards": 0-1, "attackDown": 0-3, "targetSide": "foe|ally|self", "activationCost": "${activationCostEnum()}"},   // ⚡ 기동 효과 — 효과 칸 중 **적어도 하나는 0보다 크게**. 아래 ⚡ 지시 참고`;
 }
 
 /** 지시문 — 규칙은 `ACTIVATED_RULES`에서 읽는다(규칙 168·199: 손으로 적으면 표와 갈라진다) */
