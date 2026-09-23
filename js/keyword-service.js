@@ -2,8 +2,30 @@
 
 import { state } from './storage.js';
 import { DEFAULT_THEME_ARCHETYPES } from './data.js';
-import { getAllowedElements, ELEMENT_POLICIES, describeCombo } from './archetype-identity.js';
+import { getAllowedElements, ELEMENT_POLICIES, describeCombo, readThemeCombos } from './archetype-identity.js';
 import { ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
+import { escapeHtml } from './dom-utils.js';
+import { ELEMENT_CONFIG } from './config.js';
+
+/**
+ * ⚜️ 카드군의 연계를 **전부**, **실제로 하는 대로** 한 줄씩 말한다 (DECISIONS #255).
+ *
+ * 🐛 예전 모달 헤더는 `theme.comboAction`(대표 하나)만 읽어서, 연계가 둘인 카드군의 둘째가
+ *    안 보였다 — [태양폭풍의 잔영]이 "충전 축적"만 말하고 "충전 방출"은 말하지 않았다(규칙 325).
+ * 🐛 그리고 `comboStatus`를 액션과 상관없이 붙여 "[⚡ 감전] 발동"이라 적었는데, 쌓기·방출은
+ *    상태이상을 **쓰지 않는** 액션이다 — 실측으로 그 카드군 연계는 감전을 0번 걸었다.
+ *    상태이상은 그 액션이 `usesStatus`일 때만 말한다.
+ * ⚠️ 읽기는 `readThemeCombos` 한 곳이다(규칙 321) — 연계 모양을 여기서 다시 해석하지 않는다.
+ */
+export function describeThemeCombos(theme) {
+  return readThemeCombos(theme).map(c => {
+    const spec = ARCHETYPE_COMBO_ACTIONS[c.action];
+    return describeCombo({
+      comboTrigger: c.trigger, comboScaling: c.scaling,
+      comboStatus: spec && spec.usesStatus ? theme.comboStatus : null
+    }, (spec && spec.label) || '연계');
+  });
+}
 
 export const KEYWORD_DEFINITIONS = {
   multiHit: {
@@ -77,7 +99,8 @@ export const KEYWORD_DEFINITIONS = {
     icon: '🏟️',
     type: '기본 규칙',
     subtitle: '전장에 소환수가 있으면 본체를 칠 수 없다',
-    desc: '상대 전장에 소환수나 건축물이 하나라도 서 있으면 본체를 공격할 수 없습니다. 먼저 전장을 비워야 합니다. 소환수 하나하나가 곧 방벽이므로 따로 도발 같은 키워드가 필요하지 않습니다. 반대로 전장 안에서는 누구를 먼저 칠지 공격하는 쪽이 자유롭게 고릅니다. 이 규칙의 유일한 예외는 직접 공격입니다.'
+    // 🐛 "소환수나 건축물이"라고 적혀 있었다 — #174 이후 건축물(필드)은 본체를 막지 않는다(규칙 148·243).
+    desc: '상대 전장에 소환수가 하나라도 서 있으면 본체를 공격할 수 없습니다. 먼저 전장을 비워야 합니다. 소환수 하나하나가 곧 방벽이므로 따로 도발 같은 키워드가 필요하지 않습니다. 건축물(필드)은 본체를 막지 않고, 공격으로 부술 수도 없습니다 — 카드 효과로만 처리합니다. 전장 안에서는 누구를 먼저 칠지 공격하는 쪽이 자유롭게 고릅니다. 이 규칙의 유일한 예외는 직접 공격입니다.'
   },
   directAttack: {
     name: '직접 공격 (Direct Attack)',
@@ -294,20 +317,28 @@ export function showKeywordInfo(keyOrThemeName, extraValue = '') {
         const els = getAllowedElements(theme);
         const policy = ELEMENT_POLICIES[theme.elementPolicy] || ELEMENT_POLICIES.mono;
         const elemText = els.length > 1 ? `${policy.label} (${els.join('/')})` : (els[0] || theme.element);
-        subtitleEl.innerText = `키워드 [${theme.keyword}] · ${elemText} · ${describeCombo(theme, ARCHETYPE_COMBO_ACTIONS[theme.comboAction]?.label || '연계')}`;
+        subtitleEl.innerText = `키워드 [${theme.keyword}] · ${elemText}`;
       }
       if (descEl) {
+        const 연계들 = describeThemeCombos(theme);
+        // 🛡️ LLM이 쓴 글이다 — 이스케이프 없이 innerHTML에 넣지 않는다 (금지사항 3).
+        //    🐛 예전엔 `theme.description`을 그대로 꽂았다.
+        const 설명 = escapeHtml(theme.description || (theme.synergy ? theme.synergy.desc : '테마 카드 상호 연계'));
         descEl.innerHTML = `
           <div class="space-y-2">
-            <div class="text-amber-300 font-bold">📜 테마 콤보 효과:</div>
-            <div class="p-2 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-100">
-              ${theme.description || (theme.synergy ? theme.synergy.desc : '테마 카드 상호 연계')}
+            <div class="text-amber-300 font-bold">⚙️ 실제로 도는 연계${연계들.length > 1 ? ` (${연계들.length}개)` : ''}:</div>
+            <div class="space-y-1">
+              ${연계들.map(l => `<div class="p-2 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-100 font-bold">⚜️ ${escapeHtml(l)}</div>`).join('')}
             </div>
+            <div class="text-slate-400 text-[11px] font-bold">📜 카드군 소개</div>
+            <div class="text-[12px] text-slate-300 leading-relaxed">${설명}</div>
             <div class="text-[11px] text-slate-400">
-              💡 <b>정통 TCG 룰:</b> 이 카드군에 속한 카드를 시전할 때마다 덱 서치, 연쇄 폭격, 마력 공명 등의 테마 고유 콤보가 즉시 발동합니다.
+              💡 이 카드군 카드를 낼 때마다 위 연계의 조건을 확인해, 맞는 것이 <b>전부</b> 발동합니다.${연계들.length > 1 ? ' 연계가 여럿이면 각각의 위력은 조금씩 낮아집니다.' : ''}
             </div>
           </div>
         `;
+        // 🗑️ "정통 TCG 룰: 덱 서치, 연쇄 폭격, 마력 공명 등…" 상투문을 지웠다 (DECISIONS #255) —
+        //    **모든 카드군에 똑같이** 박혀 있어서, 그중 아무것도 안 하는 카드군에도 그렇게 약속했다.
       }
 
       // 내 마도서에 보유한 해당 테마 카드 탐색
@@ -323,7 +354,10 @@ export function showKeywordInfo(keyOrThemeName, extraValue = '') {
           matchingCards.forEach(c => {
             const span = document.createElement('span');
             span.className = 'px-2 py-1 rounded-lg bg-black/60 border border-slate-700 text-[10.5px] text-slate-200 flex items-center gap-1';
-            span.innerHTML = `<span>${c.element === 'fire' ? '🔥' : (c.element === 'water' ? '💧' : '⚡')}</span> <b>${c.name}</b>`;
+            // 🛡️ 카드 이름도 LLM 문자열이다 (금지사항 3). 🐛 속성 아이콘이 불·물 말고는 전부 ⚡였다 —
+            //    어둠·신성·자연 카드가 번개로 보였다. 표에서 읽는다(규칙 26).
+            const icon = (ELEMENT_CONFIG[c.element] && ELEMENT_CONFIG[c.element].icon) || '❔';
+            span.innerHTML = `<span>${icon}</span> <b>${escapeHtml(c.name || '')}</b>`;
             cardsListEl.appendChild(span);
           });
         } else {

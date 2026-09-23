@@ -963,7 +963,10 @@ export function applyScaling(theme, base, ctx) {
 export function describeCombo(theme, actionLabel = '연계') {
   const trig = COMBO_TRIGGERS[normalizeTrigger(theme.comboTrigger)];
   const scale = COMBO_SCALINGS[normalizeScaling(theme.comboScaling)];
-  const cond = trig.label === '항상' ? '카드를 낼 때' : `${trig.label}일 때`;
+  // 🐛 라벨 9개가 이미 "…때"로 끝나서(`충전이 3 이상 쌓였을 때`) 뒤에 "일 때"를 또 붙이면
+  //    "쌓였을 때일 때"가 됐다 (DECISIONS #255). 이미 때로 끝나면 그대로 쓴다.
+  const cond = trig.label === '항상' ? '카드를 낼 때'
+    : (/때$/.test(trig.label) ? trig.label : `${trig.label}일 때`);
   const amount = scale.label === '고정' ? '' : ` (${scale.label})`;
   // 💫 상태이상 축을 쓰는 카드군이면 무엇을 다루는지 함께 말한다 — 안 그러면 키워드 팝업이
   //    "상태 부여 발동"이라고만 적어 유저가 무슨 상태이상인지 알 수 없다 (규칙 148).

@@ -3017,6 +3017,58 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// ⚜️ 카드군 모달 — 연계를 전부, 실제로 하는 대로 말한다 (DECISIONS #255)
+// ------------------------------------------------------------
+// 유저 질문: [태양폭풍의 잔영] 모달을 보여 주며 "이것도 잘 돌아가나 확인해 보삼"
+// 실측(유저 크롬): 연계 자체는 3장마다 방출 10으로 멀쩡히 돌았다. 그런데 모달이
+//   · 대표 연계(충전 축적)만 말하고 방출은 안 보였다
+//   · "[⚡ 감전] 발동"이라 적었는데 쌓기·방출은 상태이상을 안 쓴다 — 감전 0회
+//   · 조건 문구가 "쌓였을 때일 때"로 겹쳤다
+//   · 모든 카드군에 같은 상투문("덱 서치, 연쇄 폭격, 마력 공명…")이 박혀 있었다
+//   · LLM이 쓴 소개문을 이스케이프 없이 innerHTML에 넣었다
+// ============================================================
+async function suiteArchetypeModal() {
+  const S = '카드군 모달';
+  const KS = await import('/js/keyword-service.js');   // ⚠️ ?v= 없이 (규칙 245)
+  const _arcs = state.archetypesList;
+  const 태양 = { id: 'th-sun', name: '검증태양', keyword: '검증태양', keywords: ['검증태양'], icon: '⚜️',
+    element: 'lightning', elements: ['lightning', 'fire'], elementPolicy: 'dual', comboStatus: 'shock',
+    comboAction: 'stockpile', comboTrigger: 'always', comboScaling: 'flat',
+    combos: [{ action: 'stockpile', trigger: 'always', scaling: 'flat' },
+             { action: 'discharge', trigger: 'charged', scaling: 'perCharge' }],
+    description: '소개문 <img src=x id="xss-probe" onerror="window.__xss=1"> 끝' };
+  const 감염 = { id: 'th-inf', name: '검증감염', keyword: '검증감염', element: 'nature', comboStatus: 'shock',
+    comboAction: 'inflict', comboTrigger: 'always', comboScaling: 'flat' };
+  try {
+    state.archetypesList = [...(_arcs || []), 태양, 감염];
+    check(S, 'describeThemeCombos가 있다', typeof KS.describeThemeCombos === 'function');
+    // ⚠️ 여기서 return하지 않는다 — 아래 모달 검사는 새 함수 없이도 돌 수 있어야 fail-first가
+    //    "관문 하나만 빨갛다"로 끝나지 않는다 (규칙 327).
+    const 줄 = typeof KS.describeThemeCombos === 'function' ? KS.describeThemeCombos(태양) : [];
+    check(S, '연계가 둘이면 둘 다 말한다', 줄.length === 2 && /축적/.test(줄[0]) && /방출/.test(줄[1]), 줄.join(' | '));
+    check(S, '상태이상을 안 쓰는 액션에는 상태이상을 붙이지 않는다 (감전 없음)', !줄.some(l => /감전/.test(l)), 줄.join(' | '));
+    check(S, '조건 문구가 "때일 때"로 겹치지 않는다', !줄.some(l => /때일 때/.test(l)), 줄.join(' | '));
+    // 음성 통제 — 상태이상을 **쓰는** 액션이면 말해야 한다
+    const 감염줄 = typeof KS.describeThemeCombos === 'function' ? KS.describeThemeCombos(감염) : [];
+    check(S, '상태이상을 쓰는 액션(부여)은 그 상태이상을 말한다', 감염줄.length === 1 && /감전/.test(감염줄[0]), 감염줄.join(' | '));
+
+    // 실제 모달
+    window.__xss = 0;
+    KS.showKeywordInfo('검증태양');
+    const desc = document.getElementById('keyword-modal-description');
+    const txt = desc ? desc.innerText.replace(/\s+/g, ' ') : '';
+    check(S, '모달에 연계 둘이 다 보인다', /축적/.test(txt) && /방출/.test(txt), txt.slice(0, 200));
+    check(S, '모든 카드군에 박히던 상투문이 없다', !/덱 서치, 연쇄 폭격/.test(txt), txt.slice(0, 200));
+    check(S, 'LLM 소개문은 이스케이프된다 (태그가 실행되지 않는다)',
+      !document.getElementById('xss-probe') && window.__xss === 0 && txt.includes('<img'), txt.slice(0, 160));
+    if (typeof KS.closeKeywordInfoModal === 'function') KS.closeKeywordInfoModal();
+  } finally {
+    state.archetypesList = _arcs;
+    delete window.__xss;
+  }
+}
+
+// ============================================================
 // 🧬 진화·융합으로 선 몸도 **등장 효과**를 낸다 (DECISIONS #254)
 // ------------------------------------------------------------
 // 유저 신고: "진화로 소환되는 애는 등장시 효과 적용 안되는 것 같은데?"
@@ -8253,7 +8305,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
