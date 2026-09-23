@@ -10,7 +10,7 @@
 //    온다 (#250) — 플레이어가 보고 대응할 수 있는 자원이다.
 //
 // 봇의 모든 행동은 PvP 원격 상대와 **같은 파이프**(ops.applyFoeAction)를 지난다:
-//   { kind:'playCard' } · { kind:'attack' } · { kind:'endTurn' }.
+//   { kind:'playCard' } · { kind:'activate' } · { kind:'attack' } · { kind:'endTurn' }.   (⚡ 기동 — DECISIONS #261)
 // 그래서 PvE는 "로컬 봇과의 PvP"다 — 봇에서 통하면 원격에서도 통하고, 반대도 같다.
 // ⚠️ `{ kind:'comboStep' }` 파이프와 `executeStep`은 **남아 있다** — 하네스가 스텝 규칙을
 //    검사하고, PvP 거절 경로("피어가 스텝을 주입할 수 없다")가 그 길을 쓴다.
@@ -60,7 +60,7 @@ export const BOSS_RAMP = {
  * @param ops 엔진 연산 묶음:
  *   sides()                 — 현재 진영 쌍 { player, boss } (매번 호출)
  *   startTurn(side) / endTurn(side)
- *   applyFoeAction(action)  — 상대 행동 단일 파이프 (playCard / attack / comboStep / endTurn)
+ *   applyFoeAction(action)  — 상대 행동 단일 파이프 (playCard / activate / attack / comboStep / endTurn)
  *   dealFaceDamage(target, dmg, opts)
  *   applyStatusRespectingScope(statuses, minions, label, type, turns, value, allowBody)
  *   addBattleLog · renderBattleUI · checkBattleStatus · isGameOver() · viewFor(side)
@@ -130,6 +130,29 @@ export function createBossController(ops) {
     return ordered.slice(0, need);
   }
 
+  /**
+   * ⚡ 이 몸을 지금 기동할까 (DECISIONS #261) — **판정**(쓸 수 있나)은 엔진이, **판단**(쓸 만한가)은 봇이 한다.
+   *   · 제물 비용(소환수·필드)은 쓰지 않는다 — 봇이 자기 전장을 허물면 대응이 아니라 자멸이다.
+   *   · 체력 희생은 체력이 넉넉할 때만(40% 초과), 손패 버리기는 손이 3장 이상일 때만.
+   *   · 회복은 다친 데가 있을 때만 — 가득 찬 몸에 쓰면 횟수만 버린다.
+   * ⚠️ 무작위를 쓰지 않는다 — 봇 판단도 재현 가능해야 측정이 된다(규칙 306).
+   */
+  function shouldActivate(side, entity) {
+    if (!entity || !ops.readActivated || !ops.canActivate) return false;
+    const act = ops.readActivated(entity);
+    if (!act || !ops.canActivate(side, entity).ok) return false;
+    const cost = act.activationCost || 'none';
+    if (cost === 'sacrificeMinion' || cost === 'sacrificeStructure') return false;
+    if (cost === 'payHp' && !(side.hp > side.maxHp * 0.4)) return false;
+    if (cost === 'discardHand' && side.hand.length < 3) return false;
+    const 순수회복 = act.heal > 0 && !(act.damage > 0) && !(act.shield > 0);
+    if (순수회복) {
+      const 다침 = side.hp < side.maxHp || (side.minions || []).some(m => m.currentHp < m.maxHp);
+      if (!다침) return false;
+    }
+    return true;
+  }
+
   /** 소환수 공격 대상 — 본체를 칠 수 있으면(전장 비었거나 directAttack) 본체, 아니면 규칙대로 최전방(null) */
   function chooseAttackTarget(minion) {
     // 🏞️ 필드(건축물)는 공격으로 못 부순다 (DECISIONS #174) — 봇도 그걸 알아야
@@ -184,6 +207,18 @@ export function createBossController(ops) {
     //    PvP 거절 경로(피어가 스텝을 주입할 수 없다)가 그 파이프를 쓴다. 죽은 것은
     //    **봇이 매 턴 스스로 부르던 것**이다. 데이터(`comboPatterns`)와 생성 경로 정리는
     //    별도 커밋이다(규칙 194).
+
+    // ⚡ 2-b. 기동 (DECISIONS #261) — 카드 **뒤**, 공격 **앞**. 피해 기동이 벽을 먼저 치우면 공격이 본체로 가고,
+    //    방어막·회복 기동은 맞기 전에 쓰는 편이 낫다. 플레이어와 같은 해결 지점(applyFoeAction)을 지난다.
+    //    ⚠️ 횟수 상한은 엔진이 지킨다 — 여기서 루프를 몇 번 돌든 `canActivate`가 막는다. 그래도 안전 상한을 둔다.
+    for (let guard = 0; guard < 12 && !ops.isGameOver(); guard++) {
+      const slotIdx = side.minions.findIndex(e => shouldActivate(side, e));
+      if (slotIdx < 0) break;
+      const ok = await ops.applyFoeAction({ kind: 'activate', slotIdx });
+      if (!ok) break;
+      ops.renderBattleUI();
+      await wait();
+    }
 
     // 3. 소환수 공격 — 슬롯 **스냅샷**으로 순회 (함정이 도중에 전장을 바꿔도 인덱스가 밀리지 않는다)
     for (const bm of [...side.minions]) {

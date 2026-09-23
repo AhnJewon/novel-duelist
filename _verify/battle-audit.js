@@ -3017,6 +3017,61 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// ⚡ 기동 — 봇이 쓰고, 카드 생성이 설계한다 (DECISIONS #261)
+// ------------------------------------------------------------
+// #260은 엔진·버튼까지였다. 봇이 안 쓰면 보스가 빌려 간 기동 카드가 死카드가 되고,
+// 생성이 안 만들면 기동 카드가 영영 안 나온다(규칙 240 — 없는 선택지는 안 나온다).
+// ============================================================
+async function suiteActivatedBotAndGen() {
+  const S = '기동 봇·생성';
+  // ① 봇 — 쓸 수 있는 기동은 쓴다 (가벼운 것은 두 번)
+  const 봇판 = (act) => {
+    resetBoard({ turnCount: 3, playerHp: 100,
+      boss: { maxHp: 300, currentHp: 300, shield: 0 },
+      bossHand: Array.from({ length: BR.DRY_HAND_FLOOR }, () => card({ cost: 9 })),
+      bossDeck: Array.from({ length: 5 }, () => card({ cost: 9 })),
+      bossMinions: [minion({ name: '적 포탑', attack: 0, canAttack: false, summonedTurn: 0, skills: [{ name: 'x', activated: act }] })] });
+    BE.__test.sides().player.shield = 0;
+  };
+  봇판({ name: '사격', damage: 4, targetSide: 'foe' });
+  await BE.executeBossTurn({ handOff: false });
+  check(S, '봇: 가벼운 기동을 한 턴에 두 번 쓴다 (내 본체 -8)', state.playerHp === 92, `내 체력 ${state.playerHp}`);
+  봇판({ name: '희생 사격', damage: 12, targetSide: 'foe', activationCost: 'sacrificeMinion' });
+  BE.__test.sides().boss.minions.push(minion({ name: '적 졸병', attack: 0, canAttack: false, summonedTurn: 0 }));
+  await BE.executeBossTurn({ handOff: false });
+  check(S, '봇: 제물 비용 기동은 쓰지 않는다 (자기 전장을 허물지 않는다)',
+    state.playerHp === 100 && BE.__test.sides().boss.minions.some(m => m.name === '적 졸병'), `내 체력 ${state.playerHp}`);
+
+  // ② 생성 — 코드가 굴린다 · 몸이 있는 카드만 · 바닐라는 없다 · 큰 모델만
+  check(S, '생성: rollActivatedSlot이 있다', typeof DR.rollActivatedSlot === 'function');
+  if (typeof DR.rollActivatedSlot === 'function') {
+    check(S, '생성: 마법·함정은 기동 슬롯이 안 나온다',
+      !DR.rollActivatedSlot('spell', null, () => 0) && !DR.rollActivatedSlot('trap', null, () => 0));
+    check(S, '생성: 바닐라 성향이면 기동 슬롯이 안 나온다', !DR.rollActivatedSlot('unit', 'vanilla', () => 0));
+    check(S, '생성: 소환수·건축물은 확률로 나온다',
+      DR.rollActivatedSlot('unit', null, () => 0) && DR.rollActivatedSlot('structure', null, () => 0)
+        && !DR.rollActivatedSlot('unit', null, () => 0.999));
+    const 줄 = DR.activatedSchemaLine(true, true);
+    const AX = await import('/js/activation-cost.js');
+    check(S, '생성: 스키마 칸은 큰 모델 + 슬롯일 때만 (규칙 278)',
+      DR.activatedSchemaLine(false, true) === '' && DR.activatedSchemaLine(true, false) === '' && /"activated"/.test(줄));
+    check(S, '생성: 비용 선택지는 표에서 나온다 (규칙 199)', AX.ACTIVATION_COST_KEYS.every(k => 줄.includes(k)), 줄);
+    check(S, '생성: 지시문이 상한을 규칙 표에서 말한다',
+      new RegExp(`${CFG.ACTIVATED_RULES.maxUses}번을 넘지 않는다`).test(DR.activatedDirective(true, true)));
+    check(S, '생성: 기동만 가진 스킬도 "효과 있음"이다', DR.hasAnyEffect({ activated: { damage: 4 } }) === true);
+    const 바닐라 = DR.enforceEffectRole({ activated: { damage: 4 } }, 'vanilla');
+    check(S, '생성: 바닐라 성향은 기동을 뗀다', !바닐라.skill.activated && 바닐라.removed.includes('activated'));
+  }
+  // 응답 읽기 — 두 경로 모두 (규칙 42·283)
+  const [pk, fg] = await Promise.all(['/js/card-pack.js', '/js/card-forge.js']
+    .map(p => fetch(p, { cache: 'reload' }).then(r => r.text()).catch(() => '')));
+  check(S, '생성: 팩 프롬프트가 기동 칸·지시를 싣고 응답에서 읽는다',
+    /\$\{activatedSchemaLine\(/.test(pk) && /\$\{activatedDirective\(/.test(pk) && /llmEffects\.activated = cardJson\.activated/.test(pk));
+  check(S, '생성: 연성소 프롬프트가 기동 칸·지시를 싣고 응답에서 읽는다',
+    /\$\{activatedSchemaLine\(/.test(fg) && /activatedDirective\(/.test(fg) && /parsedSkill\.activated = rawAct/.test(fg));
+}
+
+// ============================================================
 // ⚡ 기동 효과 — 전장의 몸이 눌러 쓰는 두 번째 효과 (DECISIONS #260)
 // ------------------------------------------------------------
 // 유저: "기동을 하게 하고 횟수는 효과의 성능 정도에 따르게 해. 기본은 그냥 한 번, 좋은 거면 한 번 할 때
@@ -8763,7 +8818,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['기동 효과', suiteActivatedAbility], ['비용 확장', suiteActivationCostsMore], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['기동 효과', suiteActivatedAbility], ['기동 봇·생성', suiteActivatedBotAndGen], ['비용 확장', suiteActivationCostsMore], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

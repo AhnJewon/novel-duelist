@@ -32,7 +32,7 @@ import { cardTypeRules, cardTypeVisualRule } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
          rollEvolveCondition, evolveConditionDirective,
-         rollThemeKeywordCount, themeKeywordCountDirective, themeCombosSchemaLine, themeStatusesSchemaLine,
+         rollThemeKeywordCount, themeKeywordCountDirective, themeCombosSchemaLine, themeStatusesSchemaLine, rollActivatedSlot, activatedSchemaLine, activatedDirective,
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, PACK_PROPOSE_SLOT_CHANCE,
          rollElementPolicy, rollElementSet, elementPolicyDirective,
@@ -848,6 +848,10 @@ async function planPackCard(baseConcept, element, rarity, cardType, fastMode, ol
   let hp = caps.hpRange[0] + Math.floor(Math.random() * (caps.hpRange[1] - caps.hpRange[0] + 1));
   const spellDmg = caps.spellDamage[0] + Math.floor(Math.random() * (caps.spellDamage[1] - caps.spellDamage[0] + 1));
 
+  // ⚡ 기동 슬롯 (DECISIONS #261) — 코드가 굴려 사실로 지시한다(규칙 197). 큰 모델에만 칸이 열린다(규칙 278).
+  const 기동슬롯 = rollActivatedSlot(cardType, effectRole);
+  const 큰모델 = isLargeModel(state.settings, state._effectiveLlmModel);
+
   // 함정도 스탯이 없다 (필드에 나오지 않고 효과만 터진다)
   if (cardType === 'spell' || cardType === 'trap') {
     atk = 0; def = 0; hp = 0;
@@ -1077,6 +1081,7 @@ Return ONLY JSON:
   "targetScope": "single|multi|all|random",
   "targetCount": 1-3,
   "activationCost": "${activationCostEnum()}",
+  ${activatedSchemaLine(큰모델, 기동슬롯)}
   "damageTarget": "body|field|any — 💥 피해를 어디에 꽂는가. body(상대 본체만·비쌈) / field(전장 기물만·쌈) / any(둘 다)",
   "damage": 0-24,
   "shield": 0-18,
@@ -1157,7 +1162,7 @@ ${activationCostGuide()}
 
 🎯 대상 규칙: 범위가 넓을수록 카드가 강해지고 마나도 비싸진다.
    single(1배) < 2체(1.5배) < 3체(2배) < 전체(2.2배), random은 0.8배.
-   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}${proposeEffectDirective(isLargeModel(state.settings, state._effectiveLlmModel), proposeMode)}${modelDiscretionDirective(isLargeModel(state.settings, state._effectiveLlmModel))}`;
+   예산을 넘으면 시스템이 범위를 좁힌다. 낮은 등급에 전체 대상은 대부분 잘린다.${effectRoleDirective(effectRole, cardType)}${trapTriggerDirective(trapPlan)}${raceDirective(packRolledRace, packRolledRace ? RACE_CONFIG[packRolledRace].name : '', packNewRaceSlot)}${subjectCountDirective(subjectCount)}${flavorConceptDirective()}${proposeEffectDirective(isLargeModel(state.settings, state._effectiveLlmModel), proposeMode)}${activatedDirective(큰모델, 기동슬롯)}${modelDiscretionDirective(isLargeModel(state.settings, state._effectiveLlmModel))}`;
 
       const packReasoningSelect = document.getElementById('pack-reasoning-select');
       const packReasoningMode = packReasoningSelect ? packReasoningSelect.value : (state.settings.reasoningMode || 'fast');
@@ -1341,6 +1346,8 @@ async function generateSinglePackCardWithAI(baseConcept, element, rarity, cardTy
       if (cardJson.hpTarget === 'minion' || cardJson.hpTarget === 'body') llmEffects.hpTarget = cardJson.hpTarget;
       // 💰 활성 비용 (규칙 42 — 프롬프트에 요구했으면 응답에서 읽어야 한다)
       if (isActivationCost(cardJson.activationCost)) llmEffects.activationCost = cardJson.activationCost;
+      // ⚡ 기동 효과 (DECISIONS #261 · 규칙 42) — 요구했으면 읽는다. 모양 검사·정제는 sanitize가 한다(`sanitizeActivated`).
+      if (cardJson.activated && typeof cardJson.activated === 'object') llmEffects.activated = cardJson.activated;
       const st = cardJson.statusEffect;
       if (st && st.type && st.type !== 'none') {
         llmEffects.statusEffect = {

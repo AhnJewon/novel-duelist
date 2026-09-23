@@ -145,7 +145,10 @@ const botController = createBossController({
   isGameOver: () => isGameOver(),
   viewFor: (side) => viewFor(side),
   triggerLiveBossReaction: (kind) => triggerLiveBossReaction(kind),
-  summonBossAdd: (side, card) => summonBossAdd(side, card)
+  summonBossAdd: (side, card) => summonBossAdd(side, card),
+  // ⚡ 기동 판정 (DECISIONS #261) — 봇도 버튼과 **같은 판정**을 읽는다(규칙 49). 실행은 applyFoeAction으로.
+  canActivate: (side, entity) => canActivate(side, entity),
+  readActivated: (entity) => readActivated(entity)
 });
 
 /**

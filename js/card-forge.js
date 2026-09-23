@@ -30,7 +30,8 @@ import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides, ref
          resolveEffectRole, resolveSubjectCount } from './custom-overrides.js';   // 🎛️ 고른 것은 그대로 (규칙 105 · #211)
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
-         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, themeCombosSchemaLine, themeStatusesSchemaLine } from './card-design-roll.js';
+         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, themeCombosSchemaLine, themeStatusesSchemaLine,
+         rollActivatedSlot, activatedSchemaLine, activatedDirective } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
@@ -57,6 +58,7 @@ let forgeEffectRole = null;
 let forgeTrapPlan = null;
 let forgeRolledRace = null;   // 🧬 코드가 굴린 종족 — 기획과 저장이 같은 값을 쓴다 (DECISIONS #109)
 let forgeSubjectCount = 1;    // 👥 코드가 굴린 개체 수 (DECISIONS #113)
+let forgeActivatedSlot = false;   // ⚡ 코드가 굴린 기동 슬롯 여부 (DECISIONS #261) — 스키마 칸과 지시문이 같은 값을 본다
 
 /** 💎 생성 버튼 옆 가루 소모 안내 — 초과분이 있을 때만 보인다 */
 function renderForgeDustCost() {
@@ -215,6 +217,8 @@ export async function generatePromptWithLLM(isRandom = false) {
   //       (85% 확률로) "이 카드는 종족이 없다"를 함께 말했다.
   const newRaceSlot = !custom.race && (!!custom.newRace || rollNewRaceSlot());
   forgeSubjectCount = resolveSubjectCount(custom, targetType, rollSubjectCount);
+  // ⚡ 기동 슬롯도 팩과 같은 추첨이다 (DECISIONS #261) — 성향이 바닐라면 굴리지 않는다
+  forgeActivatedSlot = rollActivatedSlot(targetType, forgeEffectRole);
   forgeRolledRace = (custom.race || newRaceSlot) ? null
     : rollCardRace(targetType, { allowed: getAllowedRaces(forgeThemeForRace), customKeys: Object.entries(RACE_CONFIG).filter(([, v]) => v.custom).map(([k]) => k) });
   const customDirective = customOverridesToPrompt(custom) + effectRoleDirective(forgeEffectRole, targetType)
@@ -223,6 +227,7 @@ export async function generatePromptWithLLM(isRandom = false) {
     + subjectCountDirective(forgeSubjectCount)
     + flavorConceptDirective()   // 🎭 로컬 플레이버 팩 (없으면 빈 문자열)
     + proposeEffectDirective(isLargeModel(state.settings, state._effectiveLlmModel))      // 🆕 미구현 효과 제안 (DECISIONS #186)
+    + activatedDirective(isLargeModel(state.settings, state._effectiveLlmModel), forgeActivatedSlot)   // ⚡ 기동 슬롯 (DECISIONS #261)
     + modelDiscretionDirective(isLargeModel(state.settings, state._effectiveLlmModel));   // 🪜 큰 모델에는 재량
 
   // 🎭 유저가 기존 카드군을 골랐으면 그 카드군의 플레이스타일 가이드를 싣는다.
@@ -497,6 +502,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
     "targetScope": "single|multi|all|random",
     "targetCount": 1-3,
     "activationCost": "${activationCostEnum()}",
+    ${activatedSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel), forgeActivatedSlot)}
   "damageTarget": "body|field|any",
     "statusEffect": {
       "type": "${statusTypeEnum()}${flavorStatusTypes().map(t => '|' + t).join('')}",
@@ -992,6 +998,10 @@ export async function applyGeneratedCardData(rawData) {
     const rawCost = parsedSkill.activationCost || data.activationCost;
     if (isActivationCost(rawCost)) parsedSkill.activationCost = rawCost;
     else delete parsedSkill.activationCost;
+    // ⚡ 기동 효과 (DECISIONS #261 · 규칙 42) — 스킬 안에도, 최상위에도 올 수 있다. 정제는 sanitize(`sanitizeActivated`)가 한다.
+    const rawAct = parsedSkill.activated || data.activated;
+    if (rawAct && typeof rawAct === 'object') parsedSkill.activated = rawAct;
+    else delete parsedSkill.activated;
     if (!parsedSkill.name || !parsedSkill.name.trim()) {
       parsedSkill.name = `${data.name || '영웅'}의 비기`;
     }

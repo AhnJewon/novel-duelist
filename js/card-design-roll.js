@@ -14,7 +14,8 @@ import { RACE_CONFIG, canHaveRaces } from './races.js';   // 🧬 커스텀 종�
 // 🎭 카드군의 컨셉 디자인(커브·타입 성향)은 표 하나에서 나온다 (DECISIONS #182).
 //    config는 archetype-identity를 import하지만 그 반대는 없어서 순환이 아니다.
 import { ARCHETYPE_PLAYSTYLES, ELEMENT_POLICIES, ELEMENT_OPPOSITES } from './archetype-identity.js';
-import { COST_CURVE_WEIGHTS } from './config.js';
+import { COST_CURVE_WEIGHTS, ACTIVATED_RULES } from './config.js';
+import { activationCostEnum } from './activation-cost.js';   // ⚡ 기동 비용 enum은 표에서 (규칙 199)
 
 /** 효과 성향 — 타입별 가중치. 소환수는 바닐라·방어·유틸을 합쳐 70%로 "소환수 = 몸"이 되게 한다. */
 export const EFFECT_ROLE_WEIGHTS = {
@@ -111,6 +112,7 @@ export function enforceEffectRole(skill, role) {
     }
     if (s.statusEffect && s.statusEffect.type && s.statusEffect.type !== 'none') removed.push('statusEffect');
     s.statusEffect = { type: 'none', duration: 0, value: 0 };
+    if (s.activated) { removed.push('activated'); delete s.activated; }   // ⚡ 바닐라는 기동도 없다 (#261)
     s.isVanilla = true;
     return { skill: s, removed, hasEffect: false };
   }
@@ -133,7 +135,8 @@ export function enforceEffectRole(skill, role) {
 export function hasAnyEffect(s = {}) {
   return ALL_EFFECT_FIELDS.some(k => k === 'multiHit' ? (s[k] || 1) > 1 : (typeof s[k] === 'boolean' ? s[k] : (s[k] || 0) > 0))
     || !!(s.statusEffect && s.statusEffect.type && s.statusEffect.type !== 'none')
-    || !!s.passiveEffect;
+    || !!s.passiveEffect
+    || !!s.activated;   // ⚡ 기동만 가진 카드도 효과가 있다 (DECISIONS #261)
 }
 
 // ── 🪤 함정 발동조건 ─────────────────────────────────────────
@@ -724,4 +727,38 @@ export function subjectCountDirective(count = 1) {
     `- 이름·서사·그림 묘사(visualSeeds)를 **${count}인 구도**로 지어라.\n` +
     `- 마법·함정이라면 **누가 누구에게** 무엇을 하는 장면인지 쓰는 편이 좋다 (시전자와 대상, 덮치는 쪽과 걸리는 쪽).\n` +
     `- ❌ "고독한 …", "홀로 선 …" 처럼 1인을 전제하는 표현은 쓰지 마라.`;
+}
+
+// ============================================================
+// ⚡ 기동 효과 슬롯 (DECISIONS #261)
+// ------------------------------------------------------------
+// 칸을 "쓰고 싶으면 써라"로만 열면 모델은 비운다(규칙 197 — `proposedEffects`가 20장 연속 0건이었다).
+// 그래서 코드가 **이 카드는 기동 슬롯**이라고 굴려서 사실로 지시한다.
+// ⚠️ 큰 모델에만 연다(규칙 278) — 작은 모델에게 중첩 객체 칸은 다른 칸의 정확도만 깎는다.
+// ⚠️ 몸이 있는 카드(소환수·건축물)만 — 마법·함정은 전장에 남지 않는다. 바닐라 성향이면 굴리지 않는다.
+// ============================================================
+export const ACTIVATED_SLOT_CHANCE = 0.3;
+
+export function rollActivatedSlot(cardType, effectRole = null, rng = Math.random) {
+  if (cardType !== 'unit' && cardType !== 'structure') return false;
+  if (effectRole === 'vanilla') return false;
+  return rng() < ACTIVATED_SLOT_CHANCE;
+}
+
+/** 스키마 칸 한 줄 — 기동 슬롯이고 큰 모델일 때만 */
+export function activatedSchemaLine(large, on) {
+  if (!large || !on) return '';
+  return `"activated": {"name": "기동 이름", "damage": 0, "shield": 0, "heal": 0, "drawCards": 0, "attackDown": 0, "targetSide": "foe|ally|self", "activationCost": "${activationCostEnum()}"},   // ⚡ 기동 효과 — 아래 ⚡ 지시 참고`;
+}
+
+/** 지시문 — 규칙은 `ACTIVATED_RULES`에서 읽는다(규칙 168·199: 손으로 적으면 표와 갈라진다) */
+export function activatedDirective(large, on) {
+  if (!large || !on) return '';
+  const R = ACTIVATED_RULES;
+  return `\n- ⚡ **이 카드는 "기동 슬롯"이다 (시스템이 정했다).** "activated"에 **전장에 있는 동안 눌러 쓰는 두 번째 효과**를 하나 적어라.
+  등장 효과(위 skill)와는 **따로** 동작한다 — 컨셉에서 "서 있는 동안 계속 할 수 있는 일"을 골라라(포탑이 쏜다 · 사제가 치유한다).
+  · 기본은 한 턴 1번. 아주 작은 효과(피해 5 이하·방어막 4 이하 하나)는 한 턴 2번이 된다. 어떤 경우도 ${R.maxUses}번을 넘지 않는다.
+  · 큰 효과(피해 15쯤 이상)는 **비용이 필수**다 — activationCost를 골라라. 안 고르면 시스템이 체력 희생을 붙인다.
+  · ❌ 토큰 소환·덱 서치·진화·합체·더블캐스트·무적은 기동에 못 담는다(반복하면 판이 무너진다) — 적어도 떼인다.
+  · 기동은 카드 값에 들어간다 — 강한 기동은 마나를 올린다.`;
 }
