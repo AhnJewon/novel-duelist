@@ -39,12 +39,32 @@ function pickTargetsFor(card) {
 }
 
 /** 한 판. 플레이어는 "낼 수 있으면 비싼 것부터 다 낸다 → 전부 공격"이라는 단순 정책. */
-async function playOne(seed, turns) {
+/**
+ * 🔇 실측 중에는 `alert()`을 막는다 (DECISIONS #264).
+ * 🐛 판이 결판나면 `checkBattleStatus`가 승리·패배 `alert()`을 띄운다 — 브라우저가 **누가 확인을 누를 때까지**
+ *    페이지를 멈춘다. 내장 브라우저는 대화상자를 자동으로 닫아 안 드러났고, 크롬(보유 157장)에서는 첫 패배에서
+ *    "렌더러가 멈췄다"로 보여 무한 루프로 오인했다(추적 로그로 봇 턴 **뒤**에 멈추는 것을 확인). 게임의 대화상자는 그대로 둔다.
+ */
+async function withSilentAlerts(fn) {
+  const had = typeof window !== 'undefined' && typeof window.alert === 'function';
+  const orig = had ? window.alert : null;
+  if (had) window.alert = () => {};
+  try { return await fn(); } finally { if (had) window.alert = orig; }
+}
+
+async function playOne(seed, turns, observe = null) {
   BE.initBattle({ seed });
   const rows = [];
   for (let t = 0; t < turns; t++) {
     if (BE.isGameOver()) break;
+    // 🫁 턴마다 한 번 숨을 쉰다 — 안 쉬면 판 전체가 마이크로태스크로만 돌아 **렌더러가 멈춘 것처럼** 보이고
+    //    (보유 157장 크롬에서 4분 넘게 응답 없음), 진짜 무한 루프와 구별할 수 없다. 진행 상황도 남긴다.
+    //    ⚠️ `setTimeout(0)`이 아니라 MessageChannel이다 — 크롬은 **뒤에 있는 탭의 타이머를 분 단위로 늦춰**
+    //       (실측: 157장 크롬에서 한 판이 1분 넘게 한 턴에 멈춰 있었다) 실측이 몇십 분이 된다. 메시지는 안 늦춘다.
+    await new Promise(r => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
+    if (typeof window !== 'undefined') window.__simProgress = { seed, 턴: t, turnCount: state.turnCount, 단계: '내 턴' };
     if (!BE.__test.startTurn('player')) break;
+    if (observe) observe('player');   // ⚡ 기동 기회 관측 (DECISIONS #264) — 턴 시작 직후 = 기동할 수 있는 시점
     const me = BE.__test.sides().player;
     const 손시작 = me.hand.length;
     let 낸장수 = 0;
@@ -78,9 +98,13 @@ async function playOne(seed, turns) {
       내건축물: countStructures(me.minions), 상대건축물: countStructures(foe.minions),
       내건축물방어막: (me.minions || []).reduce((a, m) => a + ((isStructureEntity(m) && m.shield) || 0), 0)
     });
+    if (observe) observe('player', { count: false });   // ⚡ 이번 턴에 낸 몸도 **등록**한다 — 다음 턴 전에 죽는 몸(기회 0)이 빠지면 평균이 부푼다
     BE.__test.endTurn('player');
     if (BE.isGameOver()) break;
+    if (observe) observe('boss');     // ⚡ 봇 턴 직전 관측 — 봇 턴 시작의 지속 피해로 죽는 몸은 한 번 더 세질 수 있다(오차는 위쪽)
+    if (typeof window !== 'undefined') window.__simProgress = { seed, 턴: t, turnCount: state.turnCount, 단계: '봇 턴' };
     await BE.__test.takeBotTurn({ pace: 0 });
+    if (observe) observe('boss', { count: false });     // ⚡ 봇이 낸 몸 등록 (위와 같은 이유)
   }
   // 🏁 판의 끝은 **마지막 행이 아니라 지금 상태**에서 읽는다 (DECISIONS #239).
   //    🐛 행은 봇 턴 **앞에서** 쌓이므로, 봇이 나를 죽인 판도 마지막 행에는 내 체력이 남아 있다 —
@@ -111,7 +135,7 @@ export async function measure({ seeds = [101, 202, 303, 404, 505], turns = 14, l
   //    턴 상한에 걸려 끝났다 = 결판이 안 난 것이다.
   const 결과 = { 승: 0, 패: 0, 무승부: 0 };
   for (const s of seeds) {
-    const rows = await playOne(s, turns);
+    const rows = await withSilentAlerts(() => playOne(s, turns));
     턴별.push(...rows);
     결과[rows.끝 || '무승부']++;      // '무승부' = 턴 상한까지 갔다 = 결판이 안 났다
   }
@@ -136,4 +160,64 @@ export async function measure({ seeds = [101, 202, 303, 404, 505], turns = 14, l
       '전체 손패끝': avg(턴별, '손끝'), '전체 남은마나': avg(턴별, '남은마나')
     }
   };
+}
+
+/**
+ * ⚡ **기동 기회 실측** (DECISIONS #264) — 몸이 전장에서 **자기 턴을 몇 번 살아서 맞는가**.
+ *
+ * 유저 질문: *"기동 예산 몸 체력에 연동하는 거 측정해봐"*. 기동의 값은 "한 번 × 쓸 수 있는 턴 수"인데
+ * `ACTIVATED_RULES.expectedTurns`는 몸과 무관하게 소환수 1.5 · 건축물 2.5로 **추정**한 값이다.
+ * 1/0/3 몸이 가벼운 기동을 사느라 스탯을 다 내준 실기(#263)가 이 질문의 출발점이다.
+ *
+ * 기회 = 소환된 **다음** 자기 턴부터, 그 턴 시작에 살아 있으면 1 (기동과 같은 문 — 소환된 턴에는 못 쓴다).
+ * ⚠️ 판이 턴 상한으로 끝날 때 살아 있던 몸은 **더 쓸 수 있었다**(중도 절단) — 그래서 평균은 하한이다.
+ *    절단된 몸의 비율을 함께 낸다.
+ * ⚠️ 양 진영을 모두 센다 — 봇이 빌려 간 유저 카드도 같은 규칙으로 산다.
+ */
+export async function measureActivationChances({ seeds = [101, 202, 303, 404, 505, 606, 707, 808], turns = 14 } = {}) {
+  const 덱장수 = BE.getActiveDeckCards().length;
+  if (덱장수 < 10) throw new Error(`[기동 실측] 부팅이 덜 됐다 — 출전 덱 ${덱장수}장.`);
+  const 몸들 = [];                                  // { 진영, 타입, 체력, 수비, 기회, 절단 }
+  for (const seed of seeds) {
+    const 장부 = new Map();                          // instanceId → 기록 (판마다 새로)
+    const observe = (key, { count = true } = {}) => {
+      const side = BE.__test.sides()[key];
+      for (const m of side.minions || []) {
+        if (!m || !(m.currentHp > 0)) continue;
+        const id = `${key}:${m.instanceId || m.id || m.name}`;
+        if (!장부.has(id)) 장부.set(id, { 진영: key, 타입: isStructureEntity(m) ? 'structure' : 'unit',
+          체력: m.maxHp || m.currentHp, 수비: m.defense || 0, 방어막: m.maxShield || 0, 기회: 0, 절단: false });
+        if (!count) continue;                                                              // 등록만
+        if (Number.isFinite(m.summonedTurn) && m.summonedTurn >= state.turnCount) continue;   // 소환된 턴
+        장부.get(id).기회++;
+      }
+    };
+    await withSilentAlerts(() => playOne(seed, turns, observe));
+    // 끝날 때 살아 있으면 절단 — 판이 **결판으로** 끝났으면 절단이 아니다(더 쓸 턴이 없었다)
+    const S = BE.__test.sides();
+    const 결판 = S.boss.hp <= 0 || S.player.hp <= 0;
+    for (const key of ['player', 'boss']) {
+      for (const m of S[key].minions || []) {
+        const r = 장부.get(`${key}:${m.instanceId || m.id || m.name}`);
+        if (r && m.currentHp > 0 && !결판) r.절단 = true;
+      }
+    }
+    몸들.push(...장부.values());
+  }
+  BE.__test.reset();
+
+  const 구간 = [[1, 5], [6, 10], [11, 20], [21, 30], [31, 999]];
+  const 줄 = (xs, 이름) => {
+    if (!xs.length) return null;
+    const 평균 = xs.reduce((a, r) => a + r.기회, 0) / xs.length;
+    const 영 = xs.filter(r => r.기회 === 0).length;
+    return { 구간: 이름, 표본: xs.length, '평균 기회': +평균.toFixed(2),
+      '기회 0 (한 번도 못 씀)': `${Math.round(영 / xs.length * 100)}%`,
+      '절단(더 쓸 수 있었음)': `${Math.round(xs.filter(r => r.절단).length / xs.length * 100)}%` };
+  };
+  const 소환수 = 몸들.filter(r => r.타입 === 'unit');
+  const 표 = 구간.map(([a, b]) => 줄(소환수.filter(r => r.체력 >= a && r.체력 <= b), `소환수 체력 ${a}~${b > 900 ? '' : b}`)).filter(Boolean);
+  표.push(줄(소환수, '소환수 전체'));
+  표.push(줄(몸들.filter(r => r.타입 === 'structure'), '건축물 전체'));
+  return { 보스: state.currentBoss && state.currentBoss.name, 판수: seeds.length, 표: 표.filter(Boolean), 몸들 };
 }

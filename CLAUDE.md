@@ -2095,3 +2095,12 @@ console.log((await M.measure()).요약);   console.table((await M.measure()).턴
     기동에 담지 마세요(`ACTIVATED_BANNED`) — 다음 턴의 기동 수가 늘어 결국 무한이 됩니다. ⚠️ 횟수는 저장하지 말고
     `activatedUsesPerTurn`으로 유도하세요. ⚠️ 비용 가능 여부는 **횟수를 쓰기 전에** 보세요 — 못 치른 시도가 횟수를
     먹으면 안 됩니다.
+
+348. **README는 기능 커밋마다 최신화하세요** (유저 요청, 2026-09-23). 9/1 첫 커밋 뒤 3주간 방치돼 "보스는 마나 없이
+    스크립트로 싸운다" 같은 **거짓**이 남아 있었습니다. 쓰기 전에 코드로 사실을 확인하세요 — 서버가 LAN에서
+    무엇을 거부하는지 추측으로 적었다가 틀렸습니다(`DENY_PREFIXES`는 두 개뿐입니다). README 커밋은 기능 커밋과 나누세요.
+
+349. **브라우저에서 판을 자동으로 돌리면 `alert()`과 뒤 탭 타이머를 조심하세요** (DECISIONS #264). 결판이 나면
+    `checkBattleStatus`가 `alert()`을 띄워 **페이지가 멈춥니다** — 무한 루프처럼 보입니다(내장 브라우저는 자동으로 닫아
+    안 드러납니다). 그리고 크롬은 뒤에 있는 탭의 `setTimeout`을 분 단위로 늦춥니다 — 양보는 `MessageChannel`로 하세요.
+    `_verify/stalemate-sim.js`의 `withSilentAlerts`가 앞의 것을 막습니다.
