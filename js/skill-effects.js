@@ -716,7 +716,20 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     // 시전자 표식 — 는 이 효과를 낸 카드다. 소환수면 전장에서 찾을 수 있다.
     const statusMeta = card ? { sourceId: card.instanceId || card.id, sourceSide: null } : null;
 
-    if (St.explicit && St.minions.length > 0) {
+    // 🎯 **본체도 지정의 일부다** (DECISIONS #265). 🐛 예전엔 이 분기가 `St.minions.length > 0`만 봐서, 본체를
+    //    고르면 아래 기본 분기(관문)로 떨어졌다 — 피해는 본체가 먹고 상태이상은 관문이 **최전방 소환수로** 옮겼다.
+    //    다중 지정(소환수 + 본체)에서는 본체 몫이 통째로 빠졌다.
+    const 본체지정 = St.explicit && (St.foeFace || St.selfFace);
+    if (St.explicit && (St.minions.length > 0 || 본체지정)) {
+      const 본체에 = (who, setter) => {
+        const r = setter(st.type, st.duration || 1, st.value || 0, !!skill.bodyStatus, statusMeta);
+        // 본체**만** 골랐는데 못 걸면 말한다 — 광역(전체)에서 매번 말하면 로그만 더럽힌다
+        if (!r && St.minions.length === 0) {
+          addBattleLog(`<span class="text-slate-500">${spec ? spec.icon : '⚡'} ${spec ? escapeHtml(spec.name) : st.type}은(는) ${who} 본체에 걸 수 없습니다 — 불발 (소환수를 고르면 걸립니다).</span>`);
+        }
+      };
+      if (St.foeFace && helpers.setFoeBodyStatus) 본체에('상대', helpers.setFoeBodyStatus);
+      if (St.selfFace && helpers.setSelfBodyStatus) 본체에('내', helpers.setSelfBodyStatus);
       for (const e of St.minions) {
         if (!canReceiveCycleStatus(e, isCycle ? st.type : null)) {
           addBattleLog(`<span class="text-slate-500">${spec ? spec.icon : '⚡'} [${escapeHtml(e.name)}]은(는) ${spec ? spec.name : st.type}의 숙주가 될 수 없습니다 — 불발.</span>`);

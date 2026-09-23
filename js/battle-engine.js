@@ -261,6 +261,11 @@ function helpersFor(side) {
       applyStatusRespectingScope(other.statuses, other.minions, labelOf(other), type, turns, value, allowBody, meta),
     setSelfStatus: (type, turns, value, allowBody = false, meta = null) =>
       applyStatusRespectingScope(side.statuses, side.minions, labelOf(side), type, turns, value, allowBody, meta),
+    // 🎯 **본체를 직접 골랐을 때** — 관문처럼 옮기지 않는다. 본체에 못 걸면 null(불발) (DECISIONS #265)
+    setFoeBodyStatus: (type, turns, value, allowBody = false, meta = null) =>
+      applyStatusToBody(other, type, turns, value, allowBody, meta),
+    setSelfBodyStatus: (type, turns, value, allowBody = false, meta = null) =>
+      applyStatusToBody(side, type, turns, value, allowBody, meta),
     // 💫 본체 상태이상을 **읽고 지우는** 통로. 정화(cleanse) 연계가 쓴다.
     //    쓰기는 위 setter로만 — 여기로 직접 적용하면 관문(applyStatusRespectingScope)을 우회한다.
     selfStatuses: () => side.statuses,
@@ -2440,6 +2445,30 @@ export function tickMinionStatuses(minions, label = '아군', foeMinions = null)
  * @param allowBody 카드가 **더 큰 파워 비용을 내고** 본체 지정을 산 경우 true.
  *                  (config.js의 bodyStatus / BODY_STATUS_COST_MULT)
  */
+/**
+ * 이 상태이상이 **본체에** 있을 수 있는가 — 관문과 "본체를 직접 골랐다" 경로가 같은 판정을 쓴다(규칙 26·120).
+ * 소환수 전용이 아니거나, `bodyStatus`로 산 지속 피해(봉쇄·사이클·본체에서 무의미한 것 제외)면 된다.
+ */
+export function canStatusGoOnBody(type, allowBody = false) {
+  const spec = STATUS_EFFECTS[type];
+  return !isEntityOnly(type) || (allowBody && !(spec && spec.blocksTurn) && !isCycleStatus(type) && !isBodyMeaningless(type));
+}
+
+/**
+ * 🎯 **본체를 직접 고른** 상태이상 (DECISIONS #265). 관문(`applyStatusRespectingScope`)과 달리 **옮기지 않는다.**
+ * 🐛 유저 신고: *"디버프 주는 효과가 적 1체 선택인데 본체를 선택하면 데미지는 본체가 먹는데 디버프는 소환수가 먹네?"* —
+ *    지정 분기가 소환수만 처리하고 본체 지정은 기본 분기(관문)로 떨어져, 관문이 취약을 판에(#232), 소환수 전용을
+ *    최전방에 옮겼다. 고른 것과 다른 몸에 걸리면 대상 지정이 거짓말이 된다(규칙 49).
+ * 본체에 있을 수 없는 것이면 **불발**이고 null — 호출부가 불발을 말할지 정한다(광역에서 매번 말하면 시끄럽다).
+ */
+function applyStatusToBody(side, type, turns, value, allowBody = false, meta = null) {
+  const spec = STATUS_EFFECTS[type];
+  if (!spec || !canStatusGoOnBody(type, allowBody)) return null;
+  const applied = applyStatus(side.statuses, type, turns, value, meta);
+  addBattleLog(`<span class="${spec.color}">${spec.icon} ${escapeHtml(sideLabel(side))} 본체에 ${escapeHtml(spec.name)} ${turns}턴 부여!</span>`);
+  return applied;
+}
+
 function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, value, allowBody = false, meta = null) {
   const spec = STATUS_EFFECTS[type];
   // 🚫 행동 봉쇄(기절·빙결)는 본체에 **절대** 걸리지 않는다 — bodyStatus로도 못 산다.
@@ -2449,7 +2478,7 @@ function applyStatusRespectingScope(statuses, minions, sideLabel, type, turns, v
   // 🚫 사이클(기생·성장)도 본체에 걸리지 않는다 — 단계 진행과 부화는 **소환수를 순회하며** 처리하므로
   //    본체에 걸리면 감쇠만 되고 조용히 아무 일도 일어나지 않는다 (실측: bodyStatus로 본체에 붙었다) → DECISIONS #104
   // 🚫 약화(빙결·부식)·강제 대상(매혹)도 본체에서는 조용히 무효다 — 본체엔 공·방이 없고 공격 대상을 고르지 않는다 (DECISIONS #115)
-  const bodyOk = !isEntityOnly(type) || (allowBody && !(spec && spec.blocksTurn) && !isCycleStatus(type) && !isBodyMeaningless(type));
+  const bodyOk = canStatusGoOnBody(type, allowBody);
   if (bodyOk) {
     // 💥 **본체에 걸 수 있다고 무조건 본체는 아니다** (DECISIONS #232).
     //    취약은 상대가 실제로 맞아야 값을 하는데, 상대 전장에 소환수가 있으면 본체를 칠 수

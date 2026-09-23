@@ -3017,6 +3017,63 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// 🎯 본체를 고르면 상태이상도 본체에 (DECISIONS #265)
+// ------------------------------------------------------------
+// 유저 신고: "디버프 주는 효과가 적 1체 선택인데 본체를 선택하면 데미지는 본체가 먹는데 디버프는 소환수가 먹네?"
+// 지정 분기가 소환수만 처리해서 본체 지정은 관문(applyStatusRespectingScope)으로 떨어졌고, 관문이 옮겼다.
+// ============================================================
+async function suitePickedFaceStatus() {
+  const S = '본체 지정 상태이상';
+  const 쏘기 = (skill, picked) => applyPlayerSkillEffects(skill,
+    { card: { name: '지정 검사', cardType: 'spell' }, game: state, helpers: BE.__test.helpers('player') },
+    { sourceLabel: '주문', allowAoe: true, picked });
+  const 판 = () => {
+    resetBoard({ bossMinions: [minion({ name: '적A', currentHp: 40, maxHp: 40 })] });
+    BE.__test.sides().boss.shield = 0;
+    return BE.__test.sides();
+  };
+  const 취약 = { type: 'vulnerable', duration: 2, value: 0 };
+
+  // ① 본체를 고르면 — 피해도 상태이상도 본체
+  let s = 판();
+  let 전 = s.boss.hp;
+  쏘기({ damage: 5, targetSide: 'foe', targetScope: 'single', targetCount: 1, statusEffect: 취약 }, ['face']);
+  check(S, '본체를 고르면 취약도 본체에 걸린다 (소환수로 옮기지 않는다)',
+    !!BE.__test.statuses().boss.vulnerable && !(s.boss.minions[0].statuses || {}).vulnerable && s.boss.hp < 전,
+    JSON.stringify({ 본체: BE.__test.statuses().boss, 적A: s.boss.minions[0].statuses, hp: [전, s.boss.hp] }));
+
+  // ② 본체에 못 거는 것(소환수 전용 화상)은 **불발** — 고르지 않은 소환수에 걸지 않는다
+  s = 판();
+  쏘기({ damage: 5, targetSide: 'foe', targetScope: 'single', targetCount: 1, statusEffect: { type: 'burn', duration: 2, value: 4 } }, ['face']);
+  const 로그 = [...document.querySelectorAll('#battle-logs > *')].slice(-4).map(d => d.innerText).join(' | ');
+  check(S, '본체에 못 거는 상태이상은 불발하고, 고르지 않은 소환수에 걸지 않는다',
+    !(s.boss.minions[0].statuses || {}).burn && !BE.__test.statuses().boss.burn, JSON.stringify(s.boss.minions[0].statuses));
+  check(S, '불발을 로그로 말한다', /본체에 걸 수 없습니다 — 불발/.test(로그), 로그.slice(0, 200));
+
+  // ③ bodyStatus로 산 본체 화상은 본체에
+  s = 판();
+  쏘기({ damage: 5, targetSide: 'foe', targetScope: 'single', targetCount: 1, bodyStatus: true,
+    statusEffect: { type: 'burn', duration: 2, value: 4 } }, ['face']);
+  check(S, 'bodyStatus로 산 화상은 본체에 걸린다', !!BE.__test.statuses().boss.burn && !(s.boss.minions[0].statuses || {}).burn);
+
+  // ④ 다중 지정(소환수 + 본체) — 둘 다
+  s = 판();
+  쏘기({ damage: 5, targetSide: 'foe', targetScope: 'multi', targetCount: 2, statusEffect: 취약 }, ['foe:0', 'face']);
+  check(S, '다중 지정은 소환수와 본체 모두에 건다 (예전: 본체 몫이 빠졌다)',
+    !!BE.__test.statuses().boss.vulnerable && !!(s.boss.minions[0].statuses || {}).vulnerable);
+
+  // ⑤ 음성 통제 — 고르지 않았으면 예전처럼 관문이 정한다 (#232: 판이 있으면 판에)
+  s = 판();
+  쏘기({ damage: 5, targetSide: 'foe', targetScope: 'single', targetCount: 1, statusEffect: 취약 }, null);
+  check(S, '고르지 않았으면 관문 규칙 그대로 (취약은 판 우선 — #232)',
+    !!(s.boss.minions[0].statuses || {}).vulnerable && !BE.__test.statuses().boss.vulnerable);
+  // 소환수를 고르면 그 소환수
+  s = 판();
+  쏘기({ damage: 5, targetSide: 'foe', targetScope: 'single', targetCount: 1, statusEffect: 취약 }, ['foe:0']);
+  check(S, '소환수를 고르면 그 소환수에', !!(s.boss.minions[0].statuses || {}).vulnerable && !BE.__test.statuses().boss.vulnerable);
+}
+
+// ============================================================
 // ⚡ 기동 — 봇이 쓰고, 카드 생성이 설계한다 (DECISIONS #261)
 // ------------------------------------------------------------
 // #260은 엔진·버튼까지였다. 봇이 안 쓰면 보스가 빌려 간 기동 카드가 死카드가 되고,
@@ -8835,7 +8892,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['기동 효과', suiteActivatedAbility], ['기동 봇·생성', suiteActivatedBotAndGen], ['비용 확장', suiteActivationCostsMore], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['본체 지정 상태이상', suitePickedFaceStatus], ['기동 효과', suiteActivatedAbility], ['기동 봇·생성', suiteActivatedBotAndGen], ['비용 확장', suiteActivationCostsMore], ['방출 상태이상', suiteDischargeStatuses], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
