@@ -32,7 +32,7 @@ import { cardTypeRules, cardTypeVisualRule } from './card-type-rules.js';
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective, hasAnyEffect,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
          rollEvolveCondition, evolveConditionDirective,
-         rollThemeKeywordCount, themeKeywordCountDirective, themeCombosSchemaLine,
+         rollThemeKeywordCount, themeKeywordCountDirective, themeCombosSchemaLine, themeStatusesSchemaLine,
          rollCostForPlaystyle, rollCardTypeForPlaystyle,
          modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, PACK_PROPOSE_SLOT_CHANCE,
          rollElementPolicy, rollElementSet, elementPolicyDirective,
@@ -1060,6 +1060,7 @@ Return ONLY JSON:
   "comboScaling": "${comboScalingEnum()}",
   "comboScope": "${comboScopeEnum()}",
   "comboStatus": "${comboStatusEnum()}",
+  ${themeStatusesSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel))}
   "comboKeywords": ["🎯 이 카드군이 다루는 효과 키워드, 최대 2종. 컨셉이 관통 덱이면 [\"pierceShield\"], 흡혈 덱이면 [\"lifesteal\"]. 고를 수 있는 값: ${cardKeywordEnum()}. 컨셉이 없으면 빈 배열"],
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",

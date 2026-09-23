@@ -9,7 +9,7 @@ import { inferCardSex } from './card-sex.js';               // ⚥ 성별 추론
 import { isUserEdited } from './card-user-edits.js';        // ✏️ 유저가 고른 값은 건드리지 않는다
 import { sanitizeElementPolicy, normalizeTrigger, normalizeScaling,
          coerceCardElement, describeCombo, isElementAllowed, getAllowedElements, ELEMENT_OPPOSITES,
-         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, comboStatusList, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
+         normalizeComboScope, normalizeComboScopePair, describeScope, normalizeComboStatus, comboStatusList, readThemeStatuses, sanitizeThemeStatuses, MAX_THEME_STATUSES, sanitizeThemeKeywords, readThemeKeywords, sanitizeThemeConceptKeywords,
          inferComboStatusFromText, DEFAULT_COMBO_STATUS,
          normalizePlaystyle, inferPlaystyle, playstyleTag,
          sanitizeArchetypeConcept, readArchetypeConcept, playstyleLabel, demoteKeywordVarietyAxes, demoteChargeAxes, readThemeCombos, sanitizeSubKeywords } from './archetype-identity.js';   // 📝 자연어 설계 컨셉 (DECISIONS #183)
@@ -492,7 +492,8 @@ export async function registerNewArchetype(themeData, { persist = true } = {}) {
     //       enum에 없는데 모델이 만들어 냈다)이 `normalizeComboStatus`에서 **기본값 shock으로**
     //       뭉개진다. 그건 이름·컨셉에서 유추하는 것(`inferComboStatusFromText`)보다 나쁘다.
     //       "값이 있다"와 "쓸 수 있는 값이다"는 다르다 — 규칙 203과 같은 사정이다.
-    comboStatus: pickComboStatus(themeData,
+    //    💫 목록이 오면 목록으로 (DECISIONS #256) — 대표는 늘 첫째다.
+    ...pickComboStatuses(themeData,
       `${trimmedName} ${trimmedKeyword} ${themeData.description || themeData.themeComboDesc || ''}`),
     // 🎯 컨셉 키워드 — 이 카드군이 다루는 효과 키워드 (DECISIONS #153). 모르는 값은 걸러진다.
     ...sanitizeThemeConceptKeywords({
@@ -1166,6 +1167,47 @@ export async function setThemeCombos(nameOrId, list = [], { persist = true } = {
 }
 
 /**
+ * 💫 **한 카드군의 상태이상 목록을 직접 정한다** (DECISIONS #256 — 규칙 300의 처방).
+ *
+ * 유저 질문: *"뇌염이면 감전 + 화상 아님?"* — 유저가 이미 답을 아는 카드군은 모델에게 물을
+ * 이유가 없고, 나머지를 건드릴 이유도 없다.
+ * ⚠️ 정제 규칙은 같다 — 봉쇄·없는 이름은 버리고 콘솔에 남긴다(규칙 196). 최대 `MAX_THEME_STATUSES`.
+ * ⚠️ 빈 배열이면 목록을 지우고 대표 하나로 돌아간다.
+ * ⚠️ `{ persist: false }`는 하네스용이다(규칙 267).
+ *
+ * @example setThemeStatuses('태양폭풍의 잔영', ['shock', 'burn'])
+ */
+export async function setThemeStatuses(nameOrId, list = [], { persist = true } = {}) {
+  const a = (state.archetypesList || []).find(x => x.id === nameOrId || x.name === nameOrId)
+    || (state.archetypesList || []).find(x => String(x.name || '').includes(nameOrId));
+  if (!a) {
+    console.warn(`[카드군] 💫 "${nameOrId}" 카드군을 찾지 못했습니다. 있는 것: `
+      + (state.archetypesList || []).map(x => x.name).join(', '));
+    return null;
+  }
+  const raw = Array.isArray(list) ? list : [list];
+  const 허용 = comboStatusList();
+  const 버려진 = raw.filter(s => !허용.includes(s));
+  if (버려진.length) console.warn(`[카드군] 💫 쓸 수 없는 상태이상이라 버렸습니다: ${버려진.join(', ')} (고를 수 있는 것: ${허용.join(', ')})`);
+  const 유효 = raw.filter(s => 허용.includes(s));
+  if (유효.length > MAX_THEME_STATUSES) console.warn(`[카드군] 💫 최대 ${MAX_THEME_STATUSES}개입니다 — 앞의 ${MAX_THEME_STATUSES}개만 씁니다.`);
+
+  if (유효.length === 0) {
+    delete a.comboStatuses;
+    if (persist) await saveArchetypesToStorage();
+    console.info(`[카드군] 💫 [${a.name}]의 상태이상 목록을 지웠습니다 (대표 "${a.comboStatus}" 하나만 남습니다).`);
+    return readThemeStatuses(a);
+  }
+  // 손으로 준 순서가 곧 대표 순서다 — 기존 대표를 앞에 세우지 않도록 대표부터 갈아 끼운다
+  const 정제 = sanitizeThemeStatuses({ comboStatus: 유효[0], comboStatuses: 유효 });
+  a.comboStatus = 정제.comboStatus;
+  a.comboStatuses = 정제.comboStatuses;
+  if (persist) await saveArchetypesToStorage();
+  console.info(`[카드군] 💫 [${a.name}]의 상태이상: ${정제.comboStatuses.join(' + ')}`);
+  return 정제.comboStatuses;
+}
+
+/**
  * 🔧 **옛 카드군에 하위 키워드를 붙인다** (DECISIONS #201·#202).
  *
  * 하위 키워드는 나중에 생겼다(#199). 이미 저장된 카드군은 `subKeywords`가 없어서
@@ -1286,6 +1328,15 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
     }
     if (fixedAction !== arc.comboAction) changes.push(`콤보 "${arc.comboAction}" → "${fixedAction}"`);
     if (fixedStatus !== arc.comboStatus) changes.push(`상태이상 축 "${arc.comboStatus || '없음'}" → "${fixedStatus}"`);
+    // 💫 목록은 **가진 카드군만** 정제한다 (DECISIONS #256). 옛 카드군에 한 칸짜리 목록을 새로 박지
+    //    않는다 — 박아 두면 기본 카드군 정의(`syncDefaultArchetypeDefinitions`)가 대표를 바꿀 때
+    //    옛 대표가 목록에 남아 둘째로 끌려온다. 없으면 `readThemeStatuses`가 대표로 한 칸을 만든다.
+    const fixedStatuses = Array.isArray(arc.comboStatuses)
+      ? readThemeStatuses({ comboStatus: fixedStatus, comboStatuses: arc.comboStatuses })
+      : undefined;
+    if (fixedStatuses && JSON.stringify(fixedStatuses) !== JSON.stringify(arc.comboStatuses)) {
+      changes.push(`상태이상 목록 → [${fixedStatuses.join(', ')}]`);
+    }
 
     // 🔑 다양성 축은 이름 키워드가 2종 이상일 때만 뜻이 있다 (DECISIONS #196).
     //    이미 저장된 카드군에도 적용한다 — [색채의 균열]이 키워드 1종인데 `keywordVariety`를
@@ -1308,6 +1359,7 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       arc.keyword = fixedKeyword;
       arc.keywords = fixedKeywords;
       arc.comboStatus = fixedStatus;
+      if (fixedStatuses) arc.comboStatuses = fixedStatuses;
       // ⚡ 충전 보정이 **액션까지** 옮길 수 있다 (#238) — 그래서 `fixedAction`이 아니라 여기 값을 쓴다
       arc.combos = charge.combos;            // 🎭 목록이 권위다 (#240)
       arc.comboAction = charge.comboAction;
@@ -1460,8 +1512,27 @@ function pickComboStatus(themeData = {}, textForInference = '') {
   return inferComboStatusFromText(textForInference);
 }
 
+/**
+ * 💫 상태이상 **목록**을 정한다 (DECISIONS #256). 대표는 `pickComboStatus`가 정하던 그대로이고
+ * (선택지 밖 값이면 추론으로 — #211), 모델이 `comboStatuses`를 줬으면 **쓸 수 있는 것만** 뒤에 붙인다.
+ * ⚠️ 목록의 둘째가 선택지 밖이면 조용히 버리지 말고 콘솔에 남긴다(규칙 196).
+ * @returns {{ comboStatus: string, comboStatuses: string[] }}
+ */
+function pickComboStatuses(themeData = {}, textForInference = '') {
+  const said = themeData.comboStatuses || themeData.themeComboStatuses;
+  const 목록 = Array.isArray(said) ? said : [];
+  // 대표: 명시한 comboStatus가 쓸 수 있으면 그것, 아니면 목록의 첫 유효값, 그것도 없으면 추론
+  const 허용 = comboStatusList();
+  const 대표후보 = themeData.comboStatus || themeData.themeComboStatus;
+  const 대표 = 허용.includes(대표후보) ? 대표후보
+    : (목록.find(s => 허용.includes(s)) || pickComboStatus(themeData, textForInference));
+  const 버려진 = 목록.filter(s => !허용.includes(s));
+  if (버려진.length) console.info(`[카드군] 💫 쓸 수 없는 상태이상이라 뺐습니다: ${버려진.join(', ')}`);
+  return sanitizeThemeStatuses({ comboStatus: 대표, comboStatuses: 목록 });
+}
+
 /** 🧪 하네스가 판정만 재도록 — 등록은 하지 않는다 (규칙 122) */
-export const __test = { pickComboStatus };
+export const __test = { pickComboStatus, pickComboStatuses };
 
 /**
  * LLM 응답(카드 JSON) → `registerNewArchetype` 페이로드. **조립하는 자리는 하나다.** (DECISIONS #211)
@@ -1499,6 +1570,7 @@ export function buildArchetypePayload(src = {}, overrides = {}) {
     comboScope: src.comboScope,
     comboScopeValue: src.comboScopeValue,
     comboStatus: src.comboStatus,           // 💫 inflict·spread·harvest가 읽는다 (#136)
+    comboStatuses: src.comboStatuses,       // 💫 목록 — 읽지 않으면 스키마 칸이 죽는다 (#256 · 규칙 42)
     elementPolicy: src.elementPolicy,
     elements: src.elements,
     themeComboDesc: src.themeComboDesc || src.themeSynergyDesc
@@ -1848,7 +1920,7 @@ export function explainArchetype(nameLike = '') {
         증가방식: c.scaling,
         // 아래 셋은 카드군 단위 축이라 첫 줄에만 찍는다 (같은 값을 반복하면 표가 읽기 어렵다)
         범위: i === 0 ? (a.comboScope || 'archetype') : '',
-        상태이상축: i === 0 ? (a.comboStatus || '—') : '',
+        상태이상축: i === 0 ? readThemeStatuses(a).join(' + ') : '',   // 💫 목록 전부 (#256)
         '설명문이 더 약속하나': i === 0
           ? (과약속 ? `⚠️ 설명문은 ${약속수 + 1}가지를 말하는데 연계는 ${combos.length}개다` : 'ok')
           : ''

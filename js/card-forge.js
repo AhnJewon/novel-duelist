@@ -30,7 +30,7 @@ import { readCustomOverrides, customOverridesToPrompt, applyCustomOverrides, ref
          resolveEffectRole, resolveSubjectCount } from './custom-overrides.js';   // 🎛️ 고른 것은 그대로 (규칙 105 · #211)
 import { rollEffectRole, effectRoleDirective, enforceEffectRole, rollTrapTrigger, trapTriggerDirective,
          rollNewRaceSlot, raceDirective, rollCardRace, rollSubjectCount, subjectCountDirective,
-         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, themeCombosSchemaLine } from './card-design-roll.js';
+         modelDiscretionDirective, proposeEffectDirective, proposeEffectSchemaLine, themeCombosSchemaLine, themeStatusesSchemaLine } from './card-design-roll.js';
 import { isLargeModel } from './llm-providers.js';   // 🪜 모델 등급별 제약 (DECISIONS #186)
 import { registerNewRace } from './race-service.js';   // 🧬 새 종족 등록·게이트 (DECISIONS #108)
 import { flavorConceptDirective, flavorStatusTypes } from './local-flavor.js';   // 🎭 로컬 플레이버 팩
@@ -457,6 +457,7 @@ OUTPUT SCHEMA (Return ONLY valid raw JSON):
   ${themeCombosSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel))}
   "comboScope": "${comboScopeEnum()}",
   "comboStatus": "${comboStatusEnum()}",
+  ${themeStatusesSchemaLine(isLargeModel(state.settings, state._effectiveLlmModel))}
   "comboKeywords": ["🎯 이 카드군이 다루는 효과 키워드, 최대 2종. 컨셉이 관통 덱이면 [\"pierceShield\"], 흡혈 덱이면 [\"lifesteal\"]. 고를 수 있는 값: ${cardKeywordEnum()}. 컨셉이 없으면 빈 배열"],
   "races": ["종족 — **시스템이 정해 준다**. 위 🧬 지시문이 준 값을 그대로 쓸 것. 스스로 고르지 마라"],
   "newRace": "새 종족 슬롯일 때만. { key, name, icon, tags[], cycleRole }. 아니면 생략",

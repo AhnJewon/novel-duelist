@@ -572,6 +572,40 @@ export function normalizeComboStatus(s) {
 }
 
 /**
+ * 💫 카드군이 다루는 상태이상 **목록** (DECISIONS #256).
+ *
+ * 유저 질문: *"상태 이상 칸이 왜 하나야? 여러 개여야 하는 거 아니야?"* — 맞다. [태양폭풍의 잔영]의
+ * "뇌염"은 감전 + 화상인데 담을 칸이 하나뿐이었다. #136이 축을 열 때 하나로 만들었고, 그 뒤
+ * 키워드(#152)·연계(#240)는 목록으로 넓혔는데 **상태이상만 남아 있었다.**
+ *
+ * 저장 모양은 `keyword`/`keywords`·`comboAction`/`combos`와 같다 (규칙 206):
+ * `comboStatus`가 **대표(첫째)**, `comboStatuses`가 목록. 옛 카드군은 목록이 없으므로 대표로
+ * 한 칸짜리를 만든다.
+ * ⚠️ **읽기는 여기 한 곳이다.** `theme.comboStatus`를 직접 읽으면 둘째를 못 본다(규칙 116·206·321).
+ * ⚠️ 못 쓰는 값(봉쇄·없는 이름)은 걸러낸다 — 하나도 안 남으면 대표를 정규화해 한 칸을 준다.
+ * @returns {string[]} 최소 1칸, 최대 `MAX_THEME_STATUSES`칸
+ */
+export const MAX_THEME_STATUSES = 2;
+export function readThemeStatuses(theme = {}) {
+  // 🔑 **대표가 늘 첫째**다 (규칙 206) — 목록이 대표를 빠뜨렸거나(연성소가 대표만 골랐다)
+  //    순서가 어긋나도 대표를 앞에 세운다. 어긋난 채 두면 화면(대표)과 규칙(목록)이 갈린다.
+  const 원본 = [theme.comboStatus, ...(Array.isArray(theme.comboStatuses) ? theme.comboStatuses : [])];
+  const 허용 = comboStatusList();
+  const out = [];
+  for (const s of 원본) {
+    if (허용.includes(s) && !out.includes(s)) out.push(s);
+  }
+  if (out.length === 0) out.push(normalizeComboStatus(theme.comboStatus));
+  return out.slice(0, MAX_THEME_STATUSES);
+}
+
+/** 저장할 모양으로 정규화한다 — 대표 = 목록의 첫째 (`sanitizeThemeKeywords`와 같은 짝). */
+export function sanitizeThemeStatuses(theme = {}) {
+  const comboStatuses = readThemeStatuses(theme);
+  return { comboStatus: comboStatuses[0], comboStatuses };
+}
+
+/**
  * 이 상태이상이 하는 일 한 줄. **표의 플래그에서** 유도하므로 팩이 넣은 것도 설명이 나온다.
  * 🐛 여기 문장을 손으로 적으면 #119(빙결이 약화가 된 뒤에도 팝업은 "행동 봉쇄"였다)가 재발한다.
  */
@@ -970,8 +1004,12 @@ export function describeCombo(theme, actionLabel = '연계') {
   const amount = scale.label === '고정' ? '' : ` (${scale.label})`;
   // 💫 상태이상 축을 쓰는 카드군이면 무엇을 다루는지 함께 말한다 — 안 그러면 키워드 팝업이
   //    "상태 부여 발동"이라고만 적어 유저가 무슨 상태이상인지 알 수 없다 (규칙 148).
-  const st = theme.comboStatus && STATUS_EFFECTS[theme.comboStatus];
-  const statusPart = st ? ` [${st.icon} ${st.name}]` : '';
+  //    목록이면 전부 말한다 — "뇌염" = [⚡ 감전 · 🔥 화상] (DECISIONS #256).
+  //    ⚠️ 아무것도 안 넘겼으면 말하지 않는다 — `readThemeStatuses`는 빈 입력에 기본값을 채우므로,
+  //       그대로 부르면 상태이상을 안 쓰는 연계에 기본값을 약속한다(#255의 재발).
+  const 있나 = theme.comboStatus || (Array.isArray(theme.comboStatuses) && theme.comboStatuses.length > 0);
+  const sts = 있나 ? readThemeStatuses(theme).map(t => STATUS_EFFECTS[t]).filter(Boolean) : [];
+  const statusPart = sts.length ? ` [${sts.map(s => `${s.icon} ${s.name}`).join(' · ')}]` : '';
   return `${cond} ${actionLabel}${statusPart} 발동${amount}`;
 }
 // ============================================================

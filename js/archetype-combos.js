@@ -25,7 +25,7 @@ import { escapeHtml } from './dom-utils.js';
 import { isGrantableKeyword, describeCardKeyword } from './card-keywords.js';
 import { checkTrigger, applyScaling, matchesScope, scopeAdjustedBase, describeScope,
          readThemeConceptKeywords,
-         normalizeComboStatus, readThemeCombos, comboCountMult } from './archetype-identity.js';
+         readThemeCombos, readThemeStatuses, comboCountMult } from './archetype-identity.js';
 import { SLOT_CAP, HAND_CAP, countUnits, OVERLOAD_THRESHOLD, CHARGE_CAP, DISCHARGE_PER_CHARGE, CHARGED_THRESHOLD } from './battle-rules.js';
 // 💫 상태이상 축 — 사이클(기생·공생)은 걸 수 있는 쪽·받을 수 있는 쪽이 정해져 있다 (규칙 118·119)
 import { isCycleStatus } from './status-cycles.js';
@@ -98,10 +98,7 @@ export function belongsToTheme(card, theme) {
 // 이미 정한다. 여기서는 **어느 진영에** 거는가만 정한다.
 // ============================================================
 
-/** 이 카드군이 다루는 상태이상. 없거나 못 쓰는 값이면 정규화가 기본값을 준다. */
-function themeStatus(theme) {
-  return normalizeComboStatus(theme && theme.comboStatus);
-}
+/** 이 카드군이 다루는 상태이상은 `readThemeStatuses()` 한 곳에서 읽는다 (목록 · DECISIONS #256). */
 
 /**
  * 이로운 상태이상은 **내 쪽**에 건다 (규칙 141·143).
@@ -525,8 +522,20 @@ export const ARCHETYPE_COMBO_ACTIONS = {
   //    어디에 걸리는가(본체/최전방)는 엔진 관문이 정한다 — 여기서 다시 판단하지 않는다.
   inflict: {
     label: '상태 부여', tier: 2, usesStatus: true,
-    hint: '상태: 카드군의 comboStatus를 건다 (감전·기생·부식… 컨셉에 맞게 고르라)',
-    run(ctx) { return inflictStatus(ctx, themeStatus(ctx.theme)); }
+    hint: '상태: 카드군의 comboStatuses를 **전부** 건다 (감전·기생·부식… 컨셉에 맞게 고르라)',
+    // 💫 목록을 전부 건다 (DECISIONS #256) — "뇌염" = 감전 + 화상.
+    //    ⚖️ **상태이상×턴 총량을 보존한다**: 1종×2턴 = 2종×1턴. 그대로 두면 2종 카드군의 부여가
+    //       1종 카드군의 두 배가 되어 상위호환이 된다(규칙 212). 새 상수 없이 기존 값에서 유도한다.
+    run(ctx) {
+      const 목록 = readThemeStatuses(ctx.theme);
+      const turns = Math.max(1, Math.round(COMBO_STATUS_TURNS / 목록.length));
+      let 결과 = null;
+      for (const type of 목록) {
+        const r = inflictStatus(ctx, type, turns);
+        if (r) 결과 = r;
+      }
+      return 결과;
+    }
   },
 
   // 🌊 전염 — 이미 걸린 것을 전장 **전체**로 퍼뜨린다.
@@ -534,32 +543,37 @@ export const ARCHETYPE_COMBO_ACTIONS = {
   //    "하나 걸고 → 퍼뜨린다"는 2단 전개를 만든다. 아무도 안 걸렸으면 불발한다.
   spread: {
     label: '전염', tier: 3, usesStatus: true,
-    hint: '확산: 이미 걸린 comboStatus를 전장 전체로 퍼뜨린다 (하나도 없으면 불발)',
+    hint: '확산: 이미 걸린 comboStatuses를 전장 전체로 퍼뜨린다 (하나도 없으면 불발)',
+    // 🌊 목록의 **종류마다** 퍼뜨린다 (DECISIONS #256). 걸려 있는 것만 번지므로 부여가 없으면
+    //    그대로 불발이다 — 부여·전염의 2단 전개는 목록에서도 같다.
     run({ theme, game, helpers }) {
       const { addBattleLog, audio } = helpers;
-      const type = themeStatus(theme);
-      const spec = STATUS_EFFECTS[type];
-      if (!spec) return null;
-      // 이로운 것은 내 전장에서, 해로운 것은 상대 전장에서 퍼진다
-      const board = (statusGoesToSelf(type) ? game.playerMinions : game.bossMinions) || [];
-      const src = board.find(m => m && m.statuses && m.statuses[type]);
-      if (!src) return null;
-      const cycle = isCycleStatus(type);
-      const seed = src.statuses[type];
-      let spreadTo = 0;
-      for (const m of board) {
-        if (m === src || !m || m.currentHp <= 0) continue;
-        // 🧬 기계에 기생충이 자라지 않는다 — 받을 수 없는 쪽은 건너뛴다 (규칙 118)
-        if (!canReceiveCycleStatus(m, cycle ? type : null)) continue;
-        if (!m.statuses) m.statuses = {};
-        if (m.statuses[type]) continue;          // 이미 있으면 바꾸는 것이 없다
-        applyStatus(m.statuses, type, seed.turns, seed.value);
-        spreadTo++;
+      const 번진것 = [];
+      for (const type of readThemeStatuses(theme)) {
+        const spec = STATUS_EFFECTS[type];
+        if (!spec) continue;
+        // 이로운 것은 내 전장에서, 해로운 것은 상대 전장에서 퍼진다
+        const board = (statusGoesToSelf(type) ? game.playerMinions : game.bossMinions) || [];
+        const src = board.find(m => m && m.statuses && m.statuses[type]);
+        if (!src) continue;
+        const cycle = isCycleStatus(type);
+        const seed = src.statuses[type];
+        let spreadTo = 0;
+        for (const m of board) {
+          if (m === src || !m || m.currentHp <= 0) continue;
+          // 🧬 기계에 기생충이 자라지 않는다 — 받을 수 없는 쪽은 건너뛴다 (규칙 118)
+          if (!canReceiveCycleStatus(m, cycle ? type : null)) continue;
+          if (!m.statuses) m.statuses = {};
+          if (m.statuses[type]) continue;          // 이미 있으면 바꾸는 것이 없다
+          applyStatus(m.statuses, type, seed.turns, seed.value);
+          spreadTo++;
+        }
+        if (spreadTo > 0) 번진것.push(`[${escapeHtml(src.name)}]의 ${spec.icon} ${spec.name}이(가) ${spreadTo}체에게`);
       }
-      if (spreadTo === 0) return null;
+      if (번진것.length === 0) return null;
       audio.playMagic();
       addBattleLog(comboLog('emerald', `🌊 [${escapeHtml(who(theme, helpers))} 전염]`,
-        `[${escapeHtml(src.name)}]의 ${spec.icon} ${spec.name}이(가) ${spreadTo}체에게 번졌습니다.`));
+        `${번진것.join(' · ')} 번졌습니다.`));
       return { name: `${theme.name} 전염`, triggered: true };
     }
   },
@@ -568,15 +582,22 @@ export const ARCHETYPE_COMBO_ACTIONS = {
   //    디버프에 값을 매기는 축이다. 걸린 수가 곧 위력이라 inflict·spread가 준비 동작이 된다.
   harvest: {
     label: '역병 수확', tier: 2, usesStatus: true,
-    hint: '회수: comboStatus에 걸린 수에 비례해 상대 본체를 친다 (아무도 없으면 불발)',
+    hint: '회수: comboStatuses 중 하나라도 걸린 수에 비례해 상대 본체를 친다 (아무도 없으면 불발)',
+    // 🌾 목록 중 **하나라도** 걸린 소환수를 **한 번씩** 센다 (DECISIONS #256). 종류마다 세면
+    //    2종 카드군은 같은 소환수를 두 번 거둬 1종 카드군의 두 배를 친다 — 상위호환(규칙 212).
     run({ theme, game, helpers, scale }) {
       const { addBattleLog, audio, dealDamageToFoe } = helpers;
-      const type = themeStatus(theme);
-      const spec = STATUS_EFFECTS[type];
-      if (!spec) return null;
-      const board = (statusGoesToSelf(type) ? game.playerMinions : game.bossMinions) || [];
-      const afflicted = board.filter(m => m && m.statuses && m.statuses[type]).length;
+      const 목록 = readThemeStatuses(theme).filter(t => STATUS_EFFECTS[t]);
+      if (목록.length === 0) return null;
+      const 걸린 = new Set();
+      for (const type of 목록) {
+        const board = (statusGoesToSelf(type) ? game.playerMinions : game.bossMinions) || [];
+        for (const m of board) if (m && m.statuses && m.statuses[type]) 걸린.add(m);
+      }
+      const afflicted = 걸린.size;
       if (afflicted === 0) return null;
+      const spec = { icon: 목록.map(t => STATUS_EFFECTS[t].icon).join(''),
+                     name: 목록.map(t => STATUS_EFFECTS[t].name).join('·') };
       // 로그에는 **실제로 들어간 값**을 찍는다 (규칙 30)
       const dealt = dealDamageToFoe(scale(5 * afflicted), `${theme.name} 역병 수확`);
       audio.playSlash();
@@ -1023,7 +1044,7 @@ export const ARCHETYPE_COMBO_ACTIONS = {
  * 어디에 걸리는가(본체 / 최전방 / 숙주 가능한 뒤쪽)는 **엔진 관문**이 정한다 —
  * 여기서 다시 판단하면 규칙이 두 벌이 된다 (규칙 120).
  */
-function inflictStatus({ theme, card, game, helpers }, type) {
+function inflictStatus({ theme, card, game, helpers }, type, turns = COMBO_STATUS_TURNS) {
   const { addBattleLog, audio, setFoeStatus, setSelfStatus } = helpers;
   const spec = STATUS_EFFECTS[type];
   if (!spec) return null;
@@ -1040,8 +1061,8 @@ function inflictStatus({ theme, card, game, helpers }, type) {
 
   const toSelf = statusGoesToSelf(type);
   const applied = toSelf
-    ? setSelfStatus(type, COMBO_STATUS_TURNS)
-    : setFoeStatus(type, COMBO_STATUS_TURNS);
+    ? setSelfStatus(type, turns)
+    : setFoeStatus(type, turns);
   if (!applied) return null;
 
   audio.playMagic();
@@ -1059,7 +1080,7 @@ function inflictStatus({ theme, card, game, helpers }, type) {
     ? `[${escapeHtml(숙주.name)}]에게`
     : `${toSelf ? '아군' : escapeHtml(foeLabel(helpers))} 본체에`;
   addBattleLog(comboLog(toSelf ? 'emerald' : 'blue', `${spec.icon} [${escapeHtml(who(theme, helpers))} ${escapeHtml(spec.name)}]`,
-    `${대상} ${escapeHtml(spec.name)} ${COMBO_STATUS_TURNS}턴.`));
+    `${대상} ${escapeHtml(spec.name)} ${turns}턴.`));
   return { name: `${theme.name} ${spec.name}`, triggered: true };
 }
 

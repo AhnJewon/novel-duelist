@@ -96,6 +96,7 @@ export function slimTheme(theme) {
     comboScope: theme.comboScope,
     comboScopeValue: theme.comboScopeValue,
     comboStatus: theme.comboStatus,       // 💫 상태이상 축 (DECISIONS #136)
+    comboStatuses: Array.isArray(theme.comboStatuses) ? [...theme.comboStatuses] : undefined, // 💫 목록 (#256 · 규칙 172)
     comboKeywords: theme.comboKeywords    // 🎯 컨셉 키워드 축 (규칙 172)
   };
 }

@@ -376,6 +376,16 @@ export function themeCombosSchemaLine(large) {
 }
 
 /**
+ * 💫 상태이상 **목록** 칸 (DECISIONS #256) — `themeCombosSchemaLine`과 같은 패턴이다.
+ * ⚠️ 큰 모델에만 연다(규칙 278) — 작은 모델에는 쓸 줄 모르는 칸이 다른 칸의 정확도만 깎는다.
+ * ⚠️ "둘이면 세다"로 읽히면 전부 둘이 된다(규칙 324) — 지속 턴을 **나눠 갖는다**고 못 박는다.
+ */
+export function themeStatusesSchemaLine(large) {
+  if (!large) return '';
+  return `"comboStatuses": ["comboStatus와 같은 선택지"],   // 선택 — 컨셉이 상태이상 **둘을 함께** 다룰 때만(예: 뇌염 = shock + burn). 최대 2개, 첫째가 comboStatus와 같아야 한다. 둘이면 지속 턴을 나눠 가지므로 더 세지지 않는다 — 컨셉이 하나면 비워라`;
+}
+
+/**
  * 아직 없는 효과를 **대놓고 제안**하게 한다 (장부에 쌓여 구현 후보가 된다).
  *
  * 🐛 처음엔 "쓰고 싶으면 적어라"는 **선택**이었다 — 20장 연속 0건이었다(실측).

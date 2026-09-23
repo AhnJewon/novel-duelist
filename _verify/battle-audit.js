@@ -3017,6 +3017,119 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// 💫 상태이상 목록 — 카드군은 상태이상을 여럿 다룰 수 있다 (DECISIONS #256)
+// ------------------------------------------------------------
+// 유저 질문: "상태 이상 칸이 왜 하나야? 여러 개여야 하는 거 아니야?" / "뇌염이면 감전 + 화상 아님?"
+// #136이 축을 하나로 열었고, 키워드(#152)·연계(#240)는 목록이 됐는데 상태이상만 남아 있었다.
+// ============================================================
+async function suiteThemeStatuses() {
+  const S = '상태이상 목록';
+  const KS = await import('/js/keyword-service.js');   // ⚠️ ?v= 없이 (규칙 245)
+  const themedM = (n, over = {}) => minion(Object.assign({ name: n, themeId: 'th-test', themeName: '검증군' }, over));
+  const fire = (over, side = 'player') => runArchetypeCombo(themeOf(over),
+    card({ name: '발동카드', themeId: 'th-test', themeName: '검증군', instanceId: 'src#1' }),
+    side === 'boss' ? BE.__test.foeGame() : state, BE.__test.helpers(side));
+  const 둘 = { comboStatus: 'corrosion', comboStatuses: ['corrosion', 'freeze'] };
+
+  // 관문 — `if` 앞에 따로 둔다 (규칙 327: 존재 여부로만 감싸면 옛 코드에서 통째로 건너뛴다)
+  check(S, 'readThemeStatuses가 있다', typeof AI.readThemeStatuses === 'function');
+  if (typeof AI.readThemeStatuses === 'function') {
+    const r1 = JSON.stringify(AI.readThemeStatuses({ comboStatus: 'burn', comboStatuses: ['shock'] }));
+    check(S, '읽기: 대표가 늘 첫째다 (목록이 대표를 빠뜨려도)', r1 === '["burn","shock"]', r1);
+    const r2 = JSON.stringify(AI.readThemeStatuses({ comboStatus: 'shock', comboStatuses: ['stun', 'shock', '없는것', 'burn', 'poison'] }));
+    check(S, '읽기: 봉쇄·없는 이름은 걸러지고 최대 2칸', r2 === '["shock","burn"]', r2);
+    check(S, '읽기: 옛 카드군(목록 없음)은 대표 한 칸',
+      JSON.stringify(AI.readThemeStatuses({ comboStatus: 'poison' })) === '["poison"]');
+  }
+
+  // ① 부여 — 목록을 **전부** 걸고, 상태이상×턴 총량은 1종일 때와 같다
+  resetBoard({ bossMinions: [themedM('적A'), themedM('적B')], playerMinions: [themedM('아A')] });
+  const 단일 = fire({ comboAction: 'inflict', comboStatus: 'corrosion' });
+  const 단일턴 = (state.bossMinions[0].statuses.corrosion || {}).turns || 0;
+  resetBoard({ bossMinions: [themedM('적A'), themedM('적B')], playerMinions: [themedM('아A')] });
+  const 복수 = fire({ comboAction: 'inflict', ...둘 });
+  const st = state.bossMinions[0].statuses || {};
+  check(S, 'inflict: 목록의 상태이상을 전부 건다 (부식 + 빙결)',
+    !!복수 && !!st.corrosion && !!st.freeze, JSON.stringify(Object.keys(st)));
+  const 복수턴 = ((st.corrosion || {}).turns || 0) + ((st.freeze || {}).turns || 0);
+  check(S, 'inflict: 상태이상×턴 총량을 보존한다 (2종×1턴 = 1종×2턴 — 상위호환 금지, 규칙 212)',
+    !!단일 && 단일턴 > 0 && !!st.freeze && 복수턴 === 단일턴, `단일 ${단일턴}턴 / 복수 합 ${복수턴}턴`);
+  const 로그 = [...document.querySelectorAll('#battle-logs > div')].slice(-4).map(d => d.innerText).join(' | ');
+  check(S, 'inflict: 로그가 실제 턴을 말한다 (1턴)', /부식 1턴/.test(로그) && /빙결 1턴/.test(로그), 로그.slice(0, 200));
+
+  // ② 전염 — 종류마다 퍼진다
+  resetBoard({ bossMinions: [themedM('적A'), themedM('적B')], playerMinions: [themedM('아A')] });
+  applyStatus(state.bossMinions[0].statuses, 'corrosion', 2, 2);
+  applyStatus(state.bossMinions[0].statuses, 'freeze', 2, 2);
+  fire({ comboAction: 'spread', ...둘 });
+  const b = state.bossMinions[1].statuses || {};
+  check(S, 'spread: 목록의 종류마다 번진다', !!b.corrosion && !!b.freeze, JSON.stringify(Object.keys(b)));
+
+  // ③ 회수 — 하나라도 걸린 소환수를 **한 번씩** 센다
+  const 거둔피해 = (setup, over) => {
+    resetBoard({ bossMinions: [themedM('적A'), themedM('적B')], playerMinions: [themedM('아A')] });
+    setup(state.bossMinions);
+    const 전 = BE.__test.sides().boss.hp;
+    fire({ comboAction: 'harvest', ...over });
+    return 전 - BE.__test.sides().boss.hp;
+  };
+  const 따로 = ms => { applyStatus(ms[0].statuses, 'corrosion', 2, 2); applyStatus(ms[1].statuses, 'freeze', 2, 2); };
+  const 한종류 = 거둔피해(따로, { comboStatus: 'corrosion' });
+  const 두종류 = 거둔피해(따로, 둘);
+  check(S, 'harvest: 목록 중 무엇이든 걸린 소환수를 센다 (1체 → 2체)', 두종류 > 한종류 && 한종류 > 0, `1종 ${한종류} / 2종 ${두종류}`);
+  const 겹침 = 거둔피해(ms => { applyStatus(ms[0].statuses, 'corrosion', 2, 2); applyStatus(ms[0].statuses, 'freeze', 2, 2); }, 둘);
+  check(S, 'harvest: 둘 다 걸린 한 체는 한 번만 센다 (이중 계산 금지)', 겹침 === 한종류, `겹침 ${겹침} / 기준 ${한종류}`);
+
+  // ④ 설명 — 모달이 목록 전부를 말한다
+  const 줄 = typeof KS.describeThemeCombos === 'function'
+    ? KS.describeThemeCombos({ ...themeOf({ comboAction: 'inflict' }), comboStatus: 'shock', comboStatuses: ['shock', 'burn'] }) : [];
+  check(S, '설명: [감전 · 화상]을 함께 말한다', 줄.length === 1 && /감전/.test(줄[0]) && /화상/.test(줄[0]), 줄.join(' | '));
+
+  // ⑤ PvP — 목록도 실어야 거울이 같은 것을 건다 (규칙 172)
+  const wired = typeof PSS.slimTheme === 'function' ? PSS.slimTheme(themeOf({ comboAction: 'inflict', ...둘 })) : null;
+  check(S, 'PvP 전송 카드군에 comboStatuses가 실린다',
+    !!wired && JSON.stringify(wired.comboStatuses) === '["corrosion","freeze"]', wired ? JSON.stringify(wired.comboStatuses) : '없음');
+
+  // ⑥ 등록 — 응답의 목록을 읽는다 (규칙 42)
+  const pick = ARS.__test && ARS.__test.pickComboStatuses;
+  const picked = typeof pick === 'function' ? pick({ comboStatus: 'shock', comboStatuses: ['burn', 'stun', 'shock'] }, '') : null;
+  check(S, '등록: pickComboStatuses가 목록을 정제한다 (대표 첫째 · 봉쇄 제거)',
+    !!picked && JSON.stringify(picked.comboStatuses) === '["shock","burn"]', JSON.stringify(picked));
+  const payload = typeof ARS.buildArchetypePayload === 'function'
+    ? ARS.buildArchetypePayload({ themeName: 'x', comboStatus: 'shock', comboStatuses: ['shock', 'burn'] }) : {};
+  check(S, '등록: buildArchetypePayload가 comboStatuses를 넘긴다',
+    JSON.stringify(payload.comboStatuses) === '["shock","burn"]', JSON.stringify(payload.comboStatuses));
+
+  // ⑦ 하나만 직접 정하는 길 (규칙 300) — persist:false로 (규칙 267)
+  const _arcs = state.archetypesList;
+  try {
+    const 대상 = themeOf({ id: 'th-st', name: '검증뇌염', comboAction: 'inflict', comboStatus: 'shock' });
+    state.archetypesList = [...(_arcs || []), 대상];
+    check(S, 'setThemeStatuses가 있다', typeof ARS.setThemeStatuses === 'function');
+    if (typeof ARS.setThemeStatuses === 'function') {
+      const r = await ARS.setThemeStatuses('검증뇌염', ['shock', 'burn', 'stun'], { persist: false });
+      check(S, 'setThemeStatuses: 목록을 박고 못 쓰는 값은 버린다',
+        JSON.stringify(r) === '["shock","burn"]' && 대상.comboStatus === 'shock' && JSON.stringify(대상.comboStatuses) === '["shock","burn"]',
+        JSON.stringify(대상.comboStatuses));
+      await ARS.setThemeStatuses('검증뇌염', [], { persist: false });
+      check(S, 'setThemeStatuses: 빈 배열이면 목록을 지운다', !('comboStatuses' in 대상));
+    }
+  } finally {
+    state.archetypesList = _arcs;
+  }
+
+  // ⑧ 프롬프트 — 큰 모델에만 칸을 연다 (규칙 278·324) · 두 경로 모두 (규칙 283)
+  const CDR = await import('/js/card-design-roll.js');
+  check(S, '프롬프트: 큰 모델에는 comboStatuses 칸, 작은 모델에는 없음',
+    typeof CDR.themeStatusesSchemaLine === 'function' &&
+    /comboStatuses/.test(CDR.themeStatusesSchemaLine(true)) && CDR.themeStatusesSchemaLine(false) === '');
+  const [pk, fg] = await Promise.all(['/js/card-pack.js', '/js/card-forge.js']
+    .map(p => fetch(p, { cache: 'reload' }).then(r => r.text())));
+  check(S, '프롬프트: 팩·연성소 둘 다 그 칸을 싣는다',
+    /\$\{themeStatusesSchemaLine\(/.test(pk) && /\$\{themeStatusesSchemaLine\(/.test(fg));
+}
+
+// ============================================================
 // ⚜️ 카드군 모달 — 연계를 전부, 실제로 하는 대로 말한다 (DECISIONS #255)
 // ------------------------------------------------------------
 // 유저 질문: [태양폭풍의 잔영] 모달을 보여 주며 "이것도 잘 돌아가나 확인해 보삼"
@@ -8305,7 +8418,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

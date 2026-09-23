@@ -2,7 +2,7 @@
 
 import { state } from './storage.js';
 import { DEFAULT_THEME_ARCHETYPES } from './data.js';
-import { getAllowedElements, ELEMENT_POLICIES, describeCombo, readThemeCombos } from './archetype-identity.js';
+import { getAllowedElements, ELEMENT_POLICIES, describeCombo, readThemeCombos, readThemeStatuses } from './archetype-identity.js';
 import { ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
 import { escapeHtml } from './dom-utils.js';
 import { ELEMENT_CONFIG } from './config.js';
@@ -22,8 +22,8 @@ export function describeThemeCombos(theme) {
     const spec = ARCHETYPE_COMBO_ACTIONS[c.action];
     return describeCombo({
       comboTrigger: c.trigger, comboScaling: c.scaling,
-      comboStatus: spec && spec.usesStatus ? theme.comboStatus : null
-    }, (spec && spec.label) || '연계');
+      comboStatuses: spec && spec.usesStatus ? readThemeStatuses(theme) : null
+    },(spec && spec.label) || '연계');
   });
 }
 
