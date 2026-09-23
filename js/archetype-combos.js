@@ -1025,7 +1025,7 @@ export const ARCHETYPE_COMBO_ACTIONS = {
  * 어디에 걸리는가(본체 / 최전방 / 숙주 가능한 뒤쪽)는 **엔진 관문**이 정한다 —
  * 여기서 다시 판단하면 규칙이 두 벌이 된다 (규칙 120).
  */
-function inflictStatus({ theme, card, helpers }, type) {
+function inflictStatus({ theme, card, game, helpers }, type) {
   const { addBattleLog, audio, setFoeStatus, setSelfStatus } = helpers;
   const spec = STATUS_EFFECTS[type];
   if (!spec) return null;
@@ -1047,11 +1047,21 @@ function inflictStatus({ theme, card, helpers }, type) {
   if (!applied) return null;
 
   audio.playMagic();
-  // ⚠️ **누구에게** 걸렸는지는 여기서 말하지 않는다 — 관문이 본체·최전방·숙주 가능한 뒤쪽 중
-  //    하나를 고르고 그 줄을 스스로 찍는다. 🐛 "바알에게 수정 2턴"이라 적고 실제로는 소환수
-  //    [적A]에게 걸린 로그가 나왔다(실기). 확실한 것은 **어느 진영인가**까지다 (규칙 30과 같은 사정).
+  // 🎯 **어디에 걸렸는지는 결과로 읽는다** (DECISIONS #253).
+  //    어디에 걸지는 여전히 관문이 정한다(규칙 173) — 연계는 **판단하지 않고 확인만** 한다.
+  //    `applyStatus`는 대상의 **살아 있는 기록**(`statuses[type]`)을 돌려주므로, 그 기록을 가진
+  //    소환수가 있으면 거기, 없으면 본체다.
+  //    🐛 예전엔 "`{보스 이름}` 쪽에 취약 2턴"이라 찍었다. 관문이 실제로는 [적A]에 걸고 그 줄을
+  //       **먼저** 찍었는데, 마지막 줄이 보스 이름을 말해서 유저는 보스에 걸렸다고 읽었다
+  //       (유저 신고: *"색채 쪽 여전히 보스 쪽에 카드군 취약이 걸리는 것 같은데?"*).
+  //       적 소환수 칸에는 상태이상 표시도 없어서 적A에 걸린 것이 화면 어디에도 안 보였다.
+  const 판 = ((toSelf ? game && game.playerMinions : game && game.bossMinions) || []);
+  const 숙주 = 판.find(m => m && m.statuses && m.statuses[type] === applied);
+  const 대상 = 숙주
+    ? `[${escapeHtml(숙주.name)}]에게`
+    : `${toSelf ? '아군' : escapeHtml(foeLabel(helpers))} 본체에`;
   addBattleLog(comboLog(toSelf ? 'emerald' : 'blue', `${spec.icon} [${escapeHtml(who(theme, helpers))} ${escapeHtml(spec.name)}]`,
-    `${toSelf ? '아군' : escapeHtml(foeLabel(helpers))} 쪽에 ${escapeHtml(spec.name)} ${COMBO_STATUS_TURNS}턴.`));
+    `${대상} ${escapeHtml(spec.name)} ${COMBO_STATUS_TURNS}턴.`));
   return { name: `${theme.name} ${spec.name}`, triggered: true };
 }
 

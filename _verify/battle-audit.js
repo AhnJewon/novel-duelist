@@ -3017,6 +3017,88 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// 🩹 상태 표시 — 무엇이 어디에 걸렸는지 화면·로그가 사실대로 말한다 (DECISIONS #253)
+// ------------------------------------------------------------
+// 유저 신고: "색채 쪽 여전히 보스 쪽에 카드군 취약이 걸리는 것 같은데?" +
+//           "적 카드 상세 보기에 적이 걸린 버프나 디버프는 확인 불가능 하던데?"
+// 실측: 관문은 [적A]에 걸었는데 연계 로그가 "검증보스 쪽에 취약"이라 찍었고,
+//       적 소환수 칸·카드 상세 어디에도 상태이상이 안 보였다.
+// ============================================================
+async function suiteStatusDisplay() {
+  const S = '상태 표시';
+  const _arcs = state.archetypesList;
+  const CD = await import('/js/card-detail.js');   // ⚠️ ?v= 없이 — 모듈이 두 벌이 되면 안 된다(규칙 245)
+  const 취약군 = { id: 'th-vuln', name: '취약카드군', keyword: '취약군', keywords: ['취약군'],
+    comboAction: 'inflict', comboStatus: 'vulnerable', comboTrigger: 'always', comboScaling: 'flat',
+    comboScope: 'archetype', elements: ['fire'] };
+  const 연계로그 = () => [...document.querySelectorAll('#battle-logs > div')]
+    .map(d => d.innerText.replace(/\s+/g, ' ')).filter(l => l.includes('[취약카드군 취약]'));
+  try {
+    state.archetypesList = [...(_arcs || []), 취약군];
+
+    // ① 상대 전장에 소환수가 있으면 — 연계 로그가 **그 소환수**를 말한다
+    resetBoard({ playerMana: 10, bossMinions: [minion({ name: '적A', statuses: {} })] });
+    BE.__test.sides().player.mana = 10;
+    { const box = document.getElementById('battle-logs'); if (box) box.innerHTML = ''; }
+    const c1 = card({ name: '취약병', themeId: 취약군.id, themeName: 취약군.name, cost: 1 });
+    state.playerHand = [c1];
+    BE.playCardFor(BE.__test.sides().player, c1, {});
+    {
+      const 줄 = 연계로그().join(' | ');
+      check(S, '전제: 취약은 적A에 걸렸다 (관문은 원래 맞았다)',
+        !!(state.bossMinions[0] && state.bossMinions[0].statuses && state.bossMinions[0].statuses.vulnerable), JSON.stringify(state.bossMinions[0]?.statuses));
+      check(S, '연계 로그가 실제로 걸린 소환수를 말한다 ([적A]에게)', /\[적A\]에게/.test(줄), 줄);
+      // ⚠️ 음성 통제 — 옛 문구 "검증보스 쪽에"가 보스에 걸린 것처럼 읽혔다
+      check(S, '소환수에 걸렸는데 보스 이름을 말하지 않는다', !/검증보스/.test(줄), 줄);
+
+      // ② 적 소환수 칸에 상태 아이콘이 보인다
+      BE.renderBattleUI();
+      const 칸 = [...document.querySelectorAll('#boss-minions-field > div')].find(d => d.innerText.includes('적A'));
+      const spec = SE.STATUS_EFFECTS.vulnerable;
+      check(S, '적 소환수 칸에 취약 아이콘이 보인다', !!칸 && 칸.innerText.includes(spec.icon), 칸 ? 칸.innerText.replace(/\s+/g, ' ') : '칸 없음');
+
+      // ③ 카드 상세에 "지금 걸려 있는 것"이 나온다 — 적 카드도 같은 상세를 쓴다
+      const anchor = document.createElement('div'); document.body.appendChild(anchor);
+      CD.showCardDetail(state.bossMinions[0], anchor);
+      const 상세 = (document.getElementById('card-detail-popover') || { innerText: '' }).innerText.replace(/\s+/g, ' ');
+      check(S, '카드 상세에 적의 상태이상이 나온다', 상세.includes(spec.name) && 상세.includes('지금 걸려 있는 것'), 상세.slice(0, 200));
+      // 음성 통제 — 아무것도 안 걸린 카드에는 빈 섹션을 그리지 않는다
+      CD.showCardDetail(card({ name: '맨몸' }), anchor);
+      const 맨몸 = (document.getElementById('card-detail-popover') || { innerText: '' }).innerText;
+      check(S, '아무것도 안 걸린 카드에는 상태 섹션이 없다', !맨몸.includes('지금 걸려 있는 것'), 맨몸.slice(0, 120));
+      CD.hideCardDetail(); anchor.remove();
+    }
+
+    // ④ 상대 전장이 비면 — 본체에 걸리고, 로그도 "본체에"라고 말한다
+    resetBoard({ playerMana: 10, bossMinions: [] });
+    BE.__test.sides().player.mana = 10;
+    { const box = document.getElementById('battle-logs'); if (box) box.innerHTML = ''; }
+    const c2 = card({ name: '취약병2', themeId: 취약군.id, themeName: 취약군.name, cost: 1 });
+    state.playerHand = [c2];
+    BE.playCardFor(BE.__test.sides().player, c2, {});
+    {
+      const 줄 = 연계로그().join(' | ');
+      check(S, '판이 비면 본체에 걸리고 로그가 "본체에"라고 말한다',
+        !!(BE.__test.statuses().boss.vulnerable && BE.__test.statuses().boss.vulnerable.turns > 0) && /본체에/.test(줄), 줄);
+    }
+
+    // ⑤ 본체 뱃지는 버프도 보여 준다 — 무적·가시가 보이지 않으면 왜 안 들어가는지 모른다
+    check(S, 'describeBuffs가 있다', typeof BE.describeBuffs === 'function');
+    resetBoard({});
+    BE.__test.buffs().boss.invulnerable = 1;
+    BE.__test.buffs().boss.thorns = 0.3; BE.__test.buffs().boss.thornsTurns = 2;
+    BE.renderBattleUI();
+    {
+      const 뱃지 = (document.getElementById('boss-status-badges') || { innerText: '' }).innerText;
+      check(S, '보스 뱃지에 무적·가시가 보인다', 뱃지.includes('무적') && 뱃지.includes('가시'), 뱃지);
+    }
+  } finally {
+    state.archetypesList = _arcs;
+    resetBoard({});
+  }
+}
+
+// ============================================================
 // 👹 보스 덱 — 자기 속성의 카드군 하나로 짠다 (DECISIONS #250)
 // ============================================================
 function suiteBossDeck() {
@@ -8050,7 +8132,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

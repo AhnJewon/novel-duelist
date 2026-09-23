@@ -811,15 +811,24 @@ export function renderBattleUI() {
           e.stopPropagation();
           if (isTargeting()) { hideCardDetail(); pickTarget(`foe:${bmIdx}`); }
         };
+        // 🩹 상대 소환수의 상태이상도 **칸에 보여야 한다** (DECISIONS #253).
+        //    🐛 내 소환수는 아이콘 띠가 있는데 상대 칸에는 없었다 — 내 카드군이 [적A]에 취약을
+        //       걸어도 화면 어디에도 안 보여서, 유저는 보스에 걸렸다고 읽었다(규칙 71).
+        const bmStatus = describeStatuses(bm.statuses);
+        const bmStatusRow = bmStatus.length
+          ? `<div class="flex flex-wrap gap-0.5 mt-0.5">${bmStatus.map(s =>
+              `<span class="text-[8px] font-black ${s.color} bg-black/70 px-1 rounded" title="${escapeHtml(s.label)}">${s.icon}${s.turns}</span>`).join('')}</div>`
+          : '';
         bmEl.innerHTML = `
           <span class="text-base">${bm.icon || '👾'}</span>
           <div class="flex flex-col text-left">
-            <span class="font-bold text-[11px] text-red-200 truncate max-w-[90px]">${bm.name}</span>
+            <span class="font-bold text-[11px] text-red-200 truncate max-w-[90px]">${escapeHtml(bm.name)}</span>
             <div class="flex items-center gap-2 text-[10px] font-black">
               <span class="text-red-400">⚔️${bm.attack}</span>
               <span class="text-emerald-400">❤️${bm.currentHp}/${bm.maxHp}</span>
               ${bm.defense ? `<span class="text-blue-400">🛡️${bm.defense}</span>` : ''}
             </div>
+            ${bmStatusRow}
           </div>
         `;
         // 상대 전장 카드도 상세를 볼 수 있어야 판단이 선다
@@ -997,8 +1006,8 @@ export function renderBattleUI() {
   // 🩸 상태이상 뱃지 렌더링
   // index.html에 #boss-status-badges 컨테이너가 있었지만 채우는 코드가 없어 늘 비어 있었다.
   // 이제 화상/맹독/취약/감전이 실제로 동작하므로 남은 턴수를 보여준다.
-  renderStatusBadges('boss-status-badges', bossStatus);
-  renderStatusBadges('player-status-badges', playerStatus);
+  renderStatusBadges('boss-status-badges', bossStatus, bossBuffs);
+  renderStatusBadges('player-status-badges', playerStatus, playerBuffs);
 
   const pShield = document.getElementById('player-shield-text');
   if (pShield) pShield.innerText = `${state.playerMaxShield || 0}`;
@@ -2661,10 +2670,31 @@ export function addBattleLog(msg) {
 
 
 // 상태이상 뱃지를 지정 컨테이너에 렌더링
-function renderStatusBadges(containerId, statuses) {
+/**
+ * 🏷️ 본체의 **이로운 버프**를 뱃지로 읽는다 (DECISIONS #253).
+ * 🐛 본체 뱃지는 상태이상(해로운 쪽)만 그려서, 상대가 무적·가시·피해 경감을 둘러도
+ *    화면에 아무것도 안 보였다 — 공격했는데 왜 안 들어가는지 로그를 거슬러 읽어야 했다(규칙 71).
+ * ⚠️ 표시만 한다. 턴 감소·소모는 `startTurn`·`dealFaceDamage`가 한다(규칙 94).
+ */
+export function describeBuffs(buffs) {
+  if (!buffs) return [];
+  const out = [];
+  if (buffs.invulnerable > 0) out.push({ label: `🛡️ 무적 (${buffs.invulnerable}턴)`, color: 'text-yellow-300' });
+  if (buffs.damageReduction > 0 && buffs.damageReductionTurns > 0) {
+    out.push({ label: `🧱 피해 ${buffs.damageReduction}% 경감 (${buffs.damageReductionTurns}턴)`, color: 'text-cyan-300' });
+  }
+  if (buffs.thorns > 0 && buffs.thornsTurns > 0) {
+    out.push({ label: `🌵 가시 ${Math.round(buffs.thorns * 100)}% 반사 (${buffs.thornsTurns}턴)`, color: 'text-lime-300' });
+  }
+  if (buffs.pierceShield) out.push({ label: '🎯 다음 공격 실드 관통', color: 'text-purple-300' });
+  if (buffs.doubleCast) out.push({ label: '✨ 다음 카드 2연속', color: 'text-indigo-300' });
+  return out;
+}
+
+function renderStatusBadges(containerId, statuses, buffs = null) {
   const box = document.getElementById(containerId);
   if (!box) return;
-  const list = describeStatuses(statuses);
+  const list = [...describeBuffs(buffs), ...describeStatuses(statuses)];
   box.innerHTML = list.map(s =>
     `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-black/70 border border-slate-600 ${s.color}" title="${escapeHtml(s.label)}">${s.label}</span>`
   ).join('');

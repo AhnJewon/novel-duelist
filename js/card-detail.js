@@ -15,7 +15,8 @@ import { bodyBadge } from './card-sex.js';
 import { gateFor } from './cycle-roles.js';   // 🔄 표시 문구는 사이클 래퍼를 따른다 (DECISIONS #142)
 import { escapeHtml } from './dom-utils.js';
 import { ELEMENT_CONFIG, RARITY_STYLE } from './config.js';
-import { readDirectAttack } from './card-keywords.js';
+import { readDirectAttack, describeCardKeyword } from './card-keywords.js';
+import { describeStatuses } from './status-effects.js';   // 🩹 전장 카드의 상태 (DECISIONS #253)
 
 const PANEL_ID = 'card-detail-popover';
 const LONG_PRESS_MS = 380;
@@ -38,6 +39,37 @@ function statRow(label, value, tone) {
     <span class="text-slate-400">${label}</span>
     <span class="font-black ${tone}">${value}</span>
   </div>`;
+}
+
+/**
+ * 🩹 **전장에 선 카드가 지금 받고 있는 것** — 상태이상·부여된 키워드·무효화·찰나 (DECISIONS #253).
+ *
+ * 유저 신고: *"적 카드 상세 보기에 적이 걸린 버프나 디버프는 확인 불가능 하던데?"*
+ * 🐛 상세는 **카드에 적힌 것**(스탯·스킬)만 보여 줬다. 전장에서 붙은 것은 내 소환수 칸의
+ *    작은 아이콘 띠가 전부였고, 상대 칸에는 그것마저 없었다. 판단에 필요한 정보인데
+ *    "무엇이 걸렸나"를 로그를 거슬러 읽어야 알 수 있었다(규칙 71).
+ *
+ * ⚠️ 양 진영 **공용**이다 — 상대 것만 따로 만들면 반드시 갈라진다(규칙 191의 앞면/상세 한 쌍과 같은 사정).
+ * ⚠️ 보관함·손패의 카드(전장에 안 선 것)에는 아무것도 붙지 않는다 — 빈 섹션을 그리지 않는다.
+ */
+function fieldStateHtml(card) {
+  const rows = [];
+  for (const s of describeStatuses(card.statuses)) {
+    rows.push(`<span class="${s.color}">${escapeHtml(s.label)}</span>`);
+  }
+  const granted = Object.keys(card.keywordGranted || {}).filter(k => card.keywordGranted[k]);
+  for (const k of granted) {
+    const label = describeCardKeyword(k) || k;
+    rows.push(`<span class="text-yellow-300">✨ 부여됨: ${escapeHtml(label)}</span>`);
+  }
+  if (card.disabled) rows.push('<span class="text-purple-300">🚫 무효화 — 패시브·오라가 멎었다</span>');
+  if (Number.isFinite(card.ephemeralUntil)) rows.push('<span class="text-yellow-300">⏳ 찰나 — 이번 턴이 끝나면 사라진다</span>');
+  if (rows.length === 0) return '';
+  return `
+      <div class="border-t border-slate-700/60 pt-1.5 space-y-0.5">
+        <div class="font-black text-slate-400 text-[10px]">지금 걸려 있는 것</div>
+        ${rows.map(r => `<div class="text-[10.5px] font-bold">${r}</div>`).join('')}
+      </div>`;
 }
 
 /** 카드/전장 엔티티 → 상세 HTML */
@@ -96,6 +128,8 @@ function detailHtml(card) {
             ? `<div class="text-slate-500 italic leading-relaxed text-[10px] break-words border-t border-slate-800 pt-1">${escapeHtml(skill.flavorText)}</div>`
             : ''}
         </div>`) : ''}
+
+      ${fieldStateHtml(card)}
 
       ${/* 🗑️ 도발 표시는 제거됐다 (DECISIONS #84). 전장에 서 있는 것만으로 벽이다. */''}
       ${readDirectAttack(card) ? `<div class="text-purple-300 font-bold text-[10px]">⚔️ 직접 공격 — 상대 전장을 무시하고 본체를 칩니다</div>` : ''}
