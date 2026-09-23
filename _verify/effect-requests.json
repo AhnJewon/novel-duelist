@@ -1,4 +1,72 @@
 {
+ "chargetoattack": {
+  "count": 1,
+  "firstSeen": "2026-09-18T01:39:31.627Z",
+  "key": "chargetoattack",
+  "label": "chargeToAttack",
+  "lastSeen": "2026-09-18T01:39:31.627Z",
+  "samples": [
+   {
+    "card": "백금빛 섬광의 집행자 솔라리스",
+    "note": "현재 축적된 충전량(stockpile) 1당 이 유닛의 공격력을 영구적으로 증가시킨다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "color_mix": {
+  "count": 1,
+  "firstSeen": "2026-09-16T23:48:49.905Z",
+  "key": "color_mix",
+  "label": "color_mix",
+  "lastSeen": "2026-09-16T23:48:49.905Z",
+  "samples": [
+   {
+    "card": "심연을 엿보는 검은 색채의 인도자들",
+    "note": "전장 유닛의 속성을 무작위로 변경하여 서로 다른 속성 연계 조건을 강제로 충족시킵니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "colorresonance": {
+  "count": 1,
+  "firstSeen": "2026-09-16T23:41:46.755Z",
+  "key": "colorresonance",
+  "label": "colorResonance",
+  "lastSeen": "2026-09-16T23:41:46.755Z",
+  "samples": [
+   {
+    "card": "여덟 갈래의 초록 색채 넝쿨",
+    "note": "아군 소환수의 속성을 무작위 다른 색채로 변경하여 다속성 연계 조건을 즉시 충족시킵니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "colorshift": {
+  "count": 1,
+  "firstSeen": "2026-09-17T00:08:25.708Z",
+  "key": "colorshift",
+  "label": "colorShift",
+  "lastSeen": "2026-09-17T00:08:25.708Z",
+  "samples": [
+   {
+    "card": "아홉 겹의 노란 색채 보호막",
+    "note": "아군 유닛 하나의 속성을 무작위 다른 색채 속성으로 변경하여 연계 조건을 맞춘다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
  "costreductionnext": {
   "count": 1,
   "firstSeen": "2026-09-16T04:59:31.657Z",
@@ -9,6 +77,23 @@
    {
     "card": "심연의 보옥 파쇄술",
     "note": "다음으로 시전하는 보옥수 카드의 마나 비용을 1 감소시킵니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "crystallize": {
+  "count": 1,
+  "firstSeen": "2026-09-18T03:56:44.366Z",
+  "key": "crystallize",
+  "label": "crystallize",
+  "lastSeen": "2026-09-18T03:56:44.366Z",
+  "samples": [
+   {
+    "card": "녹야 보옥수 쌍견",
+    "note": "대상 소환수를 결정화하여 1턴 동안 공격 및 스킬 사용을 완전히 봉쇄합니다.",
     "value": ""
    }
   ],
@@ -33,6 +118,101 @@
    "proposed"
   ]
  },
+ "damagetocharge": {
+  "count": 1,
+  "firstSeen": "2026-09-18T01:16:15.385Z",
+  "key": "damagetocharge",
+  "label": "damageToCharge",
+  "lastSeen": "2026-09-18T01:16:15.385Z",
+  "samples": [
+   {
+    "card": "백금광휘의 태양 제단",
+    "note": "이 건축물이 받은 피해를 일정 수치의 충전(stockpile)으로 변환하여 저장한다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "elementresonance": {
+  "count": 1,
+  "firstSeen": "2026-09-18T03:13:48.394Z",
+  "key": "elementresonance",
+  "label": "elementResonance",
+  "lastSeen": "2026-09-18T03:13:48.394Z",
+  "samples": [
+   {
+    "card": "노란 색채의 전령",
+    "note": "필드의 다른 색채 개체와 속성이 다를 경우, 공격 시 추가 피해를 입히는 공명 효과",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "elementshift": {
+  "count": 4,
+  "firstSeen": "2026-09-16T08:38:06.079Z",
+  "key": "elementshift",
+  "label": "elementShift",
+  "lastSeen": "2026-09-17T05:44:28.574Z",
+  "samples": [
+   {
+    "card": "노란 색채의 파편 릭스",
+    "note": "전장에 있는 다른 아군의 속성 중 하나로 자신의 속성을 즉시 변경하여 연계 조건을 충족시킨다.",
+    "value": ""
+   },
+   {
+    "card": "붉은 색채로 온기를 나누다",
+    "note": "대상 아군 소환수의 속성을 무작위의 다른 속성으로 변경하여 연계 조건을 맞춥니다.",
+    "value": ""
+   },
+   {
+    "card": "숨결이 멎은 초록 색채의 성소",
+    "note": "대상 소환수의 속성을 이 건축물의 속성과 동일하게 변경합니다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "firecharge": {
+  "count": 1,
+  "firstSeen": "2026-09-18T05:04:08.965Z",
+  "key": "firecharge",
+  "label": "fireCharge",
+  "lastSeen": "2026-09-18T05:04:08.965Z",
+  "samples": [
+   {
+    "card": "화염의 어린 용 루미나",
+    "note": "필드에 화염 속성 소환수가 등장할 때마다 자신의 공격력을 1 증가시킨다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "huesync": {
+  "count": 1,
+  "firstSeen": "2026-09-17T03:15:04.106Z",
+  "key": "huesync",
+  "label": "hueSync",
+  "lastSeen": "2026-09-17T03:15:04.106Z",
+  "samples": [
+   {
+    "card": "새벽을 부르는 쌍둥이 편린",
+    "note": "전장에 있는 모든 아군 소환수의 속성을 이번 턴 동안 하나로 통일시킨다",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
  "manabank": {
   "count": 1,
   "firstSeen": "2026-09-16T05:32:01.279Z",
@@ -48,6 +228,28 @@
   ],
   "sources": [
    "proposed"
+  ]
+ },
+ "mindcontrol": {
+  "count": 2,
+  "firstSeen": "2026-09-23T04:35:46.925Z",
+  "key": "mindcontrol",
+  "label": "mindControl",
+  "lastSeen": "2026-09-23T04:35:46.925Z",
+  "samples": [
+   {
+    "card": "시험 카드",
+    "note": "",
+    "value": "1"
+   },
+   {
+    "card": "빈 카드",
+    "note": "",
+    "value": "1"
+   }
+  ],
+  "sources": [
+   "unknownField"
   ]
  },
  "positionswap": {
@@ -84,6 +286,23 @@
    "proposed"
   ]
  },
+ "shardsplit": {
+  "count": 1,
+  "firstSeen": "2026-09-18T02:37:46.677Z",
+  "key": "shardsplit",
+  "label": "shardSplit",
+  "lastSeen": "2026-09-18T02:37:46.677Z",
+  "samples": [
+   {
+    "card": "빛무리 결정체 에테르",
+    "note": "소환수가 파괴될 때, 동일한 종족의 0코스트 토큰을 전장에 소환한다.",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
  "shieldshatter": {
   "count": 1,
   "firstSeen": "2026-09-17T06:14:47.626Z",
@@ -94,6 +313,23 @@
    {
     "card": "네 번째 전격 환류",
     "note": "대상자가 보유한 모든 방어막 수치를 즉시 0으로 파괴한다",
+    "value": ""
+   }
+  ],
+  "sources": [
+   "proposed"
+  ]
+ },
+ "shieldtocharge": {
+  "count": 1,
+  "firstSeen": "2026-09-18T01:55:24.274Z",
+  "key": "shieldtocharge",
+  "label": "shieldToCharge",
+  "lastSeen": "2026-09-18T01:55:24.274Z",
+  "samples": [
+   {
+    "card": "태양폭풍 플라즈마쉘",
+    "note": "현재 부여된 방어막 수치의 절반만큼 카드군의 충전(stockpile) 스택을 즉시 획득합니다.",
     "value": ""
    }
   ],

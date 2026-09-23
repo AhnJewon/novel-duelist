@@ -42,3 +42,6 @@ js/*.local.js
 
 # 성인 플레이버 팩 — 별도 프라이빗 저장소 (여기에는 절대 올리지 않는다)
 nsfw-pack/
+
+# 🗒️ 실험 중 쌓이는 미구현 효과 장부 (DECISIONS #192) — 커밋해서 함께 본다
+!_verify/effect-requests.json
