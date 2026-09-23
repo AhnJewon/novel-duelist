@@ -3017,6 +3017,127 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// 🧬 진화·융합으로 선 몸도 **등장 효과**를 낸다 (DECISIONS #254)
+// ------------------------------------------------------------
+// 유저 신고: "진화로 소환되는 애는 등장시 효과 적용 안되는 것 같은데?"
+// 실측: `evolveMinion`·`fusionSummonFromHand`가 몸만 바꿔 끼우고 함성을 안 태웠다.
+//       손에서 낼 때(`playCardFor`)만 함성이 돌았다 — 입구 셋 중 하나만.
+// ============================================================
+async function suiteEntryEffects() {
+  const S = '등장 효과';
+  const 유닛 = (name, extra = {}) => ({
+    id: name, name, cardType: 'unit', cost: extra.cost || 1, element: 'fire', rarity: 'common',
+    attack: extra.attack || 3, defense: 0, hp: extra.hp || 10, skills: [{ name: `${name} 함성` }], ...extra
+  });
+  const 놓기 = (side, c) => {
+    const e = { ...c, maxHp: c.hp, currentHp: c.hp, canAttack: true, summonedTurn: -99, statuses: {} };
+    side.minions.push(e);
+    return e;
+  };
+  const 판 = () => {
+    resetBoard({ playerMana: 10 });
+    const s = BE.__test.sides();
+    s.player.minions = []; s.player.deck = []; s.player.hand = [];
+    s.boss.minions = []; s.boss.deck = [];
+    return s;
+  };
+  // 🎯 함성 = 상대 본체에 7 — 판이 비어 있으니 본체로 간다. 값이 곧 증거다.
+  const 함성7 = [{ name: '등장 일격', damage: 7, targetSide: 'foe', targetScope: 'single', targetCount: 1 }];
+
+  // ① 진화 (직접 호출 — 효과·연계·자동 진화가 모두 이 함수를 지난다)
+  {
+    const s = 판();
+    const 애벌레 = 놓기(s.player, 유닛('애벌레', { evolvesTo: '나비' }));
+    s.player.deck = [유닛('나비', { cost: 4, attack: 9, hp: 20, skills: 함성7 })];
+    const 전 = s.boss.hp;
+    const r = BE.evolveMinion(s.player, 애벌레);
+    check(S, '전제: 진화했다', !!r && s.player.minions[0] && s.player.minions[0].name === '나비');
+    check(S, '진화형의 등장 효과가 발동한다 (본체 -7)', s.boss.hp === 전 - 7, `${전} → ${s.boss.hp}`);
+    // 로그 순서 — 진화 줄이 등장 효과 줄보다 먼저여야 읽힌다
+    const 줄 = [...document.querySelectorAll('#battle-logs > div')].map(d => d.innerText);
+    const i진화 = 줄.findIndex(l => l.includes('나비') && l.includes('진화'));
+    const i함성 = 줄.findIndex(l => l.includes('진화 등장'));
+    check(S, '로그 순서: 진화 → 등장 효과', i진화 >= 0 && i함성 > i진화, `진화 ${i진화} / 함성 ${i함성}`);
+  }
+
+  // ② 턴 시작 자동 진화 (#179) — 같은 몸, 같은 효과
+  {
+    const s = 판();
+    놓기(s.player, 유닛('애벌레', { evolvesTo: '나비', evolveCondition: 'always' }));
+    s.player.deck = [유닛('나비', { cost: 4, attack: 9, hp: 20, skills: 함성7 }), 유닛('드로우용')];
+    const 전 = s.boss.hp;
+    BE.__test.startTurn('player');
+    check(S, '자동 진화도 등장 효과를 낸다', s.player.minions.some(m => m.name === '나비') && s.boss.hp === 전 - 7,
+      `hp ${전} → ${s.boss.hp} · ${s.player.minions.map(m => m.name)}`);
+  }
+
+  // ③ 융합 마법 (#180) — 손패의 합체체를 전장+손패 재료로
+  {
+    const s = 판();
+    놓기(s.player, 유닛('재료A'));
+    const 합체체 = 유닛('합체용', { cost: 5, attack: 12, hp: 25, fusionMaterials: ['재료A', '재료B'], skills: 함성7 });
+    s.player.hand = [합체체, 유닛('재료B')];
+    const 전 = s.boss.hp;
+    const got = BE.fusionSummonFromHand(s.player);
+    check(S, '전제: 융합했다', !!got && s.player.minions.some(m => m.name === '합체용'));
+    check(S, '융합체도 등장 효과를 낸다', s.boss.hp === 전 - 7, `${전} → ${s.boss.hp}`);
+  }
+
+  // ④ 🚧 연쇄 가드 — 진화형의 함성이 또 진화를 부르면 한 단계만 (덱이 통째로 안 빠진다)
+  {
+    const s = 판();
+    const 알 = 놓기(s.player, 유닛('알', { evolvesTo: '새끼' }));
+    놓기(s.player, 유닛('다른알', { evolvesTo: '성체' }));
+    s.player.deck = [
+      유닛('성체', { cost: 6, skills: [{ name: '성체 함성', evolve: 1, targetSide: 'self' }] }),
+      유닛('새끼', { cost: 3, skills: [{ name: '새끼 함성', evolve: 1, targetSide: 'self' }] })
+    ];
+    let 던짐 = null;
+    try { BE.evolveMinion(s.player, 알); } catch (e) { 던짐 = e; }
+    check(S, '연쇄 진화가 판을 멈추지 않는다', !던짐, String(던짐));
+    // 1단계: 알→새끼(함성: 다른알→성체), 2단계: 성체의 함성은 연쇄라 건너뛴다 — 덱이 안 비어도 멈춘다
+    const 줄 = [...document.querySelectorAll('#battle-logs > div')].map(d => d.innerText).join(' | ');
+    check(S, '연쇄 등장 효과는 한 단계에서 멈추고 그렇게 말한다', /연쇄/.test(줄), 줄.slice(-200));
+  }
+
+  // ④-b 🎯 물을 수 없는 자리의 기본 대상 — 적 소환수가 서 있으면 그쪽이다
+  //    🐛 유저 실카드 [공허의 마도사]: "적 1체에게 14 피해"가 적 소환수를 두고 보스 본체로 갔다
+  {
+    const s = 판();
+    const 애벌레 = 놓기(s.player, 유닛('애벌레', { evolvesTo: '나비' }));
+    const 적 = 놓기(s.boss, 유닛('서있는적', { hp: 40 }));
+    s.player.deck = [유닛('나비', { cost: 4, skills: 함성7 })];
+    const 본체전 = s.boss.hp;
+    BE.evolveMinion(s.player, 애벌레);
+    check(S, '적 소환수가 있으면 등장 효과의 "적 1체"는 그 소환수다',
+      적.currentHp === 40 - 7 && s.boss.hp === 본체전, `적 ${적.currentHp} / 본체 ${본체전}→${s.boss.hp}`);
+  }
+
+  // ⑤ 음성 통제 — 손에서 낼 때는 **한 번만** (두 번 태우면 안 된다)
+  {
+    const s = 판();
+    const c = 유닛('일반병', { cost: 1, skills: 함성7 });
+    s.player.hand = [c];
+    const 전 = s.boss.hp;
+    BE.playCardFor(s.player, c, {});
+    check(S, '손에서 낸 소환수의 함성은 한 번만 (-7, -14 아님)', s.boss.hp === 전 - 7, `${전} → ${s.boss.hp}`);
+  }
+
+  // ⑥ 음성 통제 — "다음 카드 2연속" 버프는 진화가 먹지 않는다 (진화는 카드를 낸 게 아니다)
+  {
+    const s = 판();
+    const 애벌레 = 놓기(s.player, 유닛('애벌레', { evolvesTo: '나비' }));
+    s.player.deck = [유닛('나비', { cost: 4, skills: 함성7 })];
+    s.player.buffs.doubleCast = true;
+    const 전 = s.boss.hp;
+    BE.evolveMinion(s.player, 애벌레);
+    check(S, '진화 등장 효과는 더블캐스트를 소모하지 않는다',
+      s.player.buffs.doubleCast === true && s.boss.hp === 전 - 7, `dc=${s.player.buffs.doubleCast} hp ${전}→${s.boss.hp}`);
+  }
+  resetBoard({});
+}
+
+// ============================================================
 // 🩹 상태 표시 — 무엇이 어디에 걸렸는지 화면·로그가 사실대로 말한다 (DECISIONS #253)
 // ------------------------------------------------------------
 // 유저 신고: "색채 쪽 여전히 보스 쪽에 카드군 취약이 걸리는 것 같은데?" +
@@ -8132,7 +8253,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]

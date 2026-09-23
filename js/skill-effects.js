@@ -555,11 +555,11 @@ export function applyPlayerSkillEffects(skill, ctx, opts = {}) {
     const 고름 = 지정.length > 0 ? 지정 : [...후보].sort((a, b) => (a.cost || 0) - (b.cost || 0));
     let 횟수 = 0;
     for (const base of 고름.slice(0, Math.max(1, skill.evolve))) {
-      const r = helpers.evolve(base, { name: skill.evolveInto || null });
+      // 🧬 진화 로그·등장 효과는 엔진의 `evolveMinion`이 한 곳에서 한다 (DECISIONS #254).
+      //    여기서 찍으면 등장 효과 줄이 "진화!" 줄보다 먼저 나온다.
+      const r = helpers.evolve(base, { name: skill.evolveInto || null, source: `[${cardName}]` });
       if (!r) continue;
       횟수++;
-      addBattleLog(`<span class="text-emerald-300 font-black">🧬 [${cardName}] ➔ [${escapeHtml(r.from.name)}]이(가) `
-        + `<b>[${escapeHtml(r.to.name)}]</b>(으)로 진화! (이번 턴에는 공격하지 못합니다)</span>`);
     }
     // 🔇 조용히 불발하면 "효과가 고장났다"로 보인다 — 덱에 진화형이 없다는 것을 말해 준다
     if (횟수 === 0) {

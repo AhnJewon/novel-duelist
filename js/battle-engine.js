@@ -1382,9 +1382,16 @@ function makeFieldEntity(side, card) {
  *    안 그러면 "갓 소환 → 즉시 진화 → 즉시 공격"으로 소환 후유증이 통째로 무효가 된다.
  * ⚠️ 필드(건축물)는 진화하지 않는다 — 개체가 아니라 배경이다 (규칙 241).
  *
- * @returns {{from, to}|null} 못 하면 null (호출부가 이유를 로그로 남긴다)
+ * @param opts.source 로그 앞머리 — 누가 진화시켰나 (`[카드명]` · `[카드군 진화]` · `조건 달성`)
+ * @returns {{from, to}|null} 못 하면 null (불발 사유는 호출부가 로그로 남긴다)
+ *
+ * 🧬 **진화한 몸도 등장 효과를 낸다** (DECISIONS #254).
+ *    🐛 예전엔 몸만 바꿔 끼우고 함성을 안 태웠다 — 손에서 낼 때(`playCardFor`)만 돌았다
+ *       (유저 신고: *"진화로 소환되는 애는 등장시 효과 적용 안되는 것 같은데?"*).
+ *    ⚠️ **진화 로그도 여기 한 곳에서** 찍는다. 호출부(효과·연계·자동 진화) 셋이 각자 찍던
+ *       시절에는 등장 효과를 여기서 태우면 함성 줄이 "진화했다" 줄보다 **먼저** 나왔다.
  */
-export function evolveMinion(side, base, { name = null } = {}) {
+export function evolveMinion(side, base, { name = null, source = '' } = {}) {
   if (!side || !base || isStructureEntity(base) || base.currentHp <= 0) return null;
   const at = (side.minions || []).indexOf(base);
   if (at < 0) return null;
@@ -1415,7 +1422,67 @@ export function evolveMinion(side, base, { name = null } = {}) {
   deck.splice(idx, 1);
   const evolved = makeFieldEntity(side, target);
   side.minions.splice(at, 1, evolved);
+  addBattleLog(`<span class="text-emerald-300 font-black">🧬 ${source ? `${source} ➔ ` : ''}[${escapeHtml(base.name)}]이(가) `
+    + `<b>[${escapeHtml(evolved.name)}]</b>(으)로 진화! (이번 턴에는 공격하지 못합니다)</span>`);
+  audio.playSummon();
+  announceEntry(side, evolved, '진화 등장');
   return { from: base, to: evolved };
+}
+
+/**
+ * ✨ **새로 전장에 선 몸의 등장 효과** — 손에서 낸 것이 아닌 입구 공용 (DECISIONS #254).
+ *
+ * 손에서 낼 때는 `playCardFor`가 `castSkill(… '전투의 함성')`을 태운다. 진화·융합은 그 길을
+ * 안 지나서 함성이 통째로 빠져 있었다 — 입구가 셋인데 한 곳만 태우던 모양(규칙 120·250과 같은 사정).
+ *
+ * ⚠️ `castSkill`을 부르지 않는다 — 그건 "다음 카드 2연속"(`doubleCast`) 버프를 소모하는데,
+ *    진화·융합은 **카드를 낸 것이 아니다.** 효과 해석기를 직접 부른다.
+ * ⚠️ 대상은 기본 규칙으로 고른다(`picked` 없음) — 턴 시작 자동 진화에는 대상을 물을 틈이 없고,
+ *    PvP 양 클라이언트가 같은 기본값을 내야 락스텝이 맞는다.
+ * 🚧 **연쇄는 한 단계만.** 진화형의 함성이 또 진화를 부르면 덱의 진화형이 한 턴에 통째로
+ *    빠질 수 있다 — 두 번째부터는 건너뛰고 그렇게 말한다(규칙 196·226).
+ */
+let _entryDepth = 0;
+function announceEntry(side, entity, label) {
+  const skill = entity && ((entity.skills && entity.skills[0]) || entity.skill);
+  if (!skill || skill.isVanilla) return;
+  if (_entryDepth > 0) {
+    addBattleLog(`<span class="text-slate-400">✨ [${escapeHtml(entity.name)}]의 등장 효과는 연쇄 중이라 건너뜁니다 `
+      + `(등장 효과는 한 단계만 이어집니다).</span>`);
+    return;
+  }
+  _entryDepth++;
+  try {
+    const game = viewFor(side);
+    applyPlayerSkillEffects(skill, { card: entity, game, helpers: helpersFor(side) },
+      { sourceLabel: label, allowAoe: false, picked: defaultEntryTargets(game, skill) });
+  } finally {
+    _entryDepth--;
+  }
+}
+
+/**
+ * 🎯 물을 수 없는 자리의 **기본 대상** — 적 소환수 먼저, 없으면 본체 (DECISIONS #254).
+ *
+ * 🐛 대상을 안 넘기면 "적 1체에게 14 피해"가 **적 소환수를 두고 본체로** 갔다(유저 실카드
+ *    [공허의 마도사] 실측: 보스 방어막에 10 먹히고 4). 봇의 `chooseTargets`·실측기와 같은 정책이다 —
+ *    "적 1체"는 전장의 적을 먼저 가리키는 것이 자연스럽고, 판이 비었을 때만 본체다.
+ * ⚠️ 무작위를 쓰지 않는다 — 양 클라이언트가 같은 답을 내야 한다(금지사항 5).
+ * ⚠️ 건축물은 맨 뒤다 — 방어막을 두른 벽보다 본체가 먼저다(#245).
+ */
+function defaultEntryTargets(game, skill) {
+  if (!needsTargetPick(skill)) return null;
+  const spec = readTargetSpec(skill);
+  if (spec.scope === 'all' || spec.scope === 'random') return null;   // 효과가 스스로 정한다
+  const keys = collectTargetKeys(game, spec);
+  if (keys.length === 0) return null;
+  const need = spec.scope === 'multi' ? Math.max(1, spec.count || 1) : 1;
+  if (spec.side !== 'foe') return keys.slice(0, need);
+  const 적 = (k) => (game.bossMinions || [])[parseInt(k.split(':')[1], 10)];
+  const 유닛 = keys.filter(k => k.startsWith('foe:') && !isStructureEntity(적(k)));
+  const 본체 = keys.filter(k => k === 'face');
+  const 벽 = keys.filter(k => k.startsWith('foe:') && isStructureEntity(적(k)));
+  return [...유닛, ...본체, ...벽].slice(0, need);
 }
 
 /**
@@ -1468,10 +1535,13 @@ export function fusionSummonFromHand(side) {
       if (hIdx >= 0) { 치운것.push(side.hand[hIdx].name); side.hand.splice(hIdx, 1); }
     }
     side.hand = side.hand.filter(c => c !== cand);
-    side.minions.push(makeFieldEntity(side, cand));
+    const 합체체 = makeFieldEntity(side, cand);
+    side.minions.push(합체체);
     addBattleLog(`<span class="text-fuchsia-300 font-black">🔩 융합 — [${escapeHtml(치운것.join(' + '))}] ➔ `
       + `<b>[${escapeHtml(cand.name)}]</b> (이번 턴에는 공격하지 못합니다)</span>`);
     audio.playSummon();
+    // ✨ 융합체도 새로 선 몸이다 — 등장 효과를 낸다 (DECISIONS #254). 진화와 같은 관문.
+    announceEntry(side, 합체체, '합체 등장');
     return cand;
   }
   return null;
@@ -1496,11 +1566,9 @@ function tryAutoEvolve(side) {
     try { passed = checkTrigger({ comboTrigger: m.evolveCondition }, ctx).passed; }
     catch (e) { passed = false; }   // 조건이 못 읽는 값이어도 판을 멈추지 않는다
     if (!passed) continue;
-    const r = evolveMinion(side, m);
+    // 🧬 로그·효과음·등장 효과는 `evolveMinion`이 한다 (DECISIONS #254) — 여기서 또 찍으면 두 줄이 된다
+    const r = evolveMinion(side, m, { source: '⏳ 조건 달성' });
     if (!r) continue;               // 덱에 진화형이 없으면 다음 후보로
-    addBattleLog(`<span class="text-emerald-300 font-black">🧬 [${escapeHtml(r.from.name)}]이(가) 조건을 채워 `
-      + `<b>[${escapeHtml(r.to.name)}]</b>(으)로 진화했습니다!</span>`);
-    audio.playSummon();
     return r;                       // ⚠️ 한 턴에 하나
   }
   return null;

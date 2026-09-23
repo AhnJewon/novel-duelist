@@ -970,11 +970,9 @@ export const ARCHETYPE_COMBO_ACTIONS = {
         .filter(m => m && m.currentHp > 0 && m.cardType !== 'structure' && belongsToTheme(m, theme))
         .sort((a, b) => (a.cost || 0) - (b.cost || 0));
       for (const base of mine) {
-        const r = evolve(base);
+        // 🧬 진화 로그·효과음·등장 효과는 엔진의 `evolveMinion`이 한 곳에서 한다 (DECISIONS #254).
+        const r = evolve(base, { source: `⚜️ [${escapeHtml(who(theme, helpers))} 진화]` });
         if (!r) continue;   // 그 몸의 진화형이 덱에 없으면 다음 후보로
-        audio.playSummon();
-        addBattleLog(comboLog('emerald', `🧬 [${escapeHtml(who(theme, helpers))} 진화]`,
-          `[${escapeHtml(r.from.name)}]이(가) <b>[${escapeHtml(r.to.name)}]</b>(으)로 진화했습니다 — 이번 턴에는 공격하지 못합니다.`));
         return { name: `${theme.name} 진화`, triggered: true };
       }
       return null;   // 덱에 진화형이 하나도 없으면 불발 (덱을 그렇게 짜야 값을 한다)
