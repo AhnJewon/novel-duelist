@@ -17,7 +17,7 @@ import { CYCLE_STATUSES, BENEFICIAL_STATUSES, sanitizeAndClampCardData,
          RARITY_STYLE, RARITY_BALANCE_CAPS, ELEMENT_CONFIG, CARD_TYPES } from './config.js';   // ⚙️ 정체 축 표 (DECISIONS #244)
 import { STATUS_EFFECTS } from './status-effects.js';
 import { escapeHtml } from './dom-utils.js';
-import { markUserEdits, rememberOriginalName } from './card-user-edits.js';   // ✏️ 고친 항목을 기록 (DECISIONS #138)
+import { markUserEdits, rememberOriginalName, readSkillName, writeSkillName } from './card-user-edits.js';   // ✏️ 고친 항목을 기록 (DECISIONS #138)
 // 🖼️ 모드별 일러스트 — 크롭 모달은 **지금 모드의 변형**을 편집한다 (DECISIONS #143)
 import { cardImage, cardCrop, readArt, writeArt, activeArtVariant, describeActiveVariant, DEFAULT_CROP } from './card-art.js';
 
@@ -129,6 +129,16 @@ export function openCardCropModal(card) {
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
   setVal('crop-card-name-input', card.name);
   setVal('crop-card-title-input', card.title);
+  // ⚔️ 효과명 (DECISIONS #257) — 바닐라는 효과가 없는 것이 정의라 이름을 달 자리가 없다 (규칙 191)
+  {
+    const el = document.getElementById('crop-card-skill-name-input');
+    if (el) {
+      const 없음 = !!card.isVanilla || !((card.skills && card.skills[0]) || card.skill);
+      el.value = 없음 ? '' : readSkillName(card);
+      el.disabled = 없음;
+      el.placeholder = 없음 ? '효과명 — 바닐라 카드는 효과가 없어 이름도 없습니다' : '효과명 (⚔️ 뒤에 뜨는 이름)';
+    }
+  }
   setVal('crop-card-flavor-input', (card.skill && card.skill.flavorText) || (card.skills && card.skills[0] && card.skills[0].flavorText) || '');
   fillRaceRoleSelects(card);   // 🧬 종족·역할 (DECISIONS #131)
   paintReferenceNote();        // 🎨 레퍼런스 토글·안내 (DECISIONS #145)
@@ -467,6 +477,12 @@ function readCardInfoEdits(card) {
   const changes = {};
   if (name && name !== card.name) changes.name = name;
   if (title !== null && title !== (card.title || '')) changes.title = title;
+  // ⚔️ 효과명 — 비우면 안 바꾼다(빈 이름표는 카드에 ⚔️만 남긴다). 잠긴 칸(바닐라)은 읽지 않는다
+  const skillNameEl = document.getElementById('crop-card-skill-name-input');
+  if (skillNameEl && !skillNameEl.disabled) {
+    const skillName = skillNameEl.value.trim();
+    if (skillName && skillName !== readSkillName(card)) changes.skillName = skillName;
+  }
   const curFlavor = (card.skill && card.skill.flavorText) || '';
   if (flavor !== null && flavor !== curFlavor) changes.flavorText = flavor;
 
@@ -541,6 +557,7 @@ function applyCardInfoEdits(card, changes) {
   if (changes.name) rememberOriginalName(card, changes.name);
   if (changes.name) card.name = changes.name;
   if (changes.title !== undefined) card.title = changes.title;
+  if (changes.skillName) writeSkillName(card, changes.skillName);   // ⚔️ skill·skills[0] 함께 (규칙 62)
   if (changes.flavorText !== undefined) {
     if (card.skill) card.skill.flavorText = changes.flavorText;
     if (Array.isArray(card.skills) && card.skills[0]) card.skills[0].flavorText = changes.flavorText;
@@ -990,3 +1007,6 @@ export function downloadOriginalArt() {
   link.click();
   document.body.removeChild(link);
 }
+
+/** 🧪 하네스가 편집 칸 읽기·반영을 저장 없이 잰다 (규칙 122 — 저장 경로를 태우지 않는다) */
+export const __test = { readCardInfoEdits, applyCardInfoEdits };

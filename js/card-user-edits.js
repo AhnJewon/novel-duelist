@@ -18,7 +18,7 @@
 
 /** 유저가 고칠 수 있는 카드 항목. 크롭 모달(card-cropper.js)의 편집 칸과 한 쌍이다. */
 // ⚙️ 정체 축(등급·속성·타입·소속)과 스탯도 유저가 고칠 수 있다 (DECISIONS #244).
-export const USER_EDITABLE_CARD_FIELDS = ['name', 'title', 'flavorText', 'races', 'sex', 'hostImmune',
+export const USER_EDITABLE_CARD_FIELDS = ['name', 'title', 'skillName', 'flavorText', 'races', 'sex', 'hostImmune',
   'rarity', 'element', 'cardType', 'themeId', 'cost', 'attack', 'defense', 'hp'];
 
 /** 플레이버는 스킬 안에 산다 — 읽는 자리를 한 곳으로 모은다 */
@@ -32,6 +32,23 @@ export function writeFlavorText(card, text) {
   if (!card) return;
   if (card.skill) card.skill.flavorText = text;
   if (Array.isArray(card.skills) && card.skills[0]) card.skills[0].flavorText = text;
+}
+
+/**
+ * ⚔️ 효과명도 스킬 안에 산다 (DECISIONS #257) — 플레이버와 같은 짝으로 읽고 쓴다.
+ * 이름표일 뿐 성능과 무관하다: 엔진은 `skill.name`을 로그·표시에만 쓴다.
+ * ⚠️ `skill`과 `skills[0]`을 **함께** 쓴다 (규칙 62) — 엔진은 `skills[0]`을, 옛 경로는 `skill`을 읽는다.
+ */
+export function readSkillName(card) {
+  if (!card) return '';
+  const s = (card.skills && card.skills[0]) || card.skill || null;
+  return (s && s.name) || '';
+}
+
+export function writeSkillName(card, text) {
+  if (!card) return;
+  if (card.skill && typeof card.skill === 'object') card.skill.name = text;
+  if (Array.isArray(card.skills) && card.skills[0]) card.skills[0].name = text;
 }
 
 /**
@@ -80,6 +97,7 @@ export function captureUserEdits(card) {
   for (const f of USER_EDITABLE_CARD_FIELDS) {
     if (!isUserEdited(card, f)) continue;
     if (f === 'flavorText') snap[f] = readFlavorText(card);
+    else if (f === 'skillName') snap[f] = readSkillName(card);
     else if (f === 'races') snap[f] = Array.isArray(card.races) ? card.races.slice() : [];
     else snap[f] = card[f];
   }
@@ -91,6 +109,7 @@ export function applyUserEdits(card, snap) {
   if (!card || !snap) return card;
   for (const f of Object.keys(snap)) {
     if (f === 'flavorText') writeFlavorText(card, snap[f]);
+    else if (f === 'skillName') writeSkillName(card, snap[f]);
     else if (f === 'races') card.races = Array.isArray(snap[f]) ? snap[f].slice() : [];
     else if (snap[f] === undefined) delete card[f];
     else card[f] = snap[f];

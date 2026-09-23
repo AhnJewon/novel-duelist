@@ -3017,6 +3017,64 @@ async function suitePvpInit() {
 //    스텝 강화(+4 / 만석 +3)는 영구 중첩이라 10턴에 +7~12가 됐다. 둘 다 #87 기준선에 없던 힘이다.
 // ============================================================
 // ============================================================
+// ⚔️ 효과명 편집 — 크롭 모달에서 효과 이름표를 고친다 (DECISIONS #257)
+// ------------------------------------------------------------
+// 유저 요청: "크롭 모달에서 효과명도 수정 가능하게 해줘"
+// 이름표일 뿐 효과(규칙 텍스트)는 열지 않는다(규칙 329). 고친 것은 기록해야 기본 카드 새로고침이
+// 안 지운다(규칙 176) — 새로고침은 스킬을 정의로 통째로 갈아 끼운다.
+// ============================================================
+async function suiteSkillNameEdit() {
+  const S = '효과명 편집';
+  check(S, '효과명이 유저 편집 항목에 있다 (없으면 마이그레이션이 조용히 초기화한다)',
+    Array.isArray(CUE.USER_EDITABLE_CARD_FIELDS) && CUE.USER_EDITABLE_CARD_FIELDS.includes('skillName'));
+
+  // ① 기본 카드 새로고침이 유저가 고친 효과명을 지키는가
+  const def = (STARTERS || []).find(c => c.skills && c.skills[0] && c.skills[0].name);
+  check(S, '전제: 효과명이 있는 기본 카드가 있다', !!def);
+  if (def && typeof ST.refreshStarterCards === 'function') {
+    const c = JSON.parse(JSON.stringify(def));
+    c.skills[0].name = '내가 지은 효과명';
+    if (c.skill) c.skill.name = '내가 지은 효과명';
+    c.cost = (def.cost || 1) + 3;                       // 새로고침을 유발한다
+    CUE.markUserEdits(c, { skillName: 1 });
+    ST.refreshStarterCards([c]);
+    check(S, '기본 카드 새로고침 뒤에도 고친 효과명이 남는다',
+      c.skills[0].name === '내가 지은 효과명' && c.cost === def.cost, `${c.skills[0].name} / cost ${c.cost}`);
+  }
+
+  // ② 모달 — 칸을 채우고, 읽고, skill·skills[0]에 함께 쓴다 (저장 경로는 타지 않는다)
+  const T = CC2.__test || {};
+  const el = document.getElementById('crop-card-skill-name-input');
+  check(S, '크롭 모달에 효과명 칸이 있다', !!el);
+  check(S, '크롭 모달의 읽기·반영 함수가 노출된다', typeof T.readCardInfoEdits === 'function' && typeof T.applyCardInfoEdits === 'function');
+  if (el && typeof T.readCardInfoEdits === 'function') {
+    const 카드 = card({ name: '효과명 검증', skills: [{ name: '옛 효과명', damage: 5 }], skill: { name: '옛 효과명', damage: 5 } });
+    try {
+      CC2.openCardCropModal(카드);
+      check(S, '칸이 지금 효과명으로 채워진다', el.value === '옛 효과명' && !el.disabled, `${el.value} / disabled=${el.disabled}`);
+      el.value = '  새 효과명  ';
+      const ch = T.readCardInfoEdits(카드);
+      check(S, '읽기: 바뀐 효과명을 변경으로 잡는다 (앞뒤 공백 제거)', ch.skillName === '새 효과명', JSON.stringify(ch));
+      T.applyCardInfoEdits(카드, ch);
+      check(S, '반영: skill과 skills[0]에 함께 쓴다 (규칙 62)',
+        카드.skills[0].name === '새 효과명' && 카드.skill.name === '새 효과명', `${카드.skills[0].name} / ${카드.skill.name}`);
+      check(S, '반영: 고쳤다는 기록이 남는다', CUE.isUserEdited(카드, 'skillName'));
+      check(S, '반영: 효과 수치는 그대로다', 카드.skills[0].damage === 5);
+      el.value = '';
+      check(S, '비운 칸은 효과명을 지우지 않는다', !('skillName' in T.readCardInfoEdits(카드)));
+
+      const 바닐라 = card({ name: '바닐라 검증', isVanilla: true, skills: [{ name: '' }] });
+      CC2.openCardCropModal(바닐라);
+      check(S, '바닐라 카드는 효과명 칸이 잠긴다 (효과가 없는 것이 정의 — 규칙 191)', el.disabled === true);
+      el.value = '몰래 넣은 이름';
+      check(S, '잠긴 칸은 읽지 않는다', !('skillName' in T.readCardInfoEdits(바닐라)));
+    } finally {
+      if (typeof CC2.closeCardCropModal === 'function') CC2.closeCardCropModal();
+    }
+  }
+}
+
+// ============================================================
 // 💫 상태이상 목록 — 카드군은 상태이상을 여럿 다룰 수 있다 (DECISIONS #256)
 // ------------------------------------------------------------
 // 유저 질문: "상태 이상 칸이 왜 하나야? 여러 개여야 하는 거 아니야?" / "뇌염이면 감전 + 화상 아님?"
@@ -8418,7 +8476,7 @@ async function runAllSuites({ only = null } = {}) {
     ['건축물', suiteStructures], ['시전 규칙', suitePlayRules],
     ['시전 통합', suitePlayCard], ['진영 대칭', suiteSides], ['본체 피해', suiteFaceDamage],
     ['공격 대칭', suiteAttackSymmetry], ['전투 반격', suiteRetaliation], ['시전 대칭', suiteCastSymmetry], ['봇 컨트롤러', suiteBotController],
-    ['대전 초기화', suitePvpInit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
+    ['대전 초기화', suitePvpInit], ['효과명 편집', suiteSkillNameEdit], ['상태이상 목록', suiteThemeStatuses], ['카드군 모달', suiteArchetypeModal], ['등장 효과', suiteEntryEffects], ['상태 표시', suiteStatusDisplay], ['보스 덱', suiteBossDeck], ['보스 카드 예산', suiteBossBudget], ['약화·연쇄', suiteWeakenChain], ['손패 하한', suiteDryHandFloor], ['취약 대상', suiteVulnerableTargeting], ['속성 변경', suiteElementShift], ['카드 가시', suiteCardThorns], ['충전 경제', suiteChargeEconomy], ['방어막 경제', suiteShieldEconomy], ['다중 연계', suiteMultiCombo], ['카드 정체 수정', suiteCardIdentityEdit], ['종족', suiteRaces], ['종족 게이트', suiteRaceGate], ['기본 카드', suiteStarterCards], ['보관함', suiteCollection], ['저장소 무결성', suiteStorageIntegrity], ['부팅 정산', suiteRebalanceIdempotent], ['부팅 내구성', suiteBootResilience], ['화면 배선', suiteDomWiring], ['긴 작업 가드', suiteLongRunGuards], ['프롬프트 칸 읽기', suitePromptFieldsRead], ['연성소 지정 우선', suiteForgeOverridesWin], ['전투 구멍', suiteCombatGaps], ['설정 보존', suiteNoSilentOverwrite], ['개발 서버', suiteDevServerExposure], ['저장 경로', suiteSavePath], ['보스 부하 예산', suiteBossAddBudget], ['전송 정합', suiteWireFidelity], ['피해 파이프', suiteDamagePipeline], ['재진입', suiteReentry], ['LLM 왕복', suiteLlmRoundTrips], ['이스케이프', suiteHtmlEscaping], ['프롬프트 enum', suitePromptEnumsDerived], ['유령 코드', suiteGhostCode], ['렌더 절약', suiteRenderThrottle], ['자유 변수', suiteFreeVariables], ['바닐라 표시', suiteVanillaDisplay], ['활성 비용', suiteActivationCost], ['LLM 제공자', suiteLlmProviders], ['성별', suiteCardSex], ['성별 문구', suiteSexWording], ['모드별 그림', suiteCardArt], ['이미지 프롬프트', suiteImagePrompt], ['이름 정합', suiteNameCoherence], ['역할·인원', suiteRoleAndCount], ['사이클 역할', suiteCycleRoles], ['사이클', suiteStatusCycles], ['매혹·버프사이클', suiteCharmAndBuffCycle], ['이로운 효과 배선', suiteBeneficialRouting],
     ['보스 턴', suiteBossTurn], ['턴 사이클', suiteTurnCycle],
     ['PvP 거울', suitePvpMirror], ['함정 통합', suiteTrapIntegration],
     ['키워드 표시', suiteKeywordDisplay], ['프롬프트 명세', suiteImagePromptSpec], ['카드팩 추첨', suitePackRoll], ['건축물', suiteStructureField], ['진화·변신', suiteEvolve], ['효과 요청 장부', suiteEffectRequests], ['모듈 계약', suiteModuleContracts], ['음성 통제', suiteNegativeControl]
