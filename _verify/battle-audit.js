@@ -9705,7 +9705,7 @@ const MODULE_FILES = ('activation-cost,ai-service,archetype-combos,archetype-ide
   + 'cycle-roles,dan-tag-gen,data,deck-builder,dom-utils,effect-requests,effect-targets,embedding-service,gcp-auth,'
   + 'image-prompt-ui,image-prompt,keyword-service,korean-grammar,llm-providers,local-flavor,main,player-profile,'
   + 'profile-ui,pvp-battle,pvp-session,pvp-transport,pvp-ui,race-service,races,rng,skill-effects,status-cycles,'
-  + 'status-effects,storage,tag-slm,targeting,trap-system,ui').split(',').map(n => n + '.js');
+  + 'status-effects,storage,tag-slm,targeting,trap-system,ui,unity-export').split(',').map(n => n + '.js');
 
 // 11-d. 건축물 = 필드 (DECISIONS #172)
 // 유저 지적: *"건축물에도 종족이 붙는데 안붙어야 되는거 아님?"* — 맞다. 규칙 190이 이미

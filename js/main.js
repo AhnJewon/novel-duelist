@@ -8,6 +8,7 @@ import { loadBosses, openBossForgeModal, closeBossForgeModal, generateBossWithLL
 import { initBattle, playCard, attackWithMinion, playerEndTurn, changeBoss, restartBattle, renderBattleUI, clearBattleLogs } from './battle-engine.js';
 import { updateForgePromptPreview, shuffleConceptInput, addTag, clearForgePrompt, expandCurrentPromptWithDanTagGen, generatePromptWithLLM, generatePromptSmartRandom, generateAICard, generateMockCard, setForgeType } from './card-forge.js';
 import { renderGrimoire, filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt } from './deck-builder.js';
+import { exportForUnity } from './unity-export.js';
 import { renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype, setPackNewConcept } from './card-pack.js';
 import { switchTab, checkCustomModelInput, checkCustomLlmInput, openSettingsModal, closeSettingsModal, saveSettingsFromModal, syncReasoningSelects, onLlmProviderChange, refreshLlmModels } from './ui.js';
 import { checkOllamaOnline } from './ai-service.js';
@@ -32,7 +33,7 @@ Object.assign(window, {
   updateForgePromptPreview,   // 🔌 연성소 속성·종족·사이클역할 셀렉트 — 등급 셀렉트만 '_' 이름으로 동작했다 (#210)
   shuffleConceptInput, addTag, clearForgePrompt, expandCurrentPromptWithDanTagGen, generatePromptWithLLM, generatePromptSmartRandom, generateAICard, generateMockCard, setForgeType,
   renderPackShop, openBoosterPack, savePackCardsToCollection, addPackCardsToActiveDeck, onPackResolutionChange, setPackArchetype,
-  filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt,
+  filterCollection, filterType, filterTheme, searchCollection, filterRarity, filterCost, filterEffect, filterTrapTrigger, filterRace, filterDeckStatus, sortCollection, resetGrimoireFilters, addToActiveDeck, removeFromActiveDeck, clearActiveDeck, autoFillRecommendedDeck, exportDeckJson, importDeckJsonPrompt, resetStarterCardsPrompt, exportForUnity,
   openSettingsModal, closeSettingsModal, saveSettingsFromModal, checkCustomModelInput, checkCustomLlmInput, onLlmProviderChange, refreshLlmModels,
   openBossForgeModal, closeBossForgeModal, generateBossWithLLM, generateAIBoss, generateMockBoss, saveAndFightBoss,
   openCardCropModal, closeCardCropModal, onCropScaleChange, onCropXChange, onCropYChange, setCropPreset, saveCardCropSettings, downloadOriginalArt, uploadCardArt, onReferenceToggle, onReferenceStrengthChange, onReferenceFidelityChange, onReferenceTypeChange,

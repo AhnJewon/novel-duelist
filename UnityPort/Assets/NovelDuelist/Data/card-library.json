@@ -11,6 +11,7 @@
       ],
       "themeId": "theme_crimson_knights",
       "themeName": "홍련의 검사단",
+      "themeKeyword": "홍련",
       "rarity": "legendary",
       "cost": 4,
       "attack": 18,
@@ -30,7 +31,8 @@
         "targetScope": "single",
         "targetCount": 1,
         "damageTarget": "any"
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-2",
@@ -43,6 +45,7 @@
       ],
       "themeId": "theme_frost_coven",
       "themeName": "서리 마법결사",
+      "themeKeyword": "서리",
       "rarity": "epic",
       "cost": 3,
       "attack": 14,
@@ -62,7 +65,8 @@
         "targetScope": "single",
         "targetCount": 1,
         "damageTarget": "field"
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-3",
@@ -75,6 +79,7 @@
       ],
       "themeId": "theme_thunder_valkyrie",
       "themeName": "뇌제 발키리아",
+      "themeKeyword": "뇌제",
       "rarity": "rare",
       "cost": 5,
       "attack": 10,
@@ -90,8 +95,11 @@
           "value": 5
         },
         "targetSide": "foe",
-        "targetScope": "all"
-      }
+        "targetScope": "all",
+        "hpTarget": "body",
+        "isAoeSpell": true
+      },
+      "copies": 3
     },
     {
       "id": "starter-4",
@@ -104,6 +112,7 @@
       ],
       "themeId": "theme_sanctuary_priestess",
       "themeName": "성역의 수호사제",
+      "themeKeyword": "성역",
       "rarity": "rare",
       "cost": 3,
       "attack": 10,
@@ -118,7 +127,8 @@
         "targetSide": "self",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-5",
@@ -131,6 +141,7 @@
       ],
       "themeId": "theme_abyss_shadows",
       "themeName": "심연의 그림자단",
+      "themeKeyword": "심연",
       "rarity": "rare",
       "cost": 4,
       "attack": 10,
@@ -146,7 +157,8 @@
         "targetScope": "single",
         "targetCount": 1,
         "damageTarget": "any"
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-generic-1",
@@ -171,7 +183,8 @@
         "targetScope": "single",
         "targetCount": 1,
         "damageTarget": "any"
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-generic-4",
@@ -195,7 +208,8 @@
         "targetSide": "self",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-vanilla-1",
@@ -220,7 +234,8 @@
         "targetSide": "foe",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-common-1",
@@ -245,7 +260,8 @@
         "targetSide": "foe",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-common-2",
@@ -269,7 +285,8 @@
         "targetSide": "self",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-common-3",
@@ -279,6 +296,7 @@
       "element": "fire",
       "rarity": "common",
       "cost": 1,
+      "sex": "neuter",
       "skill": {
         "name": "불씨 튀기기",
         "description": "적 1체에게 12 피해.",
@@ -287,7 +305,8 @@
         "targetScope": "single",
         "targetCount": 1,
         "damageTarget": "any"
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-spell-1",
@@ -297,6 +316,7 @@
       "element": "fire",
       "rarity": "legendary",
       "cost": 5,
+      "sex": "neuter",
       "skill": {
         "name": "종말의 낙하",
         "description": "적 전체에게 20 피해 · 적 전체에게 화상 8 (2턴).",
@@ -308,8 +328,11 @@
         },
         "targetSide": "foe",
         "targetScope": "all",
-        "damageTarget": "any"
-      }
+        "damageTarget": "any",
+        "hpTarget": "body",
+        "isAoeSpell": true
+      },
+      "copies": 3
     },
     {
       "id": "starter-spell-2",
@@ -319,6 +342,7 @@
       "element": "holy",
       "rarity": "epic",
       "cost": 2,
+      "sex": "neuter",
       "skill": {
         "name": "시간의 도약",
         "description": "마나 +1 · 카드 1장 드로우.",
@@ -327,7 +351,8 @@
         "targetSide": "self",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-generic-2",
@@ -337,6 +362,7 @@
       "element": "water",
       "rarity": "rare",
       "cost": 1,
+      "sex": "neuter",
       "skill": {
         "name": "탐욕의 대가",
         "description": "카드 2장 드로우.",
@@ -344,7 +370,8 @@
         "targetSide": "self",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-generic-3",
@@ -354,6 +381,7 @@
       "element": "lightning",
       "rarity": "rare",
       "cost": 3,
+      "sex": "neuter",
       "skill": {
         "name": "결계 분쇄",
         "description": "방어막 관통 · 적 1체에게 부식 6 (2턴).",
@@ -366,7 +394,8 @@
         "targetSide": "foe",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-struct-1",
@@ -378,6 +407,7 @@
       "cost": 2,
       "defense": 4,
       "hp": 20,
+      "sex": "neuter",
       "skill": {
         "name": "마나 순환",
         "description": "매 턴 마나 +1.",
@@ -387,7 +417,8 @@
         "targetSide": "foe",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-struct-2",
@@ -399,6 +430,7 @@
       "cost": 2,
       "defense": 10,
       "hp": 34,
+      "sex": "neuter",
       "skill": {
         "name": "아이기스의 가호",
         "description": "턴 종료 시 본체 방어막 +6 · 이 카드가 전장에 있는 동안 모든 아군의 방어력 +2.",
@@ -412,7 +444,8 @@
         "targetSide": "foe",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     },
     {
       "id": "starter-trap-1",
@@ -422,6 +455,7 @@
       "element": "nature",
       "rarity": "rare",
       "cost": 1,
+      "sex": "neuter",
       "skill": {
         "name": "포자 살포",
         "description": "상대가 소환수를 낼 때: 적 1체에게 기생 3 (2턴).",
@@ -434,7 +468,8 @@
         "targetSide": "foe",
         "targetScope": "single",
         "targetCount": 1
-      }
+      },
+      "copies": 3
     }
   ],
   "starterDeck": [
@@ -745,7 +780,7 @@
         }
       ],
       "comboStatuses": [
-        "shock"
+        "burn"
       ],
       "comboScope": "archetype",
       "comboScaling": "flat"
@@ -773,7 +808,7 @@
         }
       ],
       "comboStatuses": [
-        "shock"
+        "freeze"
       ],
       "comboScope": "archetype",
       "comboScaling": "flat"
@@ -857,7 +892,7 @@
         }
       ],
       "comboStatuses": [
-        "shock"
+        "vulnerable"
       ],
       "comboScope": "archetype",
       "comboScaling": "flat"
@@ -885,14 +920,14 @@
         }
       ],
       "comboStatuses": [
-        "shock"
+        "symbiosis"
       ],
       "comboScope": "archetype",
       "comboScaling": "flat"
     },
     {
       "id": "theme_crystal_beasts",
-      "name": "보옥수 (Crystal Beasts)",
+      "name": "보옥수 Crystal Beasts",
       "element": "holy",
       "elements": [
         "holy",
@@ -925,7 +960,7 @@
     },
     {
       "id": "theme_elemental_heroes",
-      "name": "엘리멘틀 히어로 (Elemental Heroes)",
+      "name": "엘리멘틀 히어로 Elemental Heroes",
       "element": "fire",
       "elements": [
         "fire",

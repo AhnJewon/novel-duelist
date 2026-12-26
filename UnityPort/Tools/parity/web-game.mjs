@@ -24,14 +24,24 @@ globalThis.addEventListener = () => {};
 const js = (name) => import(new URL(`../../../js/${name}`, import.meta.url));
 
 export const engine = await js('battle-engine.js');
-export const { state } = await js('storage.js');
+const storage = await js('storage.js');
+export const { state } = storage;
 export const data = await js('data.js');
 export const { sanitizeAndClampCardData } = await js('config.js');
 export const { battleRng } = await js('rng.js');
-export const { readCardSex } = await js('card-sex.js');
 export const { collectTargetKeys, readTargetSpec, needsTargetPick } = await js('effect-targets.js');
 export const identity = await js('archetype-identity.js');
 export const combos = await js('archetype-combos.js');
-export const races = await js('races.js');
 export const { canPlayCard } = await js('combat-side.js');
 export const cardKeywords = await js('card-keywords.js');
+export const unityExport = await js('unity-export.js');
+
+/** 웹이 켜질 때 보관함에 하는 일 (main.js의 부팅 순서). 순서를 바꾸면 결과가 달라진다. */
+export async function bootCollection() {
+  const archetypes = await js('archetype-service.js');
+  await archetypes.loadArchetypes();
+  await storage.loadInitialData();
+  await archetypes.repairArchetypeRecords({ silent: true });
+  await archetypes.mergeDuplicateArchetypes({ silent: true });
+  await archetypes.rebalanceExistingCards({ silent: true });
+}
