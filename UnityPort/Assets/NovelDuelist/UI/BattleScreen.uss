@@ -111,7 +111,9 @@
 }
 
 .turn-label {
-    width: 220px;
+    min-width: 220px;
+    flex-shrink: 0;
+    padding-right: 20px;
     font-size: 20px;
     color: var(--gold);
     -unity-font-definition: var(--bold);
