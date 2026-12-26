@@ -201,15 +201,16 @@
 
 /* ── 카드 ── */
 .hand {
-    height: 232px;
+    height: 244px;
     margin-top: 10px;
     flex-direction: row;
     justify-content: center;
 }
 
+/* 이름이 세 줄이고 카드군 이름까지 붙은 카드도 설명 네 줄이 다 보이는 높이다. */
 .card {
     width: 164px;
-    height: 220px;
+    height: 232px;
     margin: 6px 5px;
     border-width: 3px;
     border-color: var(--paper-dim);
