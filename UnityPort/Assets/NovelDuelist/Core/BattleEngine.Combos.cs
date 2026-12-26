@@ -10,7 +10,9 @@ namespace NovelDuelist.Core
         private bool _echoing;
         private bool _castingFromDeck;
 
-        public Archetype ArchetypeOf(Card card) => ArchetypeRules.Find(Archetypes, card);
+        // 대전에서는 두 사람의 카드군 이름이 같을 수 있다. 이름으로 찾으면 상대의 연계가 터진다.
+        public Archetype ArchetypeOf(Card card) =>
+            IsDuel ? Archetypes.FirstOrDefault(a => a.Id == card.ThemeId) : ArchetypeRules.Find(Archetypes, card);
 
         /// <summary>카드를 낸 직후, 카드 자신의 효과보다 먼저 카드군 연계가 터진다. 조건이 맞는 연계는 전부 터진다.</summary>
         private void RunArchetypeCombos(BattleSide side, Card card)
@@ -23,7 +25,7 @@ namespace NovelDuelist.Core
             string self = card.InstanceId ?? card.Id;
             int allies = side.Board.Count(e => (e.InstanceId ?? e.Id) != self && ArchetypeRules.Matches(archetype, e));
             double countMult = ArchetypeRules.ComboCountMultiplier(combos.Count);
-            string owner = side.Key == SideKey.Player ? archetype.Name : $"{side.Name} {archetype.Name}";
+            string owner = side == Me ? archetype.Name : $"{side.Name} {archetype.Name}";
             bool fired = false;
             var waiting = new List<string>();
 

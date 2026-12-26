@@ -1,10 +1,14 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using NovelDuelist.Core;
+using NovelDuelist.Data;
 using NovelDuelist.UI;
 using NUnit.Framework;
 using UnityEngine;
@@ -36,7 +40,7 @@ namespace NovelDuelist.Tests
         private IEnumerator OpenScene()
         {
             yield return SceneManager.LoadSceneAsync("Battle");
-            _screen = Object.FindFirstObjectByType<BattleScreen>();
+            _screen = UnityEngine.Object.FindFirstObjectByType<BattleScreen>();
             _root = _screen.GetComponent<UIDocument>().rootVisualElement;
         }
 
@@ -138,6 +142,69 @@ namespace NovelDuelist.Tests
             Assert.IsTrue(_root.Q("settingsPanel").ClassListContains("hidden"));
             Click("openSettingsButton");
             Assert.AreEqual("test-key", _root.Q<TextField>("novelAiKey").value);
+        }
+
+        [UnityTest]
+        public IEnumerator DuelRunsTheSameGameOnBothSides()
+        {
+            Click("duelButton");
+            _root.Q<TextField>("duelName").value = "방장";
+            Click("hostDuelButton");
+            var joining = DuelLink.Join("127.0.0.1", CancellationToken.None);
+            yield return WaitUntil(() => joining.IsCompleted);
+            var library = CardJson.ParseLibrary(File.ReadAllText(Path.Combine(Application.dataPath, "NovelDuelist/Data/card-library.json")));
+            using (var guest = new DuelMatch(joining.Result, false,
+                new Duelist { Name = "손님", Deck = library.Cards.Take(8).ToList(), Archetypes = library.Archetypes }, 0))
+            {
+                yield return WaitUntil(() => guest.Update() || guest.Battle != null && _screen.Battle != null);
+                yield return WaitUntil(() => _screen.Battle != null);
+                Assert.AreEqual("손님", _root.Q("bossPanel").Q<Label>(className: "side-panel__name").text);
+                StringAssert.Contains("내 차례", _root.Q<Label>("turnLabel").text);
+
+                Click("endTurnButton");
+                yield return WaitUntil(() => guest.Update());
+                Assert.IsNull(guest.Problem);
+                Assert.AreEqual(BattleState.Digest(guest.Battle), BattleState.Digest(_screen.Battle));
+                Assert.IsFalse(_root.Q("endTurnButton").enabledSelf);
+                StringAssert.Contains("손님 차례", _root.Q<Label>("turnLabel").text);
+
+                Assert.IsTrue(guest.Do(new BattleAction { Kind = ActionKind.EndTurn }));
+                yield return WaitUntil(() => _root.Q("endTurnButton").enabledSelf);
+                Assert.IsTrue(guest.Do(new BattleAction { Kind = ActionKind.Surrender }));
+                yield return WaitUntil(() => !_root.Q("result").ClassListContains("hidden"));
+                Assert.AreEqual("승리", _root.Q<Label>("resultTitle").text);
+                Assert.IsTrue(_root.Q("retryButton").ClassListContains("hidden"));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator FlavorPackRenamesTheScreenUntilSwitchedOff()
+        {
+            new FlavorStore(_saveFolder).Save(new FlavorPack
+            {
+                Label = "바다 팩",
+                Terms = new List<string[]> { new[] { "보스", "문어" } },
+                CardTypes = new Dictionary<string, FlavorPack.Names> { [CardTypes.Unit] = new FlavorPack.Names { Name = "물고기" } },
+            });
+            yield return OpenScene();
+            Assert.AreEqual("문어 선택으로", _root.Q<Button>("closeCollectionButton").text);
+            Click("collectionButton");
+            StringAssert.Contains("물고기", _root.Q<Label>("deckStats").text);
+
+            Click("flavorButton");
+            Assert.AreEqual("바다 팩: 꺼짐", _root.Q<Button>("flavorButton").text);
+            Assert.AreEqual("보스 선택으로", _root.Q<Button>("closeCollectionButton").text);
+            StringAssert.Contains("소환수", _root.Q<Label>("deckStats").text);
+        }
+
+        private static IEnumerator WaitUntil(Func<bool> done)
+        {
+            float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
+            while (!done())
+            {
+                Assert.Less(Time.realtimeSinceStartup, deadline, "기다리던 일이 일어나지 않았습니다.");
+                yield return null;
+            }
         }
 
         private void Click(string buttonName)

@@ -180,8 +180,8 @@ namespace NovelDuelist.Core
         }
 
         /// <summary>상대 손패와 덱의 내용은 숨은 정보라서 이름을 적지 않는다.</summary>
-        private static string HiddenCard(BattleSide side, Card card, string what) =>
-            side.Key == SideKey.Player ? $"[{card.Name}] {what}" : $"카드 1장을 {what}";
+        private string HiddenCard(BattleSide side, Card card, string what) =>
+            side == Me ? $"[{card.Name}] {what}" : $"카드 1장을 {what}";
 
         // ── 마나와 버프 ──────────────────────────────────────────
 

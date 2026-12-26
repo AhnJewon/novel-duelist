@@ -913,6 +913,14 @@
     white-space: normal;
 }
 
+/* ── 대전 ── */
+.duel__status {
+    min-height: 56px;
+    padding: 6px 0;
+    color: var(--gold);
+    white-space: normal;
+}
+
 /* ── 카드 연성 ── */
 .forge__body {
     flex-grow: 1;

@@ -308,6 +308,8 @@ namespace NovelDuelist.Core
 
         /// <summary>반향이 직전 연계를 되풀이할 때 쓰는 증가 방식.</summary>
         public string ComboScaling = "flat";
+
+        public Archetype Clone() => (Archetype)MemberwiseClone();
     }
 
     /// <summary>카드군 연계 하나: 무엇을(Action), 언제(Trigger), 얼마나 세게(Scaling).</summary>

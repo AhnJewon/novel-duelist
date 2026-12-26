@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using NovelDuelist.Core;
@@ -10,7 +11,7 @@ using UnityEngine.UIElements;
 namespace NovelDuelist.UI
 {
     /// <summary>
-    /// 보스 선택부터 결과까지의 화면과 보관함으로 가는 길. 규칙은 모두 BattleEngine에 있고,
+    /// 전투 화면과 다른 화면으로 가는 길. 규칙은 모두 BattleEngine에 있고,
     /// 여기서는 입력을 엔진 호출로 바꾸고 엔진 상태를 다시 그리기만 한다.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
@@ -22,16 +23,20 @@ namespace NovelDuelist.UI
         [SerializeField] private TextAsset cardLibrary;
         [SerializeField, Min(0f)] private float bossStepSeconds = 0.6f;
 
-        private CardLibrary _library;
+        private readonly List<(TextElement Element, string Text)> _fixedTexts = new List<(TextElement, string)>();
+        private List<BossDefinition> _bosses;
         private CardCollection _collection;
         private CollectionView _collectionView;
         private ForgeView _forgeView;
+        private DuelLobby _lobby;
+        private DuelMatch _match;
+        private bool _surrenderAsked;
         private CardDetail _detail;
         private BossDefinition _boss;
-        private BoardView _playerBoard;
-        private BoardView _bossBoard;
-        private SidePanel _playerPanel;
-        private SidePanel _bossPanel;
+        private BoardView _myBoard;
+        private BoardView _foeBoard;
+        private SidePanel _myPanel;
+        private SidePanel _foePanel;
         private TargetSelection _selection;
         private VisualElement _selectedView;
         private Coroutine _bossTurn;
@@ -52,6 +57,7 @@ namespace NovelDuelist.UI
         private Label _promptLabel;
         private Button _cancelButton;
         private Button _endTurnButton;
+        private Button _leaveButton;
 
         /// <summary>저장 폴더. 비워 두면 유니티가 정한 자리를 쓴다. 테스트가 플레이어의 저장을 건드리지 않도록 바꿀 수 있다.</summary>
         public static string SaveFolder { get; set; }
@@ -64,12 +70,14 @@ namespace NovelDuelist.UI
 
         public bool IsBossActing => _bossTurn != null;
 
-        private bool PlayerCanAct => Battle != null && !Battle.IsOver && !IsBossActing;
+        private bool PlayerCanAct => Battle != null && !Battle.IsOver && !IsBossActing && Battle.ActiveSide == Battle.Viewer && _match?.Problem == null;
 
         private void OnEnable()
         {
-            _library = CardJson.ParseLibrary(cardLibrary.text);
             var root = GetComponent<UIDocument>().rootVisualElement;
+            // 화면을 채우기 전이라 여기 있는 글은 모두 UXML에 적힌 것이다.
+            _fixedTexts.Clear();
+            root.Query<TextElement>().Where(e => !string.IsNullOrEmpty(e.text)).ForEach(e => _fixedTexts.Add((e, e.text)));
             _screen = root.Q("screen");
             _battleView = root.Q("battle");
             _bossSelectView = root.Q("bossSelect");
@@ -88,7 +96,8 @@ namespace NovelDuelist.UI
 
             _cancelButton.clicked += CancelSelection;
             _endTurnButton.clicked += EndTurn;
-            root.Q<Button>("leaveButton").clicked += ShowBossSelect;
+            _leaveButton = root.Q<Button>("leaveButton");
+            _leaveButton.clicked += Leave;
             root.Q<Button>("selectButton").clicked += ShowBossSelect;
             root.Q<Button>("retryButton").clicked += () => StartBattle(_boss, NewSeed());
             root.Q("bossPanel").RegisterCallback<ClickEvent>(_ => Pick(TargetSpec.Face));
@@ -99,31 +108,58 @@ namespace NovelDuelist.UI
 
             string folder = SaveFolder ?? Application.persistentDataPath;
             var store = new CollectionStore(folder);
-            _collection = new CardCollection(_library, store.Load(out string warning));
-            _collectionView = new CollectionView(_collectionRoot, _collection, store, ShowBossSelect);
+            var flavors = new FlavorStore(folder);
+            _collection = new CardCollection(CardJson.ParseLibrary(cardLibrary.text), store.Load(out string warning));
+            _collectionView = new CollectionView(_collectionRoot, _collection, store, flavors, UseFlavor, ShowBossSelect);
             root.Q<Button>("collectionButton").clicked += ShowCollection;
             _forgeView = new ForgeView(_forgeRoot, _collection, store, new AiSettingsStore(folder), AiHandler, ShowBossSelect);
             root.Q<Button>("forgeButton").clicked += ShowForge;
+            _lobby = new DuelLobby(root.Q("duelPanel"), _collection, StartDuel);
+            root.Q<Button>("duelButton").clicked += _lobby.Open;
 
-            BuildBossList();
+            UseFlavor(flavors.Load() ?? FlavorPack.None);
             ShowBossSelect();
             if (warning != null) _bossSelectHint.text = warning;
         }
 
-        private void OnDisable() => _forgeView?.Dispose();
+        private void OnDisable()
+        {
+            _forgeView?.Dispose();
+            _lobby?.Close();
+            EndDuel();
+        }
+
+        private void Update()
+        {
+            if (_match == null || !_match.Update()) return;
+            // 내 차례에 오는 소식은 상대의 항복이나 끊김뿐이다. 고르던 대상은 쓸 데가 없다.
+            ClearSelection();
+            _notice = null;
+            Refresh();
+        }
 
         private static uint NewSeed() => unchecked((uint)Environment.TickCount);
+
+        /// <summary>팩을 켜거나 끄면 이미 적힌 글을 원래 글에서 다시 만든다.</summary>
+        private void UseFlavor(FlavorPack flavor)
+        {
+            CardText.Flavor = flavor;
+            foreach (var (element, text) in _fixedTexts) element.text = flavor.Text(text);
+            _bosses = CardJson.ParseLibrary(cardLibrary.text).Bosses;
+            flavor.Rename(_bosses);
+            BuildBossList();
+        }
 
         // ── 화면 전환 ────────────────────────────────────────────
 
         private void BuildBossList()
         {
             _bossList.Clear();
-            foreach (var boss in _library.Bosses)
+            foreach (var boss in _bosses)
             {
                 var button = new Button(() => StartBattle(boss, NewSeed())).With("boss-card");
                 button.Add(new Label(boss.Name).With("boss-card__name", boss.Element));
-                button.Add(new Label($"{Elements.NameOf(boss.Element)} · 체력 {boss.MaxHp} · 방어막 {boss.Shield}").With("boss-card__stats"));
+                button.Add(new Label(CardText.Flavor.ElementName(boss.Element) + CardText.Flavor.Text($" · 체력 {boss.MaxHp} · 방어막 {boss.Shield}")).With("boss-card__stats"));
                 button.Add(new Label(boss.DialogueOnStart).With("boss-card__quote"));
                 _bossList.Add(button);
             }
@@ -132,6 +168,7 @@ namespace NovelDuelist.UI
         private void ShowBossSelect()
         {
             StopBossTurn();
+            EndDuel();
             Battle = null;
             int deckSize = _collection.Deck.Count;
             _bossList.SetEnabled(deckSize > 0);
@@ -155,6 +192,7 @@ namespace NovelDuelist.UI
 
         private void ShowOnly(VisualElement view)
         {
+            _lobby.Close();
             _bossSelectView.EnableInClassList("hidden", view != _bossSelectView);
             _battleView.EnableInClassList("hidden", view != _battleView);
             _collectionRoot.EnableInClassList("hidden", view != _collectionRoot);
@@ -166,26 +204,63 @@ namespace NovelDuelist.UI
         {
             StopBossTurn();
             _boss = boss;
+            EndDuel();
             Battle = new BattleEngine(_collection.ToBattleLibrary(), _collection.DeckCards(), boss, seed);
+            ShowBattle(boss.DialogueOnStart);
+        }
 
+        public void StartBattle(int bossIndex, uint seed) => StartBattle(_bosses[bossIndex], seed);
+
+        private void StartDuel(DuelMatch match)
+        {
+            _match = match;
+            Battle = match.Battle;
+            ShowBattle($"상대는 {Battle.Foe.Name}입니다.");
+        }
+
+        private void EndDuel()
+        {
+            _match?.Dispose();
+            _match = null;
+        }
+
+        /// <summary>대전에서 그냥 나가면 상대가 끝난 줄 모르고 기다린다. 항복을 알리고, 잘못 누른 것일 수 있어 한 번 더 묻는다.</summary>
+        private void Leave()
+        {
+            if (Battle.IsDuel && !_surrenderAsked)
+            {
+                _surrenderAsked = true;
+                _leaveButton.text = "정말 항복할까요?";
+                return;
+            }
+            Act(new BattleAction { Kind = ActionKind.Surrender });
+            ShowBossSelect();
+        }
+
+        private void ShowBattle(string notice)
+        {
             var root = _screen;
-            _bossPanel = new SidePanel(root.Q("bossPanel"), Battle, Battle.Boss);
-            _playerPanel = new SidePanel(root.Q("playerPanel"), Battle, Battle.Player);
-            _bossBoard = new BoardView(root.Q("bossBoard"), Battle, Battle.Boss, WatchEntity, _ => { });
-            _playerBoard = new BoardView(root.Q("playerBoard"), Battle, Battle.Player, WatchEntity, Activate);
+            _foePanel = new SidePanel(root.Q("bossPanel"), Battle, Battle.Foe);
+            _myPanel = new SidePanel(root.Q("playerPanel"), Battle, Battle.Me);
+            _foeBoard = new BoardView(root.Q("bossBoard"), Battle, Battle.Foe, WatchEntity, _ => { });
+            _myBoard = new BoardView(root.Q("playerBoard"), Battle, Battle.Me, WatchEntity, Activate);
             _logView.Clear();
             _shownLogs = 0;
             _selection = null;
-            _notice = boss.DialogueOnStart;
+            _notice = notice;
             ShowOnly(_battleView);
             _detail.Show(DetailHint);
             _screen.Focus();
             Refresh();
         }
 
-        public void StartBattle(int bossIndex, uint seed) => StartBattle(_library.Bosses[bossIndex], seed);
-
         // ── 입력 ─────────────────────────────────────────────────
+
+        private void Act(BattleAction action)
+        {
+            if (_match != null) _match.Do(action);
+            else Battle.Apply(Battle.Viewer, action);
+        }
 
         private void WatchEntity(Entity entity, EntityView view)
         {
@@ -196,12 +271,12 @@ namespace NovelDuelist.UI
         private void OnEntityClicked(Entity entity)
         {
             if (!PlayerCanAct) return;
-            bool mine = Battle.Player.Board.Contains(entity);
+            bool mine = Battle.Me.Board.Contains(entity);
             if (_selection != null)
             {
                 Pick(mine
-                    ? TargetSpec.AllyKey(Battle.Player.Board.IndexOf(entity))
-                    : TargetSpec.FoeKey(Battle.Boss.Board.IndexOf(entity)));
+                    ? TargetSpec.AllyKey(Battle.Me.Board.IndexOf(entity))
+                    : TargetSpec.FoeKey(Battle.Foe.Board.IndexOf(entity)));
                 return;
             }
             if (mine) BeginAttack(entity);
@@ -209,36 +284,37 @@ namespace NovelDuelist.UI
 
         private void BeginAttack(Entity entity)
         {
-            int slot = Battle.Player.Board.IndexOf(entity);
+            int slot = Battle.Me.Board.IndexOf(entity);
             var targets = Battle.AttackTargets(slot);
             if (targets.Count == 0)
             {
                 Notify($"{Josa.Eun(entity.Name)} 지금 공격할 수 없습니다.");
                 return;
             }
-            Select(_playerBoard[entity], new TargetSelection($"[{entity.Name}] 공격", targets, 1,
-                picked => Battle.Attack(slot, picked[0])));
+            Select(_myBoard[entity], new TargetSelection($"[{entity.Name}] 공격", targets, 1,
+                picked => Act(new BattleAction { Kind = ActionKind.Attack, Slot = slot, Targets = picked.ToList() })));
         }
 
         private void OnCardClicked(int handIndex, VisualElement view)
         {
             if (!PlayerCanAct || _selection != null) return;
-            var card = Battle.Player.Hand[handIndex];
-            var check = Battle.CanPlay(Battle.Player, card);
+            var card = Battle.Me.Hand[handIndex];
+            var check = Battle.CanPlay(Battle.Me, card);
             if (!check.Ok)
             {
-                Notify(check.Reason);
+                Notify(CardText.Flavor.Text(check.Reason));
                 return;
             }
             var targets = Battle.PickableTargets(card, out int need);
             if (need == 0)
             {
                 _notice = null;
-                Battle.PlayCard(handIndex);
+                Act(new BattleAction { Kind = ActionKind.Play, Card = card.InstanceId });
                 Refresh();
                 return;
             }
-            Select(view, new TargetSelection($"[{card.Name}]", targets, need, picked => Battle.PlayCard(handIndex, null, picked)));
+            Select(view, new TargetSelection($"[{card.Name}]", targets, need, 
+                picked => Act(new BattleAction { Kind = ActionKind.Play, Card = card.InstanceId, Targets = picked.ToList() })));
         }
 
         private void Activate(Entity entity)
@@ -250,7 +326,7 @@ namespace NovelDuelist.UI
                 return;
             }
             _notice = null;
-            Battle.ActivateAbility(Battle.Player.Board.IndexOf(entity));
+            Act(new BattleAction { Kind = ActionKind.Activate, Slot = Battle.Me.Board.IndexOf(entity) });
             Refresh();
         }
 
@@ -302,6 +378,12 @@ namespace NovelDuelist.UI
             if (!PlayerCanAct) return;
             ClearSelection();
             _notice = null;
+            if (Battle.IsDuel)
+            {
+                Act(new BattleAction { Kind = ActionKind.EndTurn });
+                Refresh();
+                return;
+            }
             _bossTurn = StartCoroutine(PlayBossTurn());
         }
 
@@ -331,27 +413,29 @@ namespace NovelDuelist.UI
 
         private void Refresh()
         {
-            _bossPanel.Refresh();
-            _playerPanel.Refresh();
-            _bossBoard.Refresh(PlayerCanAct);
-            _playerBoard.Refresh(PlayerCanAct);
+            _foePanel.Refresh();
+            _myPanel.Refresh();
+            _foeBoard.Refresh(PlayerCanAct);
+            _myBoard.Refresh(PlayerCanAct);
             RefreshHand();
             RefreshLog();
-            _turnLabel.text = $"{Battle.TurnCount}턴 · {(IsBossActing ? "보스 차례" : "내 차례")}";
+            _turnLabel.text = $"{Battle.TurnCount}턴 · {(IsBossActing || Battle.ActiveSide != Battle.Viewer ? $"{Battle.Foe.Name} 차례" : "내 차례")}";
             _endTurnButton.SetEnabled(PlayerCanAct);
+            _surrenderAsked = false;
+            _leaveButton.text = Battle.IsDuel ? "항복하고 나가기" : "보스 선택으로";
             RefreshSelection();
-            if (Battle.IsOver && !IsBossActing) ShowResult();
+            if ((Battle.IsOver || _match?.Problem != null) && !IsBossActing) ShowResult();
         }
 
         private void RefreshHand()
         {
             _handView.Clear();
-            for (int i = 0; i < Battle.Player.Hand.Count; i++)
+            for (int i = 0; i < Battle.Me.Hand.Count; i++)
             {
                 int index = i;
-                var card = Battle.Player.Hand[i];
+                var card = Battle.Me.Hand[i];
                 var view = new CardView(card, Battle.ArchetypeOf(card));
-                view.EnableInClassList("is-playable", PlayerCanAct && Battle.CanPlay(Battle.Player, card).Ok);
+                view.EnableInClassList("is-playable", PlayerCanAct && Battle.CanPlay(Battle.Me, card).Ok);
                 view.RegisterCallback<ClickEvent>(_ => OnCardClicked(index, view));
                 view.RegisterCallback<PointerEnterEvent>(_ => ShowDetail(card));
                 _handView.Add(view);
@@ -363,7 +447,7 @@ namespace NovelDuelist.UI
             for (; _shownLogs < Battle.Log.Count; _shownLogs++)
             {
                 var entry = Battle.Log[_shownLogs];
-                _logView.Add(new Label(entry.Text).With("log__line", $"log__line--{entry.Kind.ToString().ToLowerInvariant()}"));
+                _logView.Add(new Label(CardText.Flavor.Text(entry.Text)).With("log__line", $"log__line--{entry.Kind.ToString().ToLowerInvariant()}"));
             }
             while (_logView.childCount > MaxLogLines) _logView.RemoveAt(0);
         }
@@ -374,12 +458,12 @@ namespace NovelDuelist.UI
 
         private void RefreshSelection()
         {
-            Mark(_bossPanel.Root, TargetSpec.Face);
-            Mark(_playerPanel.Root, TargetSpec.SelfFace);
-            for (int i = 0; i < Battle.Boss.Board.Count; i++) Mark(_bossBoard[Battle.Boss.Board[i]], TargetSpec.FoeKey(i));
-            for (int i = 0; i < Battle.Player.Board.Count; i++)
+            Mark(_foePanel.Root, TargetSpec.Face);
+            Mark(_myPanel.Root, TargetSpec.SelfFace);
+            for (int i = 0; i < Battle.Foe.Board.Count; i++) Mark(_foeBoard[Battle.Foe.Board[i]], TargetSpec.FoeKey(i));
+            for (int i = 0; i < Battle.Me.Board.Count; i++)
             {
-                var view = _playerBoard[Battle.Player.Board[i]];
+                var view = _myBoard[Battle.Me.Board[i]];
                 Mark(view, TargetSpec.AllyKey(i));
                 view.EnableInClassList("is-ready", PlayerCanAct && _selection == null && Battle.AttackTargets(i).Count > 0);
             }
@@ -404,10 +488,12 @@ namespace NovelDuelist.UI
         private void ShowResult()
         {
             bool won = Battle.Result == BattleResult.Victory;
-            _screen.Q<Label>("resultTitle").text = won ? "승리" : "패배";
-            _screen.Q<Label>("resultText").text = won
-                ? $"{Battle.TurnCount}턴 만에 {_boss.Name} 격파"
-                : $"{_boss.Name}에게 {Battle.TurnCount}턴에 쓰러졌습니다.";
+            string problem = _match?.Problem;
+            _screen.Q<Label>("resultTitle").text = problem != null ? "대전 중단" : won ? "승리" : "패배";
+            _screen.Q<Label>("resultText").text = problem ?? (won
+                ? $"{Battle.TurnCount}턴 만에 {Battle.Foe.Name}에게 이겼습니다."
+                : $"{Battle.Foe.Name}에게 {Battle.TurnCount}턴에 졌습니다.");
+            _screen.Q("retryButton").EnableInClassList("hidden", Battle.IsDuel);
             _resultView.RemoveFromClassList("hidden");
         }
     }

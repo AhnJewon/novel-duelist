@@ -28,6 +28,21 @@
             <ui:VisualElement class="boss-select__actions">
                 <ui:Button name="collectionButton" text="보관함과 덱 편성" class="button button--primary" />
                 <ui:Button name="forgeButton" text="카드 연성" class="button button--primary" />
+                <ui:Button name="duelButton" text="사람과 대전" class="button button--primary" />
+            </ui:VisualElement>
+            <ui:VisualElement name="duelPanel" class="result hidden">
+                <ui:VisualElement class="result__panel import__panel">
+                    <ui:Label text="사람과 대전" class="import__title" />
+                    <ui:Label text="한 사람이 방을 열고, 다른 사람이 그 주소로 들어갑니다. 지금 출전 덱으로 싸우며 방을 연 쪽이 먼저 시작합니다. 같은 공유기나 같은 VPN에 있어야 하고, 윈도우 방화벽이 물으면 허용해 주세요." class="import__text" />
+                    <ui:TextField name="duelName" label="내 이름" class="field" />
+                    <ui:TextField name="duelAddress" label="상대가 알려 준 주소 (들어갈 때만)" class="field" />
+                    <ui:Label name="duelStatus" class="duel__status" />
+                    <ui:VisualElement class="deck__actions">
+                        <ui:Button name="hostDuelButton" text="방 열기" class="button button--primary" />
+                        <ui:Button name="joinDuelButton" text="들어가기" class="button button--primary" />
+                        <ui:Button name="closeDuelButton" text="닫기" class="button" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="collection" class="collection hidden">
@@ -49,6 +64,7 @@
                     <ui:Button name="clearDeckButton" text="덱 비우기" class="button" />
                 </ui:VisualElement>
                 <ui:Button name="openImportButton" text="웹 카드 가져오기" class="button" />
+                <ui:Button name="flavorButton" class="button hidden" />
                 <ui:Button name="closeCollectionButton" text="보스 선택으로" class="button button--primary" />
             </ui:VisualElement>
             <ui:VisualElement name="importPanel" class="result hidden">
@@ -124,7 +140,7 @@
                 <ui:Label name="resultTitle" class="result__title" />
                 <ui:Label name="resultText" class="result__text" />
                 <ui:Button name="retryButton" text="같은 보스와 다시" class="button button--primary" />
-                <ui:Button name="selectButton" text="다른 보스 고르기" class="button button--quiet" />
+                <ui:Button name="selectButton" text="처음 화면으로" class="button button--quiet" />
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

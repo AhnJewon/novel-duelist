@@ -228,7 +228,7 @@ namespace NovelDuelist.Core
                 int back = Math.Max(1, (int)Math.Floor(amount * target.Buffs.Thorns));
                 DealFaceDamage(attacker, back, "가시 반사", null, reflected: true);
             }
-            if (target.Key == SideKey.Boss) _bot.OnDamaged(target);
+            if (target.Key == SideKey.Boss) _bot?.OnDamaged(target);
             return amount;
         }
 

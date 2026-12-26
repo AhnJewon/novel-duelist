@@ -1,15 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using NovelDuelist.Core;
 
-namespace NovelDuelist.Tests
+namespace NovelDuelist.Core
 {
-    /// <summary>판 전체를 글자로 옮긴다. 형식은 Tools/parity/record-games.mjs의 snapshot()과 한 쌍이다.</summary>
-    internal static class StateText
+    /// <summary>
+    /// 판 전체를 글자로 옮긴다. 형식은 Tools/parity/record-games.mjs의 snapshot()과 한 쌍이다.
+    /// 웹과 대조할 때도, 대전 중 두 화면이 같은 판인지 확인할 때도 이 글을 쓴다.
+    /// </summary>
+    public static class BattleState
     {
         public static string Describe(BattleEngine e) =>
             $"turn {e.TurnCount} rng {e.Rng.Calls}\n{Describe(e.Player)}\n{Describe(e.Boss)}";
+
+        /// <summary>판의 지문 (FNV-1a). 두 화면의 값이 다르면 판이 갈라진 것이다.</summary>
+        public static string Digest(BattleEngine e)
+        {
+            ulong hash = 14695981039346656037UL;
+            foreach (char c in $"{e.ActiveSide}\n{Describe(e)}") hash = unchecked((hash ^ c) * 1099511628211UL);
+            return hash.ToString("x16");
+        }
 
         private static string Describe(BattleSide s)
         {

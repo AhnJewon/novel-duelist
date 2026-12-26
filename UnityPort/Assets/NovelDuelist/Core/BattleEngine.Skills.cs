@@ -463,7 +463,7 @@ namespace NovelDuelist.Core
                 var found = side.Deck[index];
                 side.Deck.RemoveAt(index);
                 side.Hand.Add(found);
-                Write(LogKind.Buff, side.Key == SideKey.Player
+                Write(LogKind.Buff, side == Me
                     ? $"덱에서 {Josa.Eul(found.Name)} 가져왔습니다."
                     : $"{side.Name}: 덱에서 카드 1장을 가져갔습니다.");
             }
