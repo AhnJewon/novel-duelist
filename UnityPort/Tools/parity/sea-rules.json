@@ -1,0 +1,13 @@
+{
+  "statusEffects": {
+    "tide": { "name": "밀물", "defaultValue": 5, "bonusOnHit": true, "damageTakenMultiplier": 1.3 }
+  },
+  "statusTweaks": {
+    "charm": { "forcedTarget": "oppositeRole", "onHitGain": { "type": "parasite", "chance": 0.5, "turns": 2, "value": 3, "toSelf": true } },
+    "corrosion": { "onHitGain": { "type": "tide", "turns": 2, "toSelf": false } }
+  },
+  "cycles": {
+    "gestation": { "payoff": { "tokenName": "새끼 거북", "element": "water", "attack": 5, "defense": 3, "hp": 9 } },
+    "fruition": { "payoff": { "tokenName": "산호", "element": "holy", "hostDamage": 2, "burstDamage": 3 } }
+  }
+}

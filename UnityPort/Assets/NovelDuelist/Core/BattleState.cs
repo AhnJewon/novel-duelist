@@ -14,10 +14,13 @@ namespace NovelDuelist.Core
             $"turn {e.TurnCount} rng {e.Rng.Calls}\n{Describe(e.Player)}\n{Describe(e.Boss)}";
 
         /// <summary>판의 지문 (FNV-1a). 두 화면의 값이 다르면 판이 갈라진 것이다.</summary>
-        public static string Digest(BattleEngine e)
+        public static string Digest(BattleEngine e) => Hash($"{e.ActiveSide}\n{Describe(e)}");
+
+        /// <summary>실행할 때마다, 컴퓨터마다 같은 값이 나온다 (string.GetHashCode는 그렇지 않다).</summary>
+        public static string Hash(string text)
         {
             ulong hash = 14695981039346656037UL;
-            foreach (char c in $"{e.ActiveSide}\n{Describe(e)}") hash = unchecked((hash ^ c) * 1099511628211UL);
+            foreach (char c in text) hash = unchecked((hash ^ c) * 1099511628211UL);
             return hash.ToString("x16");
         }
 

@@ -127,6 +127,8 @@ namespace NovelDuelist.UI
             _forgeView?.Dispose();
             _lobby?.Close();
             EndDuel();
+            // 다음에 뜨는 화면이 팩 없이 시작할 수도 있다.
+            StatusCatalog.Use(null);
         }
 
         private void Update()
@@ -144,6 +146,7 @@ namespace NovelDuelist.UI
         private void UseFlavor(FlavorPack flavor)
         {
             CardText.Flavor = flavor;
+            StatusCatalog.Use(flavor.ActiveRules);
             foreach (var (element, text) in _fixedTexts) element.text = flavor.Text(text);
             _bosses = CardJson.ParseLibrary(cardLibrary.text).Bosses;
             flavor.Rename(_bosses);

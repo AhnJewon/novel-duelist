@@ -27,6 +27,7 @@ namespace NovelDuelist.Core
         public Archetype Archetype;
         public string Name;
         public string EffectRequest;
+        public ForgeFlavor Flavor = ForgeFlavor.None;
     }
 
     public enum EffectRole { Free, Vanilla, Defensive, Utility, Offensive }

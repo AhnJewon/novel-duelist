@@ -130,6 +130,30 @@ namespace NovelDuelist.Tests
             Assert.AreEqual("눈보라 검성", _root.Q("cardGrid").Q<Label>(className: "card__name").text);
         }
 
+        [UnityTest]
+        public IEnumerator PackFiltersThePromptEvenAfterItIsEdited()
+        {
+            new FlavorStore(_saveFolder).Save(new FlavorPack
+            {
+                Label = "바다 팩",
+                Forge = new ForgeFlavor { Rating = "deep", UnsafePositive = new List<string> { "shark" }, Negative = new List<string> { "desert" } },
+            });
+            yield return OpenScene();
+            Click("forgeButton");
+            Click("openSettingsButton");
+            _root.Q<TextField>("novelAiKey").value = "test-key";
+            Click("saveSettingsButton");
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("drawButton").enabledSelf);
+
+            _root.Q<TextField>("artPrompt").value = "sea, big shark";
+            Click("drawButton");
+            yield return WaitUntil(() => _root.Q("drawButton").enabledSelf);
+            Assert.AreEqual("sea", _root.Q<TextField>("artPrompt").value);
+            StringAssert.DoesNotContain("shark", FakeOllama.LastRequest);
+            StringAssert.Contains("desert", FakeOllama.LastRequest);
+        }
+
         [Test]
         public void ApiKeyIsKeptAndHidden()
         {
@@ -224,10 +248,15 @@ namespace NovelDuelist.Tests
         private const string Card = "{\\\"name\\\":\\\"서리 기사\\\",\\\"element\\\":\\\"water\\\",\\\"visualSeeds\\\":\\\"frost knight\\\","
             + "\\\"attack\\\":10,\\\"hp\\\":20,\\\"skill\\\":{\\\"damage\\\":10}}";
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        public static string LastRequest { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            LastRequest = await request.Content.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("{\"message\":{\"content\":\"" + Card + "\"},\"done_reason\":\"stop\"}"),
-            });
+            };
+        }
     }
 }

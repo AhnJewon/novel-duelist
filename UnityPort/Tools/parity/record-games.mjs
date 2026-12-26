@@ -1,16 +1,19 @@
 // 웹 원본으로 무작위 수를 두며 여러 판을 진행하고, 수마다 판 전체 상태를 기록한다.
 // 유니티 코어는 같은 시드와 같은 수로 같은 상태가 나와야 한다 (Tests/Editor/WebParityTests.cs).
-//   node --experimental-default-type=module Tools/parity/record-games.mjs <출력 폴더> <판 수> [시작 시드]
-import { mkdirSync, writeFileSync } from 'node:fs';
+//   node --experimental-default-type=module Tools/parity/record-games.mjs <출력 폴더> <판 수> [시작 시드] [팩 규칙 파일]
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import {
-  battleRng, canPlayCard, cardKeywords, collectTargetKeys, combos, data, engine, identity, needsTargetPick, readTargetSpec, state,
+  applyRules, battleRng, canPlayCard, cardKeywords, collectTargetKeys, combos, data, engine, identity, needsTargetPick, readTargetSpec, state,
 } from './web-game.mjs';
 import { bossPowerCards, exportArchetype, exportBoss, exportCard } from './card-export.mjs';
 import { makeRandom, randomArchetypes, randomCards } from './random-cards.mjs';
 
 const MAX_TURNS = 14;
-const [outDir, gameCount = '10', firstSeed = '1'] = process.argv.slice(2);
+const [outDir, gameCount = '10', firstSeed = '1', rulesFile] = process.argv.slice(2);
 if (!outDir) throw new Error('출력 폴더를 적어 주세요.');
+
+const rules = rulesFile ? JSON.parse(readFileSync(rulesFile, 'utf8')) : null;
+if (rules) applyRules(rules);
 
 const skillOf = (card) => (card.skills && card.skills[0]) || card.skill || null;
 const flag = (value) => (value ? 1 : 0);
@@ -80,6 +83,17 @@ function dropSkillCopies() {
   }
 }
 
+/** 팩 규칙은 드문 상태이상에만 걸린다. 카드 절반이 그 상태이상을 쓰게 하고 성별도 섞는다. */
+function favorRules(cards, seed) {
+  const r = makeRandom(seed * 104729);
+  const types = [...Object.keys(rules.statusEffects), ...Object.keys(rules.statusTweaks), 'parasite', 'symbiosis'];
+  for (const card of cards) {
+    if (card.cardType === 'unit') card.sex = r.pick(['female', 'male', 'futa', 'neuter']);
+    const status = skillOf(card)?.statusEffect;
+    if (status?.type && r.chance(0.5)) status.type = r.pick(types);
+  }
+}
+
 const isOver = () => state.playerHp <= 0 || state.currentBoss.currentHp <= 0;
 
 function choosePlay(r) {
@@ -134,6 +148,7 @@ async function recordGame(seed) {
   // 세 판 중 한 판은 실제 시작 카드로 둔다.
   const archetypes = seed % 3 === 0 ? data.DEFAULT_THEME_ARCHETYPES : randomArchetypes(seed, comboTables);
   const cards = seed % 3 === 0 ? data.DEFAULT_STARTER_CARDS : randomCards(seed, archetypes);
+  if (rules && seed % 3 !== 0) favorRules(cards, seed);
   const deck = seed % 3 === 0
     ? cards.map((c) => c.id)
     : Array.from({ length: 18 }, () => r.pick(cards).id);
@@ -163,6 +178,7 @@ async function recordGame(seed) {
   }
   return {
     seed,
+    ...(rules ? { rules } : {}),
     library: {
       cards: cards.map(exportCard), starterDeck: deck, bosses: [exportBoss(boss)],
       bossPowerCards: bossPowerCards(), archetypes: archetypes.map(exportArchetype),
@@ -172,9 +188,9 @@ async function recordGame(seed) {
 }
 
 /** 수 하나를 한 줄로 적는다. 기록을 다시 만들었을 때 달라진 수만 diff에 보인다. */
-function toJson({ seed, library, steps }) {
+function toJson({ seed, rules: used, library, steps }) {
   const lines = steps.map((step) => JSON.stringify(step)).join(',\n');
-  return `{"seed":${seed},"library":${JSON.stringify(library)},"steps":[\n${lines}\n]}\n`;
+  return `{"seed":${seed},${used ? `"rules":${JSON.stringify(used)},` : ''}"library":${JSON.stringify(library)},"steps":[\n${lines}\n]}\n`;
 }
 
 mkdirSync(outDir, { recursive: true });

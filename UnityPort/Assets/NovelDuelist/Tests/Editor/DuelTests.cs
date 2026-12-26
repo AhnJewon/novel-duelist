@@ -205,12 +205,41 @@ namespace NovelDuelist.Tests
             using (var guest = new DuelMatch(second, false, Starter("나"), 0))
             using (first)
             {
-                first.Send($"{{\"duelist\":{CardJson.Write(Starter("가"))},\"seed\":3}}");
+                first.Send($"{{\"duelist\":{CardJson.Write(Starter("가"))},\"seed\":3,\"rules\":\"{DuelMatch.RulesDigest()}\"}}");
                 Pump(guest, () => guest.Battle != null);
                 Assert.IsNull(guest.Problem);
                 first.Send("{\"action\":{\"kind\":1,\"slot\":0,\"targets\":[\"face\"]},\"digest\":\"0\"}");
                 Pump(guest, () => false);
                 StringAssert.Contains("달라져", guest.Problem);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DifferentPackRulesStopTheDuelBeforeItStarts(bool samePack)
+        {
+            var rules = new StatusRules { StatusEffects = new Dictionary<string, StatusSpec> { ["tide"] = new StatusSpec { Name = "밀물" } } };
+            var (first, second) = Connect();
+            try
+            {
+                StatusCatalog.Use(rules);
+                using (var host = new DuelMatch(first, true, Starter("가"), 3))
+                {
+                    if (!samePack) StatusCatalog.Use(null);
+                    using (var guest = new DuelMatch(second, false, Starter("나"), 0))
+                    {
+                        Pump(host, () => host.Battle != null);
+                        Pump(guest, () => guest.Battle != null);
+                        Assert.AreEqual(samePack, host.Battle != null && guest.Battle != null);
+                        if (samePack) return;
+                        StringAssert.Contains("팩이 달라", host.Problem);
+                        StringAssert.Contains("팩이 달라", guest.Problem);
+                    }
+                }
+            }
+            finally
+            {
+                StatusCatalog.Use(null);
             }
         }
 

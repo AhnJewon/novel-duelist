@@ -18,10 +18,14 @@ namespace NovelDuelist.Tests
         private static IEnumerable<string> Games() =>
             Directory.GetFiles(TestPaths.Games, "game-*.json").OrderBy(p => p, StringComparer.Ordinal).Select(Path.GetFileName);
 
+        [TearDown]
+        public void DropPackRules() => StatusCatalog.Use(null);
+
         [TestCaseSource(nameof(Games))]
         public void ReplayMatchesWebVersion(string file)
         {
             var game = JObject.Parse(File.ReadAllText(Path.Combine(TestPaths.Games, file)));
+            StatusCatalog.Use(CardJson.Parse<StatusRules>(game["rules"]?.ToString() ?? "{}"));
             var library = CardJson.ParseLibrary(game["library"].ToString());
             var byId = library.Cards.ToDictionary(c => c.Id);
             var engine = new BattleEngine(library, library.StarterDeck.Select(id => byId[id]), library.Bosses[0], (uint)game["seed"]);

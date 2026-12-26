@@ -61,7 +61,7 @@ namespace NovelDuelist.Core
         public static string System(DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)
         {
             var text = new StringBuilder();
-            text.AppendLine("너는 카드게임의 카드 디자이너다. 컨셉을 읽고 카드 한 장을 기획해 JSON 객체 하나로만 답한다. 이름과 글은 한국어, visualSeeds는 영어다. 인물과 세계는 모두 새로 지어낸 것이다.");
+            text.AppendLine("너는 카드게임의 카드 디자이너다. 컨셉을 읽고 카드 한 장을 기획해 JSON 객체 하나로만 답한다. 이름과 글은 한국어, visualSeeds는 영어다. 인물과 세계는 모두 새로 지어낸 것이고, 인물은 모두 성인이다.");
             text.AppendLine().AppendLine("# 카드 종류").AppendLine($"이 카드는 {TypeRules[brief.CardType]}");
             AppendStats(text, brief);
             AppendEffects(text, brief);
@@ -70,6 +70,8 @@ namespace NovelDuelist.Core
             AppendAffiliation(text, brief, archetypes, largeModel);
             AppendSchema(text, brief, largeModel);
             AppendDecisions(text, brief, largeModel);
+            string directive = brief.Request.Flavor.Directive;
+            if (!string.IsNullOrWhiteSpace(directive)) text.AppendLine().AppendLine(directive.Trim());
             return text.ToString();
         }
 
@@ -113,8 +115,8 @@ namespace NovelDuelist.Core
             text.AppendLine(isStructure ? "아래는 건립할 때 한 번 일어나는 효과다. 없어도 된다." : "컨셉에 맞는 것만 골라 쓰고, 나머지 칸은 적지 않는다.");
             foreach (var effect in usable) text.AppendLine("- " + EffectFields[effect.Key](rules));
             if (usable.Any(e => e.Key == "statusEffect"))
-                text.AppendLine("상태이상: " + string.Join(", ", StatusCatalog.All.Where(s => s.Type != "gestation" && s.Type != "fruition")
-                    .Select(s => $"{s.Type}({s.Name}{(s.Beneficial ? ", 아군에게" : "")})")));
+                text.AppendLine("상태이상: " + string.Join(", ", StatusCatalog.Castable
+                    .Select(s => $"{s.Type}({brief.Request.Flavor.NameOf(s)}{(s.Beneficial ? ", 아군에게" : "")})")));
         }
 
         private static void AppendPassives(StringBuilder text, RarityRules rules, int rank)
@@ -175,8 +177,8 @@ namespace NovelDuelist.Core
             text.AppendLine("  action: " + string.Join(", ", ComboAction.All.Select(a => $"{a.Key}({a.Effect})")));
             text.AppendLine("  trigger: " + string.Join(", ", ComboText.Triggers.Select(t => $"{t}({ComboText.Condition(t)})")));
             text.AppendLine("  scaling: flat(고정), " + string.Join(", ", ComboText.ScalingKeys));
-            text.AppendLine("- statuses: 상태이상을 쓰는 연계일 때만 " + string.Join(", ", StatusCatalog.All
-                .Where(s => !s.BlocksTurn && !s.Beneficial && s.Type != "gestation").Select(s => $"{s.Type}({s.Name})")));
+            text.AppendLine("- statuses: 상태이상을 쓰는 연계일 때만 " + string.Join(", ", StatusCatalog.Castable
+                .Where(s => !s.BlocksTurn && !s.Beneficial).Select(s => $"{s.Type}({brief.Request.Flavor.NameOf(s)})")));
         }
 
         private static void AppendSchema(StringBuilder text, DesignBrief brief, bool largeModel)
@@ -211,7 +213,7 @@ namespace NovelDuelist.Core
             text.AppendLine($"- 등급 {brief.Rarity}, 마나 {brief.Cost}. 마나가 높을수록 효과와 능력치를 크게 잡는다.");
             if (brief.Request.Element != null) text.AppendLine($"- 속성: {brief.Request.Element}");
             if (brief.CardType == CardTypes.Unit && !brief.RaceIsOpen)
-                text.AppendLine(brief.Race == null ? "- 종족: 없음. races는 빈 배열이다." : $"- 종족: {brief.Race} ({Races.Get(brief.Race).Name})");
+                text.AppendLine(brief.Race == null ? "- 종족: 없음. races는 빈 배열이다." : $"- 종족: {brief.Race} ({brief.Request.Flavor.NameOf(Races.Get(brief.Race))})");
             if (brief.CardType != CardTypes.Structure) text.AppendLine($"- 그림에 나오는 인물이나 괴물: {(brief.Subjects == 0 ? "없음. 현상만 그린다" : brief.Subjects + "명")}");
             if (brief.TrapTrigger != null)
                 text.AppendLine("- 발동조건: " + TrapRules.Describe(new Card

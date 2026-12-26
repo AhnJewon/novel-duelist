@@ -98,7 +98,7 @@ namespace NovelDuelist.Core
             result.Archetype = ArchetypeFactory.FindSame(draft, archetypes);
             if (result.Archetype != null)
             {
-                result.Notes.Add($"같은 카드군이 이미 있어 거기에 넣었습니다: {result.Archetype.Name}");
+                result.Notes.Add($"같은 카드군이 이미 있어 거기에 넣었습니다: [{result.Archetype.Name}]");
                 return;
             }
             result.Archetype = ArchetypeFactory.Create(draft, $"theme-{card.Id}", card.Element, brief.NewElementCount, result.Notes);
@@ -149,7 +149,7 @@ namespace NovelDuelist.Core
         {
             if (!skill.HasStatus) return;
             var spec = StatusCatalog.Get(skill.StatusEffect.Type);
-            if (spec == null || spec.Type == "gestation" || spec.Type == "fruition")
+            if (!StatusCatalog.Castable.Contains(spec))
             {
                 skill.StatusEffect = null;
                 return;

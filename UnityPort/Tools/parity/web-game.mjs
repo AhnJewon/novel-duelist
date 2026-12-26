@@ -34,7 +34,16 @@ export const identity = await js('archetype-identity.js');
 export const combos = await js('archetype-combos.js');
 export const { canPlayCard } = await js('combat-side.js');
 export const cardKeywords = await js('card-keywords.js');
+const { STATUS_EFFECTS } = await js('status-effects.js');
+const { STATUS_CYCLES } = await js('status-cycles.js');
 export const unityExport = await js('unity-export.js');
+
+/** 플레이버 팩의 상태이상 규칙을 얹는다 (local-flavor.js의 applyPackToTables와 같은 자리). */
+export function applyRules({ statusEffects = {}, statusTweaks = {}, cycles = {} }) {
+  Object.assign(STATUS_EFFECTS, statusEffects);
+  for (const [type, tweak] of Object.entries(statusTweaks)) Object.assign(STATUS_EFFECTS[type], tweak);
+  for (const [type, { payoff }] of Object.entries(cycles)) Object.assign(STATUS_CYCLES[type].payoff, payoff);
+}
 
 /** 웹이 켜질 때 보관함에 하는 일 (main.js의 부팅 순서). 순서를 바꾸면 결과가 달라진다. */
 export async function bootCollection() {
