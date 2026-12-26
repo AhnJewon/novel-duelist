@@ -63,7 +63,7 @@ namespace NovelDuelist.UI
         public void Open()
         {
             _draft = Current.Clone();
-            _message.text = "";
+            ShowMessage("");
             _llmOptions.Clear();
             _provider = new Choice<string>("제공자", LlmProvider.All.Select(p => (p.Key, p.Label)).ToList()).With("filter", "filter--archetype");
             _provider.Select(_draft.Provider);
@@ -112,28 +112,41 @@ namespace NovelDuelist.UI
         {
             ReadAccount();
             string asked = _draft.Provider;
-            _message.text = "모델을 불러오고 있습니다…";
+            ShowMessage("모델을 불러오고 있습니다…");
             _listButton.SetEnabled(false);
             try
             {
                 var models = await _llm.ListModels(_draft.Target(), CancellationToken.None);
                 if (asked != _draft.Provider) return;
-                _message.text = models.Count > 0 ? $"모델 {models.Count}개를 찾았습니다. 위에서 고르세요." : "쓸 수 있는 모델이 없습니다.";
+                if (models.Count > 0) ShowMessage($"모델 {models.Count}개를 찾았습니다. 위에서 고르세요.");
+                else ShowError("쓸 수 있는 모델이 없습니다.");
                 ShowModels(models);
             }
             catch (AiException e)
             {
-                _message.text = e.Message;
+                ShowError(e.Message);
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
-                _message.text = "모델을 불러오지 못했습니다.";
+                ShowError("모델을 불러오지 못했습니다.");
             }
             finally
             {
                 _listButton.SetEnabled(true);
             }
+        }
+
+        private void ShowMessage(string text)
+        {
+            _message.text = text;
+            _message.RemoveFromClassList("import__error");
+        }
+
+        private void ShowError(string text)
+        {
+            _message.text = text;
+            _message.AddToClassList("import__error");
         }
 
         private void ShowModels(List<string> models)
@@ -162,7 +175,7 @@ namespace NovelDuelist.UI
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                _message.text = $"파일로 저장하지 못해 이번에 켜 둔 동안만 씁니다: {e.Message}";
+                ShowError($"파일로 저장하지 못해 이번에 켜 둔 동안만 씁니다: {e.Message}");
             }
             _onSaved();
         }

@@ -111,7 +111,7 @@
                     <ui:TextField name="novelAiModel" label="모델" class="field" />
                     <ui:VisualElement name="artOptions" class="filters" />
                     <ui:Label name="settingsWarning" class="import__text" />
-                    <ui:Label name="settingsMessage" class="import__error" />
+                    <ui:Label name="settingsMessage" class="import__text" />
                     <ui:VisualElement class="deck__actions">
                         <ui:Button name="saveSettingsButton" text="저장" class="button button--primary" />
                         <ui:Button name="cancelSettingsButton" text="취소" class="button" />
