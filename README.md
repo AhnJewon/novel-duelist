@@ -141,6 +141,11 @@ ollama pull hf.co/QuantFactory/TIPO-500M-GGUF             # 그림체 다양성 
 
 빌드·린트 명령이 없습니다. 파일 저장 → 브라우저 새로고침이 전부입니다.
 
+### Unity 포팅 (`UnityPort/`)
+
+웹 버전을 Unity 6.3으로 옮기는 중입니다. 지금은 전투만 되고, 카드군 연계·보관함·카드 생성은 아직 없습니다.
+규칙의 기준은 여전히 `js/`입니다. 구조와 대조 방법은 [`UnityPort/README.md`](UnityPort/README.md)에 있습니다.
+
 ### 검증 도구 (`_verify/`)
 
 | 도구 | 용도 |
