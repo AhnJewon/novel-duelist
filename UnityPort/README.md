@@ -16,7 +16,7 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 | `Assets/NovelDuelist/Data` | 웹에서 내보낸 카드·보스 JSON, 보관함 저장과 가져오기 |
 | `Assets/NovelDuelist/Data/Ai` | LLM과 NovelAI에 요청을 보내고 답을 읽는 부분 |
 | `Assets/NovelDuelist/Data/Duel` | 사람과의 대전. 두 게임을 잇는 TCP 연결과 행동 주고받기 |
-| `Assets/NovelDuelist/Data/Flavor` | 플레이버 팩의 글을 읽고 화면의 낱말을 바꾸는 부분 |
+| `Assets/NovelDuelist/Data/Flavor` | 플레이버 팩을 읽고 화면의 낱말을 바꾸는 부분 |
 | `Assets/NovelDuelist/UI` | UI Toolkit 화면. 규칙 판단은 하지 않고 코어에 묻는다 |
 | `Assets/NovelDuelist/Tests` | 코어 테스트(EditMode)와 화면 테스트(PlayMode) |
 | `Tools/CoreTests` | Unity 없이 `dotnet test`로 코어 테스트를 돌리는 프로젝트 |
@@ -31,7 +31,7 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 
 웹 버튼은 `js/unity-export.js`에 있고, 아래의 데이터 내보내기와 같은 함수를 쓴다. 웹의 `덱 JSON 백업` 파일은 카드군이 들어 있지 않아 읽지 않는다.
 같은 카드를 다시 가져오면 새것으로 바뀐다. 덱은 유니티판에서 아직 손대지 않았을 때만 웹의 덱으로 바뀐다.
-웹에서 플레이버 팩을 켜 두었으면 팩의 글도 함께 온다. 팩의 그림은 보내지 않고, 팩이 새로 만든 상태이상은 가져올 때 뗀다.
+웹에서 플레이버 팩을 켜 두었으면 팩도 함께 온다. 카드 그림은 기본 그림만 온다. 팩 없이 온 카드에 팩의 상태이상이 있으면 가져올 때 뗀다.
 
 저장 위치는 윈도우에서 `%USERPROFILE%\AppData\LocalLow\Novel Duelist\Novel Duelist`이다. `collection.json`에는 가져온 카드와 덱만 적고 기본 카드는 적지 않는다. 그래야 기본 카드를 고쳤을 때 저장된 옛 값이 이기지 않는다.
 
@@ -56,6 +56,7 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 - 사이에 서버가 없다. 같은 공유기나 같은 VPN에 있어야 하고, 인터넷 너머라면 방을 여는 쪽이 공유기에서 TCP 5174번 포트를 열어야 한다. 윈도우 방화벽이 물으면 허용한다.
 - 암호화하지 않은 연결로 이름, 덱, 행동이 오간다. AI 키는 보내지 않는다.
 - 웹 버전과는 대전할 수 없다. 아래의 "일부러 다르게 둔 것" 때문에 같은 판이 되지 않는다.
+- 플레이버 팩의 상태이상 규칙이 서로 같아야 한다. 한쪽만 켰거나 팩이 다르면 시작하지 않고 이유를 알려 준다.
 - 두 사람의 게임 버전이 같아야 한다. 규칙이나 카드 정산을 바꾸면 `DuelLink`의 `Greeting` 숫자를 올린다.
 
 두 게임은 같은 시드로 똑같은 판을 하나씩 돌리고 행동만 주고받는다. 행동마다 판의 지문(`BattleState.Digest`)을 함께 보내서, 판이 갈라지면 그 자리에서 멈춘다.
@@ -67,8 +68,11 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 
 웹에서 팩을 켜고 내보낸 파일을 가져오면 저장 폴더의 `flavor.json`에 남고 바로 적용된다. 보관함의 팩 이름 버튼으로 켜고 끈다. 팩의 내용은 저장소와 실행 파일에 들어가지 않는다.
 
-바뀌는 것은 화면의 글이다. 상태이상, 속성, 카드 종류, 등급, 보스의 이름과 대사, 규칙 문장의 낱말이 바뀌고, 대괄호 안의 카드 이름은 그대로다.
-팩의 그림 프롬프트, 카드 기획 지시문, 새 상태이상, 상태이상의 동작 변경, 종족 이름은 읽지 않는다. 규칙이 그대로라서 팩이 다른 두 사람도 대전할 수 있다.
+- **화면의 글**: 상태이상, 속성, 카드 종류, 등급, 보스의 이름과 대사, 규칙 문장의 낱말이 바뀐다. 대괄호 안의 카드 이름은 그대로다.
+- **상태이상 규칙**(`Core/StatusRules.cs`): 새 상태이상을 더하고, 기본 상태이상의 공격 대상 강제와 공격 성공 시 얻는 효과, 순환이 낳는 토큰을 바꾼다. 기본 상태이상의 수치는 바꾸지 못한다. 규칙이 다른 두 게임은 판이 갈라지므로, 대전은 시작할 때 규칙의 지문을 견준다. 팩의 내용은 상대에게 보내지 않는다.
+- **카드 연성**(`Core/Forge/ForgeFlavor.cs`): 기획 지시문, 그림 태그와 부정 태그, 종족의 이름과 그림 태그를 쓴다.
+
+그림의 등급을 올린 팩은 걸러 낼 낱말 목록이 있어야 한다. 목록이 비어 있으면 그리지 않는다. 거르기는 NovelAI로 보내기 직전에 하므로 직접 고친 프롬프트도 지나가고, 뺀 태그는 화면에 알린다.
 
 ## 웹 버전과 대조하기
 
@@ -80,6 +84,9 @@ node --experimental-default-type=module Tools/parity/export-data.mjs
 # 새 판 1,500개를 기록하고 같은 결과가 나오는지 본다
 node --experimental-default-type=module Tools/parity/record-games.mjs /tmp/games 1500
 PARITY_GAMES=/tmp/games dotnet test Tools/CoreTests
+
+# 플레이버 팩의 상태이상 규칙을 얹은 판
+node --experimental-default-type=module Tools/parity/record-games.mjs /tmp/games 1500 1 Tools/parity/sea-rules.json
 ```
 
 카드 정산(예산, 설명문)은 규칙을 벗어난 무작위 카드로 따로 대조한다. 기록은 `Tools/parity/settlements.json`이고, 웹의 예산이나 설명문을 바꾸면 다시 만든다.
