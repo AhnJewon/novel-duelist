@@ -73,6 +73,8 @@ namespace NovelDuelist.UI
             root.Q("bossPanel").RegisterCallback<ClickEvent>(_ => Pick(TargetSpec.Face));
             root.Q("playerPanel").RegisterCallback<ClickEvent>(_ => Pick(TargetSpec.SelfFace));
             _screen.RegisterCallback<KeyDownEvent>(OnKeyDown);
+            // 🐛 수정: 줄을 더한 직후에 내리면 새 줄의 높이가 정해지기 전이라 마지막 줄이 잘렸다. 배치가 끝날 때마다 내린다.
+            _logView.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => ScrollLogToEnd());
 
             BuildBossList(root.Q("bossList"));
             ShowBossSelect();
@@ -314,9 +316,9 @@ namespace NovelDuelist.UI
                 _logView.Add(new Label(entry.Text).With("log__line", $"log__line--{entry.Kind.ToString().ToLowerInvariant()}"));
             }
             while (_logView.childCount > MaxLogLines) _logView.RemoveAt(0);
-            // 새 줄의 높이는 다음 배치 때 정해지므로 그 뒤에 내린다.
-            _logView.schedule.Execute(() => _logView.verticalScroller.value = _logView.verticalScroller.highValue);
         }
+
+        private void ScrollLogToEnd() => _logView.verticalScroller.value = _logView.verticalScroller.highValue;
 
         private void RefreshSelection()
         {
