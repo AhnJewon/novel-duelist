@@ -1,9 +1,9 @@
 using System;
-using System.Collections.Generic;
+using System.Linq;
 
 namespace NovelDuelist.Core
 {
-    /// <summary>스킬에 어떤 효과가 켜져 있는지, 그 크기가 얼마인지 읽는다 (원본 config.js의 EFFECT_COSTS / EFFECT_MAGNITUDE).</summary>
+    /// <summary>스킬에 어떤 효과가 켜져 있는지, 그 크기가 얼마인지 읽는다 (효과 표는 EffectCatalog).</summary>
     public static class SkillInfo
     {
         private const int MaxActivatedUses = 2;
@@ -19,40 +19,8 @@ namespace NovelDuelist.Core
         private static bool IsLight(Skill s)
         {
             if (ActivationCost.Read(s) != ActivationCostKind.None) return false;
-            var units = new List<double>(ActiveEffectUnits(s));
-            return units.Count == 1 && units[0] <= LightEffectUnits;
-        }
-
-        /// <summary>켜진 효과마다 크기를 단위로 환산해 돌려준다. 크기 개념이 없는 효과는 무한대다(가볍다고 볼 수 없다).</summary>
-        private static IEnumerable<double> ActiveEffectUnits(Skill s)
-        {
-            const double unscaled = double.PositiveInfinity;
-            int hits = Math.Max(1, s.MultiHit);
-            if (s.Damage > 0) yield return s.Damage * hits / 10.0;
-            if (s.Shield > 0) yield return s.Shield / 8.0;
-            if (s.Heal > 0) yield return s.Heal / 8.0;
-            if (s.HasStatus) yield return s.StatusEffect.Value * Math.Max(1, s.StatusEffect.Duration) / 16.0;
-            if (s.DrawCards > 0) yield return s.DrawCards / 1.5;
-            if (s.ManaGain > 0) yield return s.ManaGain / 1.5;
-            if (s.MultiHit > 1) yield return unscaled;
-            if (s.CritChance > 0) yield return s.CritChance * 100 / 35;
-            if (s.LifestealPercent > 0) yield return s.LifestealPercent * 100 / 35;
-            if (s.ExecuteThreshold > 0) yield return s.ExecuteThreshold * 100 / 25;
-            if (s.ThornsPercent > 0) yield return s.ThornsPercent * 100 / 15;
-            if (s.DamageReduction > 0) yield return s.DamageReduction / 20.0;
-            if (s.MaxHpGain > 0) yield return s.MaxHpGain / 5.0;
-            if (s.AttackDown > 0) yield return s.AttackDown / 3.0;
-
-            foreach (int count in new[] { s.Destroy, s.DestroyStructure, s.DisableStructure, s.Evolve, s.Transform, s.ElementShift, s.SearchDeck, s.SummonToken, s.InvulnerableTurns })
-                if (count > 0) yield return count;
-
-            if (s.DirectAttack) yield return unscaled;
-            if (s.IsAoeSpell) yield return unscaled;
-            if (s.PierceShield) yield return unscaled;
-            if (s.DoubleCastNext) yield return unscaled;
-            if (s.Silence) yield return unscaled;
-            if (s.DiscardCard) yield return unscaled;
-            if (s.FuseSummon > 0) yield return unscaled;
+            var effects = EffectCatalog.ActiveIn(s).ToList();
+            return effects.Count == 1 && effects[0].Units != null && effects[0].Units(s) <= LightEffectUnits;
         }
 
         /// <summary>함정의 "특정 키워드를 가진 카드" 조건이 쓰는 이름으로 스킬을 조회한다.</summary>
@@ -112,6 +80,19 @@ namespace NovelDuelist.Core
             }
         }
 
+        /// <summary>대가를 치르는 효과는 그만큼 싸게 담을 수 있다.</summary>
+        public static double Discount(Skill skill)
+        {
+            switch (Read(skill))
+            {
+                case ActivationCostKind.DiscardHand: return 0.75;
+                case ActivationCostKind.SacrificeMinion: return 0.6;
+                case ActivationCostKind.SacrificeStructure: return 0.7;
+                case ActivationCostKind.PayHp: return 0.8;
+                default: return 1;
+            }
+        }
+
         public static string Describe(Skill skill)
         {
             switch (Read(skill))
@@ -127,21 +108,9 @@ namespace NovelDuelist.Core
 
     public static class Elements
     {
-        public static bool IsKnown(string element)
-        {
-            switch (element)
-            {
-                case "fire":
-                case "water":
-                case "lightning":
-                case "holy":
-                case "dark":
-                case "nature":
-                    return true;
-                default:
-                    return false;
-            }
-        }
+        public static readonly string[] All = { "fire", "water", "lightning", "holy", "dark", "nature" };
+
+        public static bool IsKnown(string element) => Array.IndexOf(All, element) >= 0;
 
         public static string NameOf(string element)
         {

@@ -1,0 +1,77 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NovelDuelist.Core;
+using Newtonsoft.Json.Linq;
+
+namespace NovelDuelist.Data
+{
+    /// <summary>AI의 답을 카드 기획으로 옮긴다 (원본 card-forge.js의 normalizeIncomingCardData).</summary>
+    public static class PlanReader
+    {
+        /// <summary>작은 모델이 skill 안에 넣어야 할 것을 밖에 적는 일이 잦다. 이 칸들은 밖에 있어도 받는다.</summary>
+        private static readonly string[] OftenMisplaced =
+        {
+            "damage", "shield", "heal", "multiHit", "drawCards", "manaGain", "statusEffect", "passiveEffect", "destroy", "transform",
+            "elementShift", "elementShiftTo", "thornsPercent", "destroyStructure", "disableStructure", "searchDeck", "summonToken",
+            "pierceShield", "doubleCastNext", "flavorText", "isVanilla", "activated",
+        };
+
+        /// <returns>카드를 읽을 수 없으면 null.</returns>
+        public static CardPlan Read(string answer)
+        {
+            var json = LenientJson.Find(answer);
+            if (json == null) return null;
+            var skill = SkillOf(json);
+            json.Remove("skill");
+            var plan = new CardPlan
+            {
+                Card = LenientJson.Fill(new Card(), json),
+                ArtSeeds = Joined(json["visualSeeds"]),
+                NewArchetype = json["archetype"] is JObject theme ? ReadArchetype(theme) : null,
+            };
+            plan.Card.Skill = ReadSkill(skill);
+            return plan;
+        }
+
+        private static JObject SkillOf(JObject json)
+        {
+            var raw = json["skill"] ?? (json["skills"] as JArray)?.FirstOrDefault() ?? json["ability"];
+            var skill = raw as JObject ?? new JObject();
+            if (raw is JValue && raw.Type == JTokenType.String) skill["description"] = raw;
+            foreach (string key in OftenMisplaced)
+                if (skill[key] == null && json[key] != null) skill[key] = json[key];
+            return skill;
+        }
+
+        private static Skill ReadSkill(JObject json)
+        {
+            if (json["statusEffect"] is JValue name && name.Type == JTokenType.String) json["statusEffect"] = new JObject { ["type"] = name };
+            var activated = json["activated"] as JObject;
+            json.Remove("activated");
+            var skill = LenientJson.Fill(new Skill(), json);
+            skill.CritChance = Ratio(skill.CritChance);
+            skill.LifestealPercent = Ratio(skill.LifestealPercent);
+            skill.ExecuteThreshold = Ratio(skill.ExecuteThreshold);
+            skill.ThornsPercent = Ratio(skill.ThornsPercent);
+            if (activated != null) skill.Activated = ReadSkill(activated);
+            return skill;
+        }
+
+        /// <summary>30이라고 적은 비율도 0.3으로 읽는다.</summary>
+        private static double Ratio(double value) => Math.Round(value > 1 ? Math.Min(1, value / 100) : Math.Max(0, value), 2);
+
+        private static Archetype ReadArchetype(JObject json)
+        {
+            var archetype = LenientJson.Fill(new Archetype(), json);
+            archetype.ComboStatuses = Strings(json["statuses"]);
+            return archetype;
+        }
+
+        private static List<string> Strings(JToken token) =>
+            token is JArray array ? array.Where(t => t.Type == JTokenType.String).Select(t => t.ToString()).ToList()
+            : token?.Type == JTokenType.String ? new List<string> { token.ToString() } : new List<string>();
+
+        private static string Joined(JToken token) => string.Join(", ", Strings(token));
+    }
+}

@@ -15,6 +15,8 @@ namespace NovelDuelist.Core
         public string Type;
         public int Duration;
         public int Value;
+
+        public SkillStatus Clone() => (SkillStatus)MemberwiseClone();
     }
 
     public class Aura
@@ -24,6 +26,8 @@ namespace NovelDuelist.Core
         public int DamageReduction;
         public string Scope;
         public string ScopeValue;
+
+        public Aura Clone() => (Aura)MemberwiseClone();
     }
 
     public class PassiveEffect
@@ -36,6 +40,13 @@ namespace NovelDuelist.Core
 
         public bool HasPerTurn =>
             ManaPerTurn > 0 || EndTurnShield > 0 || EndTurnAoeShield > 0 || EndTurnAoeHeal > 0;
+
+        public PassiveEffect Clone()
+        {
+            var copy = (PassiveEffect)MemberwiseClone();
+            copy.Aura = Aura?.Clone();
+            return copy;
+        }
     }
 
     public class TrapCondition
@@ -110,6 +121,16 @@ namespace NovelDuelist.Core
 
         public bool HasStatus =>
             StatusEffect != null && !string.IsNullOrEmpty(StatusEffect.Type) && StatusEffect.Type != "none";
+
+        /// <summary>한쪽을 고쳐도 다른 쪽이 바뀌지 않는 사본.</summary>
+        public Skill Clone()
+        {
+            var copy = (Skill)MemberwiseClone();
+            copy.StatusEffect = StatusEffect?.Clone();
+            copy.PassiveEffect = PassiveEffect?.Clone();
+            copy.Activated = Activated?.Clone();
+            return copy;
+        }
     }
 
     /// <summary>카드 한 장. 보관함의 정의와 덱·손패의 사본이 같은 형식을 쓴다.</summary>
@@ -265,6 +286,9 @@ namespace NovelDuelist.Core
         public string Element;
         public List<string> Elements;
         public string Description;
+
+        /// <summary>이 카드군이 무엇인지 적은 글. 새 카드를 기획할 때 그대로 읽힌다.</summary>
+        public string Concept;
 
         /// <summary>대표 이름 키워드. 카드군을 찾을 때 쓴다. 이름을 세는 규칙은 Keywords를 읽는다.</summary>
         public string Keyword;

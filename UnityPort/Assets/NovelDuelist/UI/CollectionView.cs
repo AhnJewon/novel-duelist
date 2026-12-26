@@ -101,8 +101,8 @@ namespace NovelDuelist.UI
 
         private void AddFilter<T>(string label, Action<T> set, IReadOnlyList<(T Value, string Name)> options, string extraClass = null)
         {
-            var field = new DropdownField(label, options.Select(o => o.Name).ToList(), 0).With("filter", extraClass);
-            field.RegisterValueChangedCallback(_ => ApplyFilter(() => set(options[Mathf.Max(0, field.index)].Value)));
+            var field = new Choice<T>(label, options).With("filter", extraClass);
+            field.RegisterValueChangedCallback(_ => ApplyFilter(() => set(field.Selected)));
             _filterRow.Add(field);
         }
 

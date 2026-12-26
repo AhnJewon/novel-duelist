@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Linq;
+using System.Net.Http;
 using NovelDuelist.Core;
 using NovelDuelist.Data;
 using UnityEngine;
@@ -24,6 +25,7 @@ namespace NovelDuelist.UI
         private CardLibrary _library;
         private CardCollection _collection;
         private CollectionView _collectionView;
+        private ForgeView _forgeView;
         private CardDetail _detail;
         private BossDefinition _boss;
         private BoardView _playerBoard;
@@ -42,6 +44,7 @@ namespace NovelDuelist.UI
         private VisualElement _bossList;
         private Label _bossSelectHint;
         private VisualElement _collectionRoot;
+        private VisualElement _forgeRoot;
         private VisualElement _resultView;
         private VisualElement _handView;
         private ScrollView _logView;
@@ -52,6 +55,9 @@ namespace NovelDuelist.UI
 
         /// <summary>저장 폴더. 비워 두면 유니티가 정한 자리를 쓴다. 테스트가 플레이어의 저장을 건드리지 않도록 바꿀 수 있다.</summary>
         public static string SaveFolder { get; set; }
+
+        /// <summary>AI 요청을 보내는 통로. 비워 두면 인터넷으로 보낸다. 테스트가 요금이 드는 진짜 서버를 부르지 않도록 바꿀 수 있다.</summary>
+        public static HttpMessageHandler AiHandler { get; set; }
 
         /// <summary>지금 진행 중인 판. 보스 선택 화면에서는 null이다.</summary>
         public BattleEngine Battle { get; private set; }
@@ -71,6 +77,7 @@ namespace NovelDuelist.UI
             _bossList = root.Q("bossList");
             _bossSelectHint = root.Q<Label>("bossSelectHint");
             _collectionRoot = root.Q("collection");
+            _forgeRoot = root.Q("forge");
             _detail = new CardDetail(root.Q("detail"));
             _handView = root.Q("hand");
             _logView = root.Q<ScrollView>("log");
@@ -90,15 +97,20 @@ namespace NovelDuelist.UI
             // 🐛 수정: 줄을 더한 직후에 내리면 새 줄의 높이가 정해지기 전이라 마지막 줄이 잘렸다. 배치가 끝날 때마다 내린다.
             _logView.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => ScrollLogToEnd());
 
-            var store = new CollectionStore(SaveFolder ?? Application.persistentDataPath);
+            string folder = SaveFolder ?? Application.persistentDataPath;
+            var store = new CollectionStore(folder);
             _collection = new CardCollection(_library, store.Load(out string warning));
             _collectionView = new CollectionView(_collectionRoot, _collection, store, ShowBossSelect);
             root.Q<Button>("collectionButton").clicked += ShowCollection;
+            _forgeView = new ForgeView(_forgeRoot, _collection, store, new AiSettingsStore(folder), AiHandler, ShowBossSelect);
+            root.Q<Button>("forgeButton").clicked += ShowForge;
 
             BuildBossList();
             ShowBossSelect();
             if (warning != null) _bossSelectHint.text = warning;
         }
+
+        private void OnDisable() => _forgeView?.Dispose();
 
         private static uint NewSeed() => unchecked((uint)Environment.TickCount);
 
@@ -135,11 +147,18 @@ namespace NovelDuelist.UI
             _collectionView.Open();
         }
 
+        private void ShowForge()
+        {
+            ShowOnly(_forgeRoot);
+            _forgeView.Open();
+        }
+
         private void ShowOnly(VisualElement view)
         {
             _bossSelectView.EnableInClassList("hidden", view != _bossSelectView);
             _battleView.EnableInClassList("hidden", view != _battleView);
             _collectionRoot.EnableInClassList("hidden", view != _collectionRoot);
+            _forgeRoot.EnableInClassList("hidden", view != _forgeRoot);
             _resultView.AddToClassList("hidden");
         }
 

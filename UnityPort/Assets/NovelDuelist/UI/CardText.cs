@@ -18,7 +18,7 @@ namespace NovelDuelist.UI
         };
 
         public static readonly IReadOnlyList<(string Element, string Name)> ElementNames =
-            new[] { "fire", "water", "lightning", "holy", "dark", "nature" }.Select(e => (e, Elements.NameOf(e))).ToList();
+            Elements.All.Select(e => (e, Elements.NameOf(e))).ToList();
 
         public static string Kind(Card card) =>
             $"{Elements.NameOf(card.Element)} · {TypeNames.First(t => t.Type == card.CardType).Name}";

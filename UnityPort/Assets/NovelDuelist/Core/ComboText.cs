@@ -44,6 +44,15 @@ namespace NovelDuelist.Core
         public static IEnumerable<string> Describe(Archetype archetype) =>
             archetype.Combos.Where(c => ComboAction.Get(c.Action) != null).Select(c => Describe(archetype, c));
 
+        public static IEnumerable<string> Triggers => Conditions.Keys;
+
+        /// <summary>고정 위력(flat)은 증가하지 않으므로 여기에 없다.</summary>
+        public static IEnumerable<string> ScalingKeys => Scalings.Keys;
+
+        public static bool IsTrigger(string key) => key != null && Conditions.ContainsKey(key);
+
+        public static bool IsScaling(string key) => key == "flat" || (key != null && Scalings.ContainsKey(key));
+
         public static string Condition(string trigger) =>
             trigger != null && Conditions.TryGetValue(trigger, out string text) ? text : Conditions["always"];
 

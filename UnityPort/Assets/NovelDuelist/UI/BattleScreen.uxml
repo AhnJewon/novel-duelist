@@ -25,7 +25,10 @@
             <ui:Label text="Novel Duelist" class="boss-select__title" />
             <ui:Label name="bossSelectHint" class="boss-select__hint" />
             <ui:VisualElement name="bossList" class="boss-list" />
-            <ui:Button name="collectionButton" text="보관함과 덱 편성" class="button button--primary boss-select__collection" />
+            <ui:VisualElement class="boss-select__actions">
+                <ui:Button name="collectionButton" text="보관함과 덱 편성" class="button button--primary" />
+                <ui:Button name="forgeButton" text="카드 연성" class="button button--primary" />
+            </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="collection" class="collection hidden">
             <ui:VisualElement class="collection__main">
@@ -56,6 +59,63 @@
                     <ui:Label name="importError" class="import__error" />
                     <ui:Button name="importButton" text="가져오기" class="button button--primary" />
                     <ui:Button name="cancelImportButton" text="취소" class="button" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="forge" class="collection hidden">
+            <ui:VisualElement class="collection__main">
+                <ui:VisualElement class="collection__header">
+                    <ui:Label text="카드 연성" class="collection__title" />
+                    <ui:Label name="forgeStatus" class="collection__status" />
+                </ui:VisualElement>
+                <ui:VisualElement class="forge__body">
+                    <ui:ScrollView name="forgeForm" class="forge__form">
+                        <ui:TextField name="forgeConcept" label="어떤 카드인가요?" multiline="true" class="field field--tall" />
+                        <ui:VisualElement name="forgeOptions" class="filters" />
+                        <ui:TextField name="forgeName" label="이름 (비우면 AI가 짓습니다)" class="field" />
+                        <ui:TextField name="forgeEffect" label="원하는 효과 (비우면 AI가 정합니다)" class="field" />
+                        <ui:Button name="planButton" text="카드 기획하기" class="button button--primary" />
+                        <ui:Button name="stopButton" text="멈추기" class="button hidden" />
+                        <ui:Label name="forgeCost" class="forge__note" />
+                    </ui:ScrollView>
+                    <ui:VisualElement name="forgeResult" class="forge__result hidden">
+                        <ui:VisualElement class="forge__preview">
+                            <ui:VisualElement name="forgeCard" />
+                            <ui:Label name="forgeNotes" class="forge__notes" />
+                        </ui:VisualElement>
+                        <ui:TextField name="artPrompt" label="그림 프롬프트 (적힌 그대로 보냅니다)" multiline="true" class="field field--tall" />
+                        <ui:Button name="drawButton" text="그림 그리기" class="button" />
+                        <ui:Label name="drawCost" class="forge__note" />
+                        <ui:Toggle name="forgeToDeck" text="출전 덱에도 넣기" value="true" class="forge__toggle" />
+                        <ui:Button name="saveForgedButton" text="보관함에 저장" class="button button--primary" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="sidebar collection__side">
+                <ui:VisualElement name="forgeDetail" class="detail detail--tall" />
+                <ui:VisualElement class="forge__gap" />
+                <ui:Button name="openSettingsButton" text="AI 설정" class="button" />
+                <ui:Button name="closeForgeButton" text="보스 선택으로" class="button button--primary" />
+            </ui:VisualElement>
+            <ui:VisualElement name="settingsPanel" class="result hidden">
+                <ui:VisualElement class="result__panel import__panel">
+                    <ui:Label text="AI 설정" class="import__title" />
+                    <ui:Label text="카드 기획" class="settings__heading" />
+                    <ui:VisualElement name="llmOptions" class="filters" />
+                    <ui:TextField name="llmKey" label="API 키" class="field" />
+                    <ui:TextField name="llmModel" label="모델" class="field" />
+                    <ui:TextField name="llmUrl" label="주소" class="field" />
+                    <ui:Button name="listModelsButton" text="쓸 수 있는 모델 불러오기" class="button" />
+                    <ui:Label text="그림 (NovelAI)" class="settings__heading" />
+                    <ui:TextField name="novelAiKey" label="API 키" class="field" />
+                    <ui:TextField name="novelAiModel" label="모델" class="field" />
+                    <ui:VisualElement name="artOptions" class="filters" />
+                    <ui:Label name="settingsWarning" class="import__text" />
+                    <ui:Label name="settingsMessage" class="import__error" />
+                    <ui:VisualElement class="deck__actions">
+                        <ui:Button name="saveSettingsButton" text="저장" class="button button--primary" />
+                        <ui:Button name="cancelSettingsButton" text="취소" class="button" />
+                    </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

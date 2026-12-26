@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using NovelDuelist.Core;
+using NovelDuelist.Data;
+using NUnit.Framework;
+
+namespace NovelDuelist.Tests
+{
+    public class CardForgeTests
+    {
+        private const string FrostKnight = "{\"name\":\"서리 기사\",\"element\":\"water\",\"visualSeeds\":\"frost knight, icy_sword\","
+            + "\"attack\":12,\"defense\":5,\"hp\":24,\"skill\":{\"name\":\"한파\",\"damage\":14,\"description\":\"적 1체에 14 피해\"}}";
+
+        private static readonly string[] Types = { CardTypes.Unit, CardTypes.Spell, CardTypes.Structure, CardTypes.Trap };
+
+        private static readonly List<Archetype> NoArchetypes = new List<Archetype>();
+
+        private static Archetype Frost() => new Archetype
+        {
+            Id = "frost", Name = "서리 마법결사", Keyword = "서리", Keywords = { "서리" }, Element = "water", Elements = new List<string> { "water" },
+            Concept = "얼어붙은 호수를 지키는 마법사들.", Combos = { new ArchetypeCombo { Action = "freeze" } },
+        };
+
+        private static ForgedCard Forge(FakeAiServer server, ForgeRequest request, IReadOnlyList<Archetype> archetypes = null, int seed = 1) =>
+            new CardPlanner(new HttpClient(server), new Random(seed))
+                .Forge(request, new AiSettings(), archetypes ?? NoArchetypes, null, CancellationToken.None).GetAwaiter().GetResult();
+
+        private static CardPlan Read(string answer) => PlanReader.Read(answer);
+
+        // ── AI의 답 읽기 ─────────────────────────────────────────
+
+        [TestCase("생각했습니다.\n```json\n{0}\n```\n끝.")]
+        [TestCase("<think>{{\"name\":\"가짜\"}}</think>{0}")]
+        [TestCase("{{\"note\":1}} {0}")]
+        public void Card_is_found_inside_other_text(string wrapping) =>
+            Assert.AreEqual("서리 기사", Read(string.Format(wrapping, FrostKnight)).Card.Name);
+
+        [Test]
+        public void Cut_answer_keeps_what_was_finished()
+        {
+            var plan = Read(FrostKnight.Substring(0, FrostKnight.IndexOf("\"description\"", StringComparison.Ordinal) + 18));
+            Assert.AreEqual("서리 기사", plan.Card.Name);
+            Assert.AreEqual(14, plan.Card.Skill.Damage);
+        }
+
+        [Test]
+        public void Sloppy_values_are_understood()
+        {
+            var plan = Read("{\"name\":\"가\",\"attack\":\"12\",\"damage\":\"9 피해\",\"skill\":{\"critChance\":30,\"statusEffect\":\"burn\","
+                + "\"pierceShield\":\"true\",\"drawCards\":null}}");
+            Assert.AreEqual(12, plan.Card.Attack);
+            Assert.AreEqual(9, plan.Card.Skill.Damage);
+            Assert.AreEqual(0.3, plan.Card.Skill.CritChance);
+            Assert.AreEqual("burn", plan.Card.Skill.StatusEffect.Type);
+            Assert.IsTrue(plan.Card.Skill.PierceShield);
+        }
+
+        [Test]
+        public void Answer_without_an_object_is_not_a_card() => Assert.IsNull(Read("죄송하지만 만들 수 없습니다."));
+
+        // ── 한 장 만들기 ─────────────────────────────────────────
+
+        [Test]
+        public void Choices_made_by_the_player_win()
+        {
+            var card = Forge(new FakeAiServer().AnswerAsOllama(FrostKnight), new ForgeRequest
+            {
+                CardType = CardTypes.Spell, Element = "fire", Rarity = "epic", Cost = 6, Name = "내가 지은 이름", EffectRequest = "피해를 준다",
+            }).Card;
+            Assert.AreEqual((CardTypes.Spell, "fire", "epic", 6, "내가 지은 이름"), (card.CardType, card.Element, card.Rarity, card.Cost, card.Name));
+            Assert.AreEqual(0, card.Attack + card.Defense + card.Hp);
+            Assert.Greater(card.Skill.Damage, 0);
+        }
+
+        [Test]
+        public void Card_joins_the_chosen_archetype_and_takes_its_element()
+        {
+            var frost = Frost();
+            var forged = Forge(new FakeAiServer().AnswerAsOllama(FrostKnight.Replace("water", "fire")),
+                new ForgeRequest { Affiliation = Affiliation.Existing, Archetype = frost }, new[] { frost });
+            Assert.AreEqual(("frost", "water"), (forged.Card.ThemeId, forged.Card.Element));
+            Assert.IsFalse(forged.IsNewArchetype);
+        }
+
+        [Test]
+        public void Unknown_archetype_id_leaves_the_card_unaffiliated()
+        {
+            var forged = Forge(new FakeAiServer().AnswerAsOllama(FrostKnight.Replace("\"element\"", "\"themeId\":\"없음\",\"element\"")), new ForgeRequest());
+            Assert.IsNull(forged.Archetype);
+            Assert.IsNull(forged.Card.ThemeId);
+        }
+
+        [Test]
+        public void New_archetype_is_founded_but_a_twin_joins_the_existing_one()
+        {
+            string answer = FrostKnight.Replace("\"element\"", "\"archetype\":{\"name\":\"[서리 순례단]\",\"keywords\":[\"서리의\"],"
+                + "\"combos\":[{\"action\":\"discharge\",\"trigger\":\"charged\"}]},\"element\"");
+            var request = new ForgeRequest { Affiliation = Affiliation.New };
+            var founded = Forge(new FakeAiServer().AnswerAsOllama(answer), request);
+            Assert.IsTrue(founded.IsNewArchetype);
+            Assert.AreEqual(("서리 순례단", "서리", founded.Archetype.Id), (founded.Archetype.Name, founded.Archetype.Keyword, founded.Card.ThemeId));
+            CollectionAssert.AreEqual(new[] { "stockpile", "discharge" }, founded.Archetype.Combos.Select(c => c.Action));
+
+            var frost = Frost();
+            var joined = Forge(new FakeAiServer().AnswerAsOllama(answer), request, new[] { frost });
+            Assert.AreSame(frost, joined.Archetype);
+            Assert.IsFalse(joined.IsNewArchetype);
+        }
+
+        [Test]
+        public void Bad_plan_is_sent_back_once_with_the_reasons()
+        {
+            var server = new FakeAiServer().AnswerAsOllama("{\"name\":\"가\",\"skill\":{\"description\":\"상대가 공격할 때 방어막을 얻는다\"}}")
+                .AnswerAsOllama(FrostKnight);
+            var forged = Forge(server, new ForgeRequest { EffectRequest = "피해" });
+            Assert.AreEqual(2, server.Requests.Count);
+            StringAssert.Contains("상대 행동에 반응", (string)server.LastBody.SelectToken("messages[1].content"));
+            Assert.AreEqual("서리 기사", forged.Card.Name);
+        }
+
+        [Test]
+        public void First_plan_is_kept_when_the_second_question_fails()
+        {
+            var server = new FakeAiServer().AnswerAsOllama(FrostKnight.Replace("에 14", "에 99"));
+            Assert.AreEqual("서리 기사", Forge(server, new ForgeRequest()).Card.Name);
+        }
+
+        [Test]
+        public void Unreadable_answers_end_in_a_clear_error()
+        {
+            var server = new FakeAiServer().AnswerAsOllama("없음").AnswerAsOllama("없음");
+            StringAssert.Contains("읽지 못했습니다", Assert.Throws<AiException>(() => Forge(server, new ForgeRequest())).Message);
+        }
+
+        /// <summary>AI가 무엇을 답하든 나온 카드는 규칙 안에 있고, 앞면의 글이 비지 않는다.</summary>
+        [Test]
+        public void Any_answer_becomes_a_playable_card()
+        {
+            var random = new Random(5);
+            for (int i = 0; i < 3000; i++)
+            {
+                var request = new ForgeRequest
+                {
+                    CardType = Types[i % Types.Length],
+                    Affiliation = (Affiliation)(i % 4),
+                    Archetype = i % 4 == (int)Affiliation.Existing ? Frost() : null,
+                    Concept = random.Next(2) == 0 ? "눈보라" : null,
+                };
+                var brief = DesignBrief.Roll(request, random.Next(2) == 0, random);
+                Assert.IsNotEmpty(ForgePrompt.System(brief, new[] { Frost() }, true));
+                var forged = CardForge.Assemble(RandomPlan(random), brief, new[] { Frost() }, "custom-1", random);
+                var card = forged.Card;
+                string about = $"{i}: {CardJson.Write(card)}";
+
+                Assert.IsNotEmpty(card.Name, about);
+                Assert.LessOrEqual(card.Name.Length, CardNaming.MaxLength, about);
+                Assert.IsNotEmpty(card.Skill.Description + card.Skill.Activated?.Description, about);
+                Assert.AreEqual(brief.Cost, card.Cost, about);
+                Assert.IsTrue(Elements.IsKnown(card.Element), about);
+                Assert.AreEqual(card.CardType == CardTypes.Trap, card.Skill.TrapTrigger != null, about);
+                if (!card.IsUnit) Assert.IsTrue(EffectCatalog.AbilitiesIn(card.Skill).Any(), about);
+                if (card.IsStructure) Assert.IsNotNull(card.Skill.PassiveEffect, about);
+                Assert.IsNotEmpty(ArtPrompt.Compose(card, forged.ArtSeeds, forged.Subjects, random), about);
+                if (forged.IsNewArchetype) CheckCombos(forged.Archetype);
+            }
+        }
+
+        private static CardPlan RandomPlan(Random random)
+        {
+            T Any<T>(params T[] options) => options[random.Next(options.Length)];
+            int Number() => random.Next(3) == 0 ? random.Next(-5, 60) : 0;
+            string Trigger() => Any(ComboText.Triggers.Append("엉뚱").Append(null).ToArray());
+            string Scaling() => Any(ComboText.ScalingKeys.Append("엉뚱").Append(null).ToArray());
+            return new CardPlan
+            {
+                ArtSeeds = Any(null, "", "dragon (monster), flying_high"),
+                Card = new Card
+                {
+                    Name = Any(null, " ", "서리 기사", "아주 길고 길고 길고 긴 이름을 가진 불꽃의 첨탑", "[심연]"),
+                    Element = Any(null, "엉뚱", "fire", "dark"), Attack = Number(), Defense = Number(), Hp = Number(), Cost = Number(),
+                    Races = Any(null, new List<string> { "dragon", "엉뚱" }), Sex = Any(null, "엉뚱", "male"), ThemeId = Any(null, "frost", "엉뚱"),
+                    Skill = new Skill
+                    {
+                        Damage = Number(), Shield = Number(), Heal = Number(), MultiHit = Number(), DrawCards = Number(), Destroy = Number(),
+                        InvulnerableTurns = Number(), CritChance = Any(0, 0.5), TrapTrigger = Any(null, "엉뚱", "foeAttacks"),
+                        StatusEffect = Any(null, new SkillStatus { Type = Any("엉뚱", "burn", "gestation", "symbiosis", "none"), Value = Number() }),
+                        PassiveEffect = Any(null, new PassiveEffect { Aura = new Aura { Scope = Any(null, "archetype", "cardType"), AttackBonus = Number() } }),
+                        Activated = Any(null, new Skill { Damage = Number() }),
+                    },
+                },
+                NewArchetype = Any(null, new Archetype
+                {
+                    Name = Any(null, "잿불 순례단"), Keywords = Any(new List<string>(), new List<string> { "잿불", "순례자의" }),
+                    ComboScope = Any("race", "cardType", "엉뚱"), ComboStatuses = Any(new List<string>(), new List<string> { "stun", "엉뚱" }),
+                    Combos = Enumerable.Range(0, random.Next(5)).Select(_ => new ArchetypeCombo
+                    {
+                        Action = Any(ComboAction.All.Select(a => a.Key).Append("엉뚱").ToArray()), Trigger = Trigger(), Scaling = Scaling(),
+                    }).ToList(),
+                }),
+            };
+        }
+
+        /// <summary>영영 이루어지지 않는 조건을 가진 연계가 남지 않아야 한다.</summary>
+        private static void CheckCombos(Archetype a)
+        {
+            bool charges = a.Combos.Any(c => c.Action == "stockpile" || c.Action == "overload");
+            Assert.That(a.Combos.Count, Is.InRange(1, ArchetypeFactory.MaxCombos));
+            foreach (var combo in a.Combos)
+            {
+                var action = ComboAction.Get(combo.Action);
+                Assert.IsNotNull(action);
+                if (combo.Action == "discharge" || combo.Trigger == "charged" || combo.Scaling == "perCharge") Assert.IsTrue(charges);
+                if (combo.Trigger == "keywordVariety") Assert.Greater(Math.Max(a.Keywords.Count, a.SubKeywords.Count), 1);
+                if (combo.Trigger == "elementVariety") Assert.Greater(a.Elements.Count, 1);
+                if (action.UsesStatus) Assert.IsNotEmpty(action.StatusesOf(a, combo));
+            }
+        }
+
+        // ── 지시문과 그림 ────────────────────────────────────────
+
+        [Test]
+        public void Prompt_carries_only_the_rules_of_this_card()
+        {
+            string Prompt(string type) => ForgePrompt.System(DesignBrief.Roll(new ForgeRequest { CardType = type, Rarity = "epic" }, false, new Random(3)), NoArchetypes, false);
+            StringAssert.Contains("endTurnShield", Prompt(CardTypes.Structure));
+            foreach (string type in Types.Where(t => t != CardTypes.Structure)) StringAssert.DoesNotContain("passiveEffect", Prompt(type));
+            StringAssert.Contains("발동조건", Prompt(CardTypes.Trap));
+            StringAssert.DoesNotContain("발동조건", Prompt(CardTypes.Spell));
+        }
+
+        [Test]
+        public void Art_prompt_starts_with_the_style_and_keeps_the_seeds()
+        {
+            var card = new Card { CardType = CardTypes.Unit, Element = "fire", Sex = BodySex.Male, Races = new List<string> { "dragon" } };
+            var tags = ArtPrompt.Compose(card, "flame_sword (weapon), scarred face", 2, new Random(1)).Split(new[] { ", " }, StringSplitOptions.None);
+            Assert.AreEqual("2boys", tags[3]);
+            CollectionAssert.Contains(tags, "flame sword (weapon)");
+            CollectionAssert.DoesNotContain(tags, "solo");
+            Assert.LessOrEqual(tags.Length, 28);
+        }
+
+        [TestCase("command post golem", BodySex.None)]
+        [TestCase("human archer", BodySex.Female)]
+        [TestCase("old king on a throne", BodySex.Male)]
+        [TestCase("1girl, king", BodySex.Female)]
+        public void Body_is_read_from_what_the_picture_shows(string seeds, string sex) => Assert.AreEqual(sex, BodySex.Infer(new Card(), seeds));
+
+        // ── 이름 ─────────────────────────────────────────────────
+
+        [TestCase("서리 첨탑", CardTypes.Structure, "water", "서리 첨탑")]
+        [TestCase("불멸의 수호자", CardTypes.Unit, "dark", "불멸의 수호자")]
+        [TestCase("화염 검사", CardTypes.Unit, "water", "빙결 검사")]
+        [TestCase("대지를 태운 뇌염의 화신", CardTypes.Unit, "lightning", "대지를 태운 뇌염의 화신")]
+        public void Names_change_only_when_they_contradict_the_card(string name, string type, string element, string expected) =>
+            Assert.AreEqual(expected, CardNaming.Polish(name, type, element, null, new Random(1)));
+
+        [Test]
+        public void Name_of_another_card_type_is_replaced_at_the_end()
+        {
+            string name = CardNaming.Polish("심연의 암살자", CardTypes.Structure, "dark", null, new Random(1));
+            StringAssert.StartsWith("심연 ", name);
+            Assert.IsTrue(CardNaming.MatchesType(name, CardTypes.Structure));
+        }
+
+        [Test]
+        public void Archetype_name_is_not_cut_in_the_middle_of_a_word()
+        {
+            var archetype = new Archetype { Name = "천계기둥" };
+            Assert.AreEqual("천계기둥의 심판", CardNaming.Polish("천계기둥의 심판", CardTypes.Spell, "holy", archetype, new Random(1)));
+        }
+    }
+}

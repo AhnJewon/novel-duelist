@@ -9,6 +9,13 @@ namespace NovelDuelist.Core
     {
         private const int StatusTotalTurns = 2;
 
+        /// <summary>카드군이 다룬다고 선언할 수 있는 효과 키워드.</summary>
+        public static readonly string[] KnownConceptKeywords =
+        {
+            "directAttack", "multiHit", "lifesteal", "pierceShield", "crit", "drawCards", "manaGain",
+            "doubleCast", "invulnerable", "execute", "destroy", "searchDeck", "summonToken",
+        };
+
         public static Archetype Find(IEnumerable<Archetype> archetypes, Card card)
         {
             if (string.IsNullOrEmpty(card.ThemeId) && string.IsNullOrEmpty(card.ThemeName)) return null;

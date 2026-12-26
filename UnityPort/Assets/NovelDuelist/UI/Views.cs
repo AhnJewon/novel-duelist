@@ -31,6 +31,22 @@ namespace NovelDuelist.UI
         }
     }
 
+    /// <summary>보이는 이름과 실제 값이 다른 고르기 칸</summary>
+    internal sealed class Choice<T> : DropdownField
+    {
+        private readonly IReadOnlyList<(T Value, string Name)> _options;
+
+        public T Selected => _options[Mathf.Max(0, index)].Value;
+
+        public Choice(string label, IReadOnlyList<(T Value, string Name)> options) : base(label, options.Select(o => o.Name).ToList(), 0)
+        {
+            _options = options;
+        }
+
+        public void Select(T wanted) =>
+            index = Mathf.Max(0, _options.ToList().FindIndex(o => EqualityComparer<T>.Default.Equals(o.Value, wanted)));
+    }
+
     /// <summary>손패의 카드 한 장</summary>
     internal sealed class CardView : VisualElement
     {

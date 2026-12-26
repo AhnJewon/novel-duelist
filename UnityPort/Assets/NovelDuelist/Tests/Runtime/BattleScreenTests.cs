@@ -1,5 +1,9 @@
 using System.Collections;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using NovelDuelist.Core;
 using NovelDuelist.UI;
 using NUnit.Framework;
@@ -25,6 +29,7 @@ namespace NovelDuelist.Tests
             _saveFolder = Path.Combine(Application.temporaryCachePath, "ui-test-save");
             if (Directory.Exists(_saveFolder)) Directory.Delete(_saveFolder, true);
             BattleScreen.SaveFolder = _saveFolder;
+            BattleScreen.AiHandler = new FakeOllama();
             yield return OpenScene();
         }
 
@@ -40,6 +45,7 @@ namespace NovelDuelist.Tests
         {
             Time.timeScale = 1f;
             BattleScreen.SaveFolder = null;
+            BattleScreen.AiHandler = null;
         }
 
         [Test]
@@ -99,6 +105,41 @@ namespace NovelDuelist.Tests
             Assert.IsFalse(_root.Q("bossList").enabledSelf);
         }
 
+        [UnityTest]
+        public IEnumerator ForgedCardIsSavedToTheCollection()
+        {
+            Click("forgeButton");
+            _root.Q<TextField>("forgeName").value = "눈보라 검성";
+            Click("planButton");
+            float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
+            while (_root.Q("forgeResult").ClassListContains("hidden"))
+            {
+                Assert.Less(Time.realtimeSinceStartup, deadline, _root.Q<Label>("forgeStatus").text);
+                yield return null;
+            }
+            StringAssert.Contains("frost knight", _root.Q<TextField>("artPrompt").value);
+            Click("saveForgedButton");
+
+            yield return OpenScene();
+            Click("collectionButton");
+            Assert.AreEqual(19, _root.Q<ScrollView>("cardGrid").contentContainer.childCount);
+            Assert.AreEqual("눈보라 검성", _root.Q("cardGrid").Q<Label>(className: "card__name").text);
+        }
+
+        [Test]
+        public void ApiKeyIsKeptAndHidden()
+        {
+            Click("forgeButton");
+            Click("openSettingsButton");
+            var key = _root.Q<TextField>("novelAiKey");
+            Assert.IsTrue(key.isPasswordField);
+            key.value = "test-key";
+            Click("saveSettingsButton");
+            Assert.IsTrue(_root.Q("settingsPanel").ClassListContains("hidden"));
+            Click("openSettingsButton");
+            Assert.AreEqual("test-key", _root.Q<TextField>("novelAiKey").value);
+        }
+
         private void Click(string buttonName)
         {
             var button = _root.Q<Button>(buttonName);
@@ -108,5 +149,18 @@ namespace NovelDuelist.Tests
                 button.SendEvent(submit);
             }
         }
+    }
+
+    /// <summary>늘 같은 카드를 답하는 서버. 진짜 AI를 부르지 않는다.</summary>
+    internal sealed class FakeOllama : HttpMessageHandler
+    {
+        private const string Card = "{\\\"name\\\":\\\"서리 기사\\\",\\\"element\\\":\\\"water\\\",\\\"visualSeeds\\\":\\\"frost knight\\\","
+            + "\\\"attack\\\":10,\\\"hp\\\":20,\\\"skill\\\":{\\\"damage\\\":10}}";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"message\":{\"content\":\"" + Card + "\"},\"done_reason\":\"stop\"}"),
+            });
     }
 }

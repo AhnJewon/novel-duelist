@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+
+namespace NovelDuelist.Data
+{
+    /// <summary>카드를 기획할 AI를 부르는 방식 하나.</summary>
+    public sealed class LlmProvider
+    {
+        public const string Ollama = "ollama";
+        public const string OpenAi = "openai";
+        public const string Gemini = "gemini";
+        public const string Anthropic = "anthropic";
+        public const string Gateway = "gateway";
+
+        public string Key;
+        public string Label;
+        public string Url;
+        public string Model;
+        public string KeyHint;
+
+        /// <summary>내 컴퓨터에서 돌아 키도 요금도 없는가.</summary>
+        public bool IsLocal => Key == Ollama;
+
+        public static readonly IReadOnlyList<LlmProvider> All = new[]
+        {
+            new LlmProvider { Key = Ollama, Label = "Ollama (내 컴퓨터)", Url = "http://127.0.0.1:11434", Model = "hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M" },
+            new LlmProvider { Key = Anthropic, Label = "Anthropic", Url = "https://api.anthropic.com/v1", Model = "claude-opus-5-6", KeyHint = "sk-ant-로 시작하는 키" },
+            new LlmProvider { Key = OpenAi, Label = "OpenAI", Url = "https://api.openai.com/v1", Model = "gpt-6-luna", KeyHint = "sk-로 시작하는 키" },
+            new LlmProvider { Key = Gemini, Label = "Google Gemini", Url = "https://generativelanguage.googleapis.com/v1beta", Model = "gemini-flash-latest", KeyHint = "AI Studio 키" },
+            new LlmProvider { Key = Gateway, Label = "Vercel AI Gateway", Url = "https://ai-gateway.vercel.sh/v1", Model = "openai/gpt-6-luna", KeyHint = "AI Gateway 키" },
+        };
+
+        public static LlmProvider Get(string key) => All.FirstOrDefault(p => p.Key == key) ?? All[0];
+    }
+
+    /// <summary>한 제공자에 대해 사람이 적은 것. 빈 칸은 기본값을 쓴다. 제공자를 바꿔도 적어 둔 것이 남는다.</summary>
+    public sealed class LlmAccount
+    {
+        public string Url;
+        public string Model;
+        public string ApiKey;
+    }
+
+    public sealed class AiSettings
+    {
+        public string Provider = LlmProvider.Ollama;
+        public Dictionary<string, LlmAccount> Accounts = new Dictionary<string, LlmAccount>();
+        public string NovelAiKey;
+        public string NovelAiModel = NovelAiClient.DefaultModel;
+        public string ArtSize = ArtSizes.Default;
+
+        [JsonIgnore]
+        public LlmAccount Account
+        {
+            get
+            {
+                if (!Accounts.TryGetValue(Provider, out var account)) Accounts[Provider] = account = new LlmAccount();
+                return account;
+            }
+        }
+
+        /// <summary>지금 고른 제공자에 빈 칸을 기본값으로 채운 것.</summary>
+        public LlmTarget Target()
+        {
+            var provider = LlmProvider.Get(Provider);
+            return new LlmTarget
+            {
+                Provider = provider,
+                Url = (string.IsNullOrWhiteSpace(Account.Url) ? provider.Url : Account.Url.Trim()).TrimEnd('/'),
+                Model = string.IsNullOrWhiteSpace(Account.Model) ? provider.Model : Account.Model.Trim(),
+                ApiKey = Account.ApiKey?.Trim(),
+            };
+        }
+
+        public AiSettings Clone() => JsonConvert.DeserializeObject<AiSettings>(JsonConvert.SerializeObject(this));
+    }
+
+    /// <summary>
+    /// 설정 파일. 카드 저장 파일과 따로 둔다. 카드 파일은 남에게 줄 수 있지만 여기에는 API 키가 평문으로 들어 있다.
+    /// </summary>
+    public sealed class AiSettingsStore
+    {
+        private readonly string _file;
+
+        public AiSettingsStore(string folder)
+        {
+            _file = Path.Combine(folder, "ai-settings.json");
+        }
+
+        public AiSettings Load()
+        {
+            if (!File.Exists(_file)) return new AiSettings();
+            try
+            {
+                return JsonConvert.DeserializeObject<AiSettings>(File.ReadAllText(_file)) ?? new AiSettings();
+            }
+            catch (JsonException)
+            {
+                return new AiSettings();
+            }
+        }
+
+        public void Save(AiSettings settings)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_file));
+            string draft = _file + ".tmp";
+            File.WriteAllText(draft, JsonConvert.SerializeObject(settings, Formatting.Indented));
+            if (File.Exists(_file)) File.Replace(draft, _file, null);
+            else File.Move(draft, _file);
+        }
+    }
+
+    /// <summary>
+    /// 고를 수 있는 그림 크기. 구독자가 크레딧 없이 만들 수 있는 넓이(1024×1024)를 넘는 것은 두지 않는다.
+    /// </summary>
+    public static class ArtSizes
+    {
+        public const string Default = "square-normal";
+
+        public static readonly IReadOnlyList<(string Key, string Label, int Width, int Height)> All = new[]
+        {
+            (Default, "정사각 640×640", 640, 640),
+            ("square-small", "정사각 512×512", 512, 512),
+            ("portrait-small", "세로 512×768", 512, 768),
+            ("portrait-normal", "세로 832×1216", 832, 1216),
+        };
+
+        public static (string Key, string Label, int Width, int Height) Get(string key) =>
+            All.Any(s => s.Key == key) ? All.First(s => s.Key == key) : All[0];
+    }
+}

@@ -9,6 +9,16 @@ namespace NovelDuelist.Core
     /// </summary>
     public static class TrapRules
     {
+        public const string DefaultTrigger = "foePlaysUnit";
+
+        public static readonly string[] Triggers =
+        {
+            DefaultTrigger, "foePlaysSpell", "foePlaysStructure", "foeTrapActivates", "foePlaysElement", "foePlaysArchetype",
+            "foePlaysKeyword", "foeAttacks", "selfLowHp", "foeShielded",
+        };
+
+        public static bool IsKnown(string trigger) => System.Array.IndexOf(Triggers, trigger) >= 0;
+
         public static bool Matches(Card trap, TrapEvent ev, Card cause, BattleSide owner, BattleSide actor)
         {
             var condition = trap.Skill?.Condition;
