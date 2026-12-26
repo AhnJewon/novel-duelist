@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 유니티 없이 전투 코어를 컴파일하고 같은 NUnit 테스트를 돌린다: dotnet test -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/NovelDuelist/Core/**/*.cs" LinkBase="Core" />
+    <Compile Include="../../Assets/NovelDuelist/Data/CardJson.cs" LinkBase="Data" Condition="Exists('../../Assets/NovelDuelist/Data/CardJson.cs')" />
+    <Compile Include="../../Assets/NovelDuelist/Tests/Editor/**/*.cs" LinkBase="Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+</Project>

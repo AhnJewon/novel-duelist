@@ -1,0 +1,18 @@
+using System;
+using System.IO;
+using System.Runtime.CompilerServices;
+
+namespace NovelDuelist.Tests
+{
+    internal static class TestPaths
+    {
+        /// <summary>웹 원본이 기록한 판. 유니티와 dotnet이 같은 파일을 읽도록 이 소스 파일의 위치에서 찾는다.</summary>
+        public static string Games =>
+            Environment.GetEnvironmentVariable("PARITY_GAMES") ?? Path.Combine(SourceFolder(), "..", "..", "..", "..", "Tools", "parity", "games");
+
+        public static string StarterLibrary =>
+            Path.Combine(SourceFolder(), "..", "..", "Data", "Resources", "card-library.json");
+
+        private static string SourceFolder([CallerFilePath] string path = null) => Path.GetDirectoryName(Path.GetFullPath(path));
+    }
+}

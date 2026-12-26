@@ -1,0 +1,21 @@
+# 유니티가 다시 만드는 폴더
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/TestResults*.xml
+
+# 유니티와 에디터가 만드는 프로젝트 파일 (Tools 아래의 것은 손으로 만든 것이라 남긴다)
+/*.csproj
+/*.sln
+/*.slnx
+.vs/
+
+# dotnet 빌드 결과
+Tools/**/bin/
+Tools/**/obj/
