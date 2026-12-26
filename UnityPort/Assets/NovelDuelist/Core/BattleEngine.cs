@@ -117,7 +117,7 @@ namespace NovelDuelist.Core
             var keys = new List<string>();
             if (!PlayerCanAct || slot < 0 || slot >= Player.Board.Count) return keys;
             var entity = Player.Board[slot];
-            if (entity.IsStructure || !entity.CanAttack || EffectiveAttack(entity, Player) <= 0 && entity.Attack <= 0) return keys;
+            if (entity.IsStructure || !entity.CanAttack || entity.Attack <= 0) return keys;
 
             string forced = ForcedTargetKey(Player, entity);
             if (forced != null)

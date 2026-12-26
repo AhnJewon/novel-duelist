@@ -1,0 +1,42 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="BattleScreen.uss" />
+    <ui:VisualElement name="screen" class="screen" focusable="true">
+        <ui:VisualElement name="battle" class="battle">
+            <ui:VisualElement class="table">
+                <ui:VisualElement name="bossPanel" />
+                <ui:VisualElement name="bossBoard" class="board board--boss" />
+                <ui:VisualElement class="center-line">
+                    <ui:Label name="turnLabel" class="turn-label" />
+                    <ui:Label name="promptLabel" class="prompt-label" />
+                    <ui:Button name="cancelButton" text="선택 취소" class="button button--quiet" />
+                </ui:VisualElement>
+                <ui:VisualElement name="playerBoard" class="board board--player" />
+                <ui:VisualElement name="playerPanel" />
+                <ui:VisualElement name="hand" class="hand" />
+            </ui:VisualElement>
+            <ui:VisualElement class="sidebar">
+                <ui:VisualElement name="detail" class="detail">
+                    <ui:Label name="detailName" class="detail__name" />
+                    <ui:Label name="detailKind" class="detail__kind" />
+                    <ui:Label name="detailText" class="detail__text" />
+                </ui:VisualElement>
+                <ui:ScrollView name="log" class="log" />
+                <ui:Button name="endTurnButton" text="턴 종료" class="button button--primary" />
+                <ui:Button name="leaveButton" text="보스 선택으로" class="button button--quiet" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="bossSelect" class="boss-select">
+            <ui:Label text="Novel Duelist" class="boss-select__title" />
+            <ui:Label text="상대할 보스를 고르세요" class="boss-select__hint" />
+            <ui:VisualElement name="bossList" class="boss-list" />
+        </ui:VisualElement>
+        <ui:VisualElement name="result" class="result">
+            <ui:VisualElement class="result__panel">
+                <ui:Label name="resultTitle" class="result__title" />
+                <ui:Label name="resultText" class="result__text" />
+                <ui:Button name="retryButton" text="같은 보스와 다시" class="button button--primary" />
+                <ui:Button name="selectButton" text="다른 보스 고르기" class="button button--quiet" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

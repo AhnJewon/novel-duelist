@@ -11,7 +11,7 @@ namespace NovelDuelist.Tests
             Environment.GetEnvironmentVariable("PARITY_GAMES") ?? Path.Combine(SourceFolder(), "..", "..", "..", "..", "Tools", "parity", "games");
 
         public static string StarterLibrary =>
-            Path.Combine(SourceFolder(), "..", "..", "Data", "Resources", "card-library.json");
+            Path.Combine(SourceFolder(), "..", "..", "Data", "card-library.json");
 
         private static string SourceFolder([CallerFilePath] string path = null) => Path.GetDirectoryName(Path.GetFullPath(path));
     }

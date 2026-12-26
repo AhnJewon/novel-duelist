@@ -12,7 +12,7 @@ const library = {
   bossPowerCards: bossPowerCards(),
   archetypes: data.DEFAULT_THEME_ARCHETYPES.map(exportArchetype),
 };
-const target = new URL('../../Assets/NovelDuelist/Data/Resources/card-library.json', import.meta.url);
+const target = new URL('../../Assets/NovelDuelist/Data/card-library.json', import.meta.url);
 writeFileSync(target, JSON.stringify(library, null, 2) + '\n');
 console.log(`카드 ${cards.length}장, 덱 ${library.starterDeck.length}장, 보스 ${library.bosses.length}종 → ${target.pathname}`);
 process.exit(0);
