@@ -44,6 +44,20 @@ export function flavorRewrite(text) {
   return fixParticles(out);
 }
 
+/** 유니티판이 읽는 것은 화면에 보이는 글뿐이다. 이미지·기획 지시문과 동작을 바꾸는 항목은 싣지 않는다. */
+const DISPLAY_FIELDS = ['label', 'statusNames', 'terms', 'uiTerms', 'elements', 'cardTypes', 'rarities', 'bosses'];
+
+/** 지금 켜 둔 팩에서 화면에 보이는 글만 골라 준다. 꺼 두었거나 팩이 없으면 null이다. */
+export function flavorDisplayText() {
+  if (!isFlavorActive()) return null;
+  return pickDisplayText(_pack);
+}
+
+/** 판정만 떼어 둔다 — 하네스가 팩 없이도 무엇이 나가고 무엇이 안 나가는지 볼 수 있게. */
+export function pickDisplayText(pack) {
+  return Object.fromEntries(DISPLAY_FIELDS.filter((f) => pack[f]).map((f) => [f, pack[f]]));
+}
+
 // ── 🖼️ 이미지 생성 ────────────────────────────────────────────
 /**
  * TIPO 프롬프트의 `rating` 값. 기본은 `safe`이고, **팩만** 올릴 수 있다.

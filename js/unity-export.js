@@ -10,6 +10,7 @@ import { getCopies } from './card-copies.js';
 import { readArt } from './card-art.js';
 import { readCardSex } from './card-sex.js';
 import { readRaces, getAllowedRaces } from './races.js';
+import { flavorDisplayText } from './local-flavor.js';
 import { normalizeComboAction } from './archetype-combos.js';
 import { readThemeKeywords, readSubKeywords, readThemeConceptKeywords, readThemeCombos, readThemeStatuses,
          normalizeComboScope, normalizeScaling } from './archetype-identity.js';
@@ -117,7 +118,9 @@ function toJpegBase64(url) {
 /** 보관함의 "유니티로 내보내기" 버튼 */
 export async function exportForUnity() {
   const file = buildUnityExport(state);
-  // 유니티판에는 아직 플레이버 팩이 없다. 팩이 켜져 있어도 기본 그림만 보낸다.
+  // 유니티판은 플레이버 팩에서 화면에 보이는 글만 읽는다. 팩이 켜져 있어도 그림은 기본 그림만 보낸다.
+  const flavor = flavorDisplayText();
+  if (flavor) file.flavor = flavor;
   const arts = await Promise.all(state.cardsCollection.map(async (card) => {
     const url = readArt(card, 'base').imageUrl;
     return [card.id, url ? await toJpegBase64(url) : null];
