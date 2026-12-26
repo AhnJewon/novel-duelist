@@ -12,13 +12,24 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 | 폴더 | 하는 일 |
 |---|---|
 | `Assets/NovelDuelist/Core` | 전투 규칙 전체. 순수 C#이라 Unity 없이도 컴파일된다 |
-| `Assets/NovelDuelist/Data` | 웹에서 내보낸 카드·보스 JSON과 그 읽기 |
+| `Assets/NovelDuelist/Data` | 웹에서 내보낸 카드·보스 JSON, 보관함 저장과 가져오기 |
 | `Assets/NovelDuelist/UI` | UI Toolkit 전투 화면. 규칙 판단은 하지 않고 코어에 묻는다 |
 | `Assets/NovelDuelist/Tests` | 코어 테스트(EditMode)와 화면 테스트(PlayMode) |
 | `Tools/CoreTests` | Unity 없이 `dotnet test`로 코어 테스트를 돌리는 프로젝트 |
 | `Tools/parity` | 웹 엔진을 node에서 돌려 카드 데이터와 대조용 판을 만드는 스크립트 |
 
 플레이어와 보스는 같은 규칙 함수를 쓴다. 전투 무작위는 모두 `SeededRng`를 지난다. 웹의 `CLAUDE.md`에 적힌 금지 사항은 여기서도 그대로다.
+
+## 웹 카드 가져오기
+
+1. 웹 게임의 보관함에서 `유니티로 내보내기`를 누른다. 보관함, 출전 덱, 카드군, 그림이 든 파일이 다운로드 폴더에 생긴다.
+2. 유니티판의 `보관함과 덱 편성 > 웹 카드 가져오기`에서 가져온다. 다운로드 폴더의 가장 최근 파일을 스스로 찾는다.
+
+웹 버튼은 `js/unity-export.js`에 있고, 아래의 데이터 내보내기와 같은 함수를 쓴다. 웹의 `덱 JSON 백업` 파일은 카드군이 들어 있지 않아 읽지 않는다.
+같은 카드를 다시 가져오면 새것으로 바뀐다. 덱은 유니티판에서 아직 손대지 않았을 때만 웹의 덱으로 바뀐다.
+플레이버 팩의 그림은 보내지 않고, 팩이 새로 만든 상태이상은 가져올 때 뗀다.
+
+저장 위치는 윈도우에서 `%USERPROFILE%\AppData\LocalLow\Novel Duelist\Novel Duelist`이다. `collection.json`에는 가져온 카드와 덱만 적고 기본 카드는 적지 않는다. 그래야 기본 카드를 고쳤을 때 저장된 옛 값이 이기지 않는다.
 
 ## 웹 버전과 대조하기
 
@@ -37,12 +48,12 @@ PARITY_GAMES=/tmp/games dotnet test Tools/CoreTests
 ## 포팅 순서
 
 1. 전투: 규칙 코어, 보스 AI, 전투 화면
-2. **카드군 연계** (지금 여기): 액션 35종, 발동 조건 15종, 증가 방식 10종
-3. 보관함, 덱 편성, 저장, 웹에서 만든 카드 가져오기
+2. 카드군 연계: 액션 35종, 발동 조건 15종, 증가 방식 10종
+3. **보관함** (지금 여기): 덱 편성, 저장, 웹에서 만든 카드 가져오기
 4. AI 카드 기획과 그림 생성
 5. PvP와 플레이버 팩
 
-아직 옮기지 않은 것: 카드 그림, 소리, 소환 위치 지정.
+아직 옮기지 않은 것: 소리, 소환 위치 지정, 보관함의 종족·효과·함정 조건 필터. 카드 그림은 가져온 카드에 한해 보관함의 설명 칸에만 나온다.
 
 연계는 `Core/ComboAction.cs`의 표가 시작점이다. 새 연계는 표에 한 줄, `BattleEngine.ComboActions.cs`에 함수 하나를 더한다.
 화면의 연계 설명은 카드군 소개글이 아니라 `ComboText`가 만든다. 소개글은 실제 규칙보다 많은 것을 약속하는 경우가 있다.
