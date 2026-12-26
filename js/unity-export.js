@@ -67,7 +67,7 @@ export function exportCard(card) {
 /** 카드군마다 연계를 적는 방식이 여럿이라(옛 이름, 대표 하나, 목록), 웹이 읽은 결과를 적어 보낸다. */
 export function exportArchetype(a) {
   return {
-    ...pickFilled(a, ['id', 'name', 'element', 'elements', 'keyword', 'description', 'comboScopeValue']),
+    ...pickFilled(a, ['id', 'name', 'element', 'elements', 'keyword', 'description', 'concept', 'comboScopeValue']),
     keywords: readThemeKeywords(a),
     subKeywords: readSubKeywords(a),
     conceptKeywords: readThemeConceptKeywords(a),
