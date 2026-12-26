@@ -111,7 +111,9 @@
 }
 
 .turn-label {
-    width: 220px;
+    min-width: 220px;
+    flex-shrink: 0;
+    padding-right: 20px;
     font-size: 20px;
     color: var(--gold);
     -unity-font-definition: var(--bold);
@@ -910,6 +912,14 @@
     min-height: 30px;
     padding: 6px 0;
     color: #f2a09a;
+    white-space: normal;
+}
+
+/* ── 대전 ── */
+.duel__status {
+    min-height: 56px;
+    padding: 6px 0;
+    color: var(--gold);
     white-space: normal;
 }
 

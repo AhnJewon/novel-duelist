@@ -142,7 +142,7 @@ namespace NovelDuelist.UI
             }
 
             string hp = $"{_entity.CurrentHp}/{_entity.MaxHp}";
-            string shield = _entity.Shield > 0 ? $"\n방어막 {_entity.Shield}" : "";
+            string shield = _entity.Shield > 0 ? CardText.Flavor.Text($"\n방어막 {_entity.Shield}") : "";
             _stats.text = _entity.IsStructure
                 ? $"내구 {hp}{shield}"
                 : $"공 {battle.EffectiveAttack(_entity, side)}  방 {battle.EffectiveDefense(_entity, side)}\n체 {hp}{shield}";
@@ -154,7 +154,7 @@ namespace NovelDuelist.UI
             {
                 int left = SkillInfo.ActivatedUsesPerTurn(ability) - _entity.ActivatedUsed;
                 _activate.text = $"기동 {ability.Name} ({left})";
-                _activate.SetEnabled(playerCanAct && side.Key == SideKey.Player && battle.CanActivate(side, _entity).Ok);
+                _activate.SetEnabled(playerCanAct && side == battle.Me && battle.CanActivate(side, _entity).Ok);
             }
 
             this.ShowHpChange(_entity.CurrentHp - _shownHp);
@@ -246,8 +246,8 @@ namespace NovelDuelist.UI
             // 비율은 매번 달라지는 값이라 USS 클래스로 쓸 수 없다.
             _hpFill.style.width = Length.Percent(100f * hp / _side.MaxHp);
             _hpText.text = $"{hp} / {_side.MaxHp}";
-            _shield.text = $"방어막 {_side.Shield}";
-            _mana.text = $"마나 {_side.Mana}/{_side.MaxMana}";
+            _shield.text = CardText.Flavor.Text($"방어막 {_side.Shield}");
+            _mana.text = CardText.Flavor.Text($"마나 {_side.Mana}/{_side.MaxMana}");
             _cards.text = $"손패 {_side.Hand.Count}  덱 {_side.Deck.Count}  함정 {_side.Traps.Count}";
             _tags.Clear();
             foreach (string tag in CardText.Tags(_battle, _side)) _tags.Add(new Label(tag).With("tag"));

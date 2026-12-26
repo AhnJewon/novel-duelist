@@ -11052,6 +11052,13 @@ async function suiteImagePromptSpec() {
   check(S, 'safe를 요청하면 무엇이 있든 safe다',
     rf({ rating: 'safe', filterPrompt: fn, unsafePositive: ['a'] }) === 'safe', '');
 
+  // 유니티로 내보내는 파일은 남에게 줄 수 있다. 화면에 보이는 글 말고는 실리지 않아야 한다 (DECISIONS #267).
+  const sent = typeof LFV.pickDisplayText === 'function'
+    ? LFV.pickDisplayText({ label: '팩', terms: [['가', '나']], image: { rating: 'x' }, llm: { concept: 'x' }, statusTweaks: {}, cycles: {} })
+    : {};
+  check(S, '유니티로 나가는 팩에는 화면에 보이는 글만 담긴다',
+    Object.keys(sent).join() === 'label,terms', Object.keys(sent).join());
+
   // 🔒 필터가 **실제로 동작했는지**를 본다 — 실패하면 막는다(fail-closed) (DECISIONS #130).
   //    🐛 예전엔 예외·잘못된 반환값이면 원문을 그대로 통과시켰다(fail-open). 등급은 높은 채로
   //       안 걸러진 프롬프트가 전송됐다 — 선언이 아니라 동작을 봐야 한다(실측).

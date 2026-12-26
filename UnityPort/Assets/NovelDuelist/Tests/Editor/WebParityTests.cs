@@ -31,7 +31,7 @@ namespace NovelDuelist.Tests
             {
                 Perform(engine, recorded);
                 string context = $"{file} {step}번째 수 {Summary(recorded)}\n{string.Join("\n", engine.Log.Skip(Math.Max(0, engine.Log.Count - 15)).Select(l => l.Text))}\n";
-                Assert.AreEqual((string)recorded["state"], StateText.Describe(engine), context);
+                Assert.AreEqual((string)recorded["state"], BattleState.Describe(engine), context);
                 step++;
             }
         }

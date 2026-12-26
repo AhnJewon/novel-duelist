@@ -24,6 +24,9 @@ namespace NovelDuelist.Data
         /// <summary>카드 id마다 JPEG 그림 하나 (base64)</summary>
         public Dictionary<string, string> Art = new Dictionary<string, string>();
 
+        /// <summary>웹에서 켜 둔 플레이버 팩의 글. 꺼 두었거나 없으면 null이다.</summary>
+        public FlavorPack Flavor;
+
         /// <summary>이 버전에 없는 효과를 떼어 낸 카드의 이름</summary>
         [JsonIgnore] public readonly List<string> TrimmedCards = new List<string>();
 

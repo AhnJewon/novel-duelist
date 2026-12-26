@@ -1,7 +1,7 @@
 {
     "name": "NovelDuelist.Tests.Runtime",
     "rootNamespace": "NovelDuelist.Tests",
-    "references": ["NovelDuelist.Core", "NovelDuelist.UI", "UnityEngine.TestRunner"],
+    "references": ["NovelDuelist.Core", "NovelDuelist.Data", "NovelDuelist.UI", "UnityEngine.TestRunner"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

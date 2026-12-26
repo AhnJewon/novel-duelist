@@ -17,6 +17,9 @@ namespace NovelDuelist.UI
         private readonly VisualElement _root;
         private readonly CardCollection _collection;
         private readonly CollectionStore _store;
+        private readonly FlavorStore _flavors;
+        private readonly Action<FlavorPack> _useFlavor;
+        private readonly Button _flavorButton;
         private readonly CollectionFilter _filter = new CollectionFilter();
         private readonly List<CardTile> _tiles = new List<CardTile>();
         private readonly CardDetail _detail;
@@ -32,11 +35,16 @@ namespace NovelDuelist.UI
         private readonly Label _importError;
         private Texture2D _art;
 
-        public CollectionView(VisualElement root, CardCollection collection, CollectionStore store, Action onClose)
+        public CollectionView(VisualElement root, CardCollection collection, CollectionStore store, FlavorStore flavors,
+            Action<FlavorPack> useFlavor, Action onClose)
         {
             _root = root;
             _collection = collection;
             _store = store;
+            _flavors = flavors;
+            _useFlavor = useFlavor;
+            _flavorButton = root.Q<Button>("flavorButton");
+            _flavorButton.clicked += ToggleFlavor;
             _detail = new CardDetail(root.Q("cardDetail"));
             _filterRow = root.Q("filters");
             _grid = root.Q<ScrollView>("cardGrid");
@@ -62,8 +70,26 @@ namespace NovelDuelist.UI
             _status.text = "";
             _detail.Show(Hint);
             CloseImport();
+            Redraw();
+        }
+
+        private void Redraw()
+        {
             BuildFilters();
             RebuildCards();
+            var flavor = CardText.Flavor;
+            _flavorButton.EnableInClassList("hidden", flavor == FlavorPack.None);
+            _flavorButton.text = $"{flavor.Label}: {(flavor.Disabled ? "꺼짐" : "켜짐")}";
+        }
+
+        private void ToggleFlavor()
+        {
+            var flavor = CardText.Flavor;
+            flavor.Disabled = !flavor.Disabled;
+            _useFlavor(flavor);
+            _status.text = "";
+            TrySave(() => _flavors.Save(flavor));
+            Redraw();
         }
 
         // ── 필터 ─────────────────────────────────────────────────
@@ -92,7 +118,7 @@ namespace NovelDuelist.UI
             AddFilter("정렬", value => _filter.Sort = value, new[]
             {
                 (CardSort.Newest, "최근 순"), (CardSort.Name, "이름"), (CardSort.Cost, "마나"),
-                (CardSort.Rarity, "등급"), (CardSort.Attack, "공격력"), (CardSort.Hp, "체력"),
+                (CardSort.Rarity, "등급"), (CardSort.Attack, CardText.Flavor.Text("공격력")), (CardSort.Hp, CardText.Flavor.Text("체력")),
             });
         }
 
@@ -234,9 +260,13 @@ namespace NovelDuelist.UI
             {
                 var file = WebExport.Parse(File.ReadAllText(path));
                 var result = _store.Import(_collection, file);
+                if (file.Flavor != null)
+                {
+                    _flavors.Save(file.Flavor);
+                    _useFlavor(file.Flavor);
+                }
                 CloseImport();
-                BuildFilters();
-                RebuildCards();
+                Redraw();
                 _status.text = Describe(result, file);
             }
             catch (Exception e) when (e is FormatException || e is IOException || e is UnauthorizedAccessException)
@@ -249,6 +279,7 @@ namespace NovelDuelist.UI
         {
             var parts = new List<string> { $"새 카드 {result.Added}장, 바뀐 카드 {result.Updated}장을 가져왔습니다." };
             if (result.DeckReplaced) parts.Add("출전 덱도 웹의 덱으로 바꿨습니다.");
+            if (file.Flavor != null) parts.Add("플레이버 팩도 가져와 켰습니다.");
             if (file.TrimmedCards.Count > 0)
                 parts.Add($"아직 없는 상태이상을 뺀 카드 {file.TrimmedCards.Count}장: {string.Join(", ", file.TrimmedCards)}");
             return string.Join(" ", parts);

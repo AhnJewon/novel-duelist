@@ -25,6 +25,8 @@ namespace NovelDuelist.Core
 
     /// <summary>
     /// 전투 규칙 (원본 battle-engine.js). Unity에 의존하지 않으므로 화면 없이도 한 판을 돌릴 수 있다.
+    /// 대전에서는 두 사람의 게임이 똑같은 판을 하나씩 돌린다. 방을 연 쪽이 Player, 참가한 쪽이 Boss 자리이고,
+    /// 자기 자리는 Viewer가 안다. Viewer는 화면과 기록에 쓰는 말만 바꾼다. 규칙이 이것을 읽으면 두 판이 갈라진다.
     /// 카드 사용은 PlayCardFor, 공격은 ResolveAttack, 기동은 Activate, 턴 경계는 StartTurn/EndTurn을 지난다.
     /// 플레이어 버튼도 보스 AI도 같은 함수를 부른다.
     /// </summary>
@@ -37,11 +39,17 @@ namespace NovelDuelist.Core
         public BattleSide Player { get; } = new BattleSide(SideKey.Player) { Name = "플레이어" };
         public BattleSide Boss { get; } = new BattleSide(SideKey.Boss);
         public BossDefinition BossInfo { get; }
+        public bool IsDuel => _bot == null;
+
+        /// <summary>이 화면을 보는 사람의 자리.</summary>
+        public SideKey Viewer { get; } = SideKey.Player;
+        public BattleSide Me => SideOf(Viewer);
+        public BattleSide Foe => OpponentOf(Me);
         public IReadOnlyList<Archetype> Archetypes { get; }
         public SeededRng Rng { get; }
         public int TurnCount { get; private set; } = 1;
         public SideKey ActiveSide { get; private set; } = SideKey.Player;
-        public bool BossEnraged => _bot.Enraged;
+        public bool BossEnraged => _bot != null && _bot.Enraged;
         public List<LogEntry> Log { get; } = new List<LogEntry>();
 
         public event Action<LogEntry> Logged;
@@ -50,8 +58,10 @@ namespace NovelDuelist.Core
         {
             get
             {
-                if (Boss.Hp <= 0) return BattleResult.Victory;
-                return Player.Hp <= 0 ? BattleResult.Defeat : BattleResult.InProgress;
+                if (Me.Hp > 0 && Foe.Hp > 0) return BattleResult.InProgress;
+                // 함께 쓰러지면 보스전은 플레이어가, 대전은 마지막으로 움직인 사람이 이긴다.
+                var winner = Boss.Hp > 0 ? SideKey.Boss : Player.Hp > 0 || !IsDuel ? SideKey.Player : ActiveSide;
+                return winner == Viewer ? BattleResult.Victory : BattleResult.Defeat;
             }
         }
 
@@ -82,6 +92,27 @@ namespace NovelDuelist.Core
             Write(LogKind.System, $"[{boss.Name}] 결전 시작! (시드 {Rng.Seed})");
         }
 
+        /// <summary>두 사람의 대전. 두 게임이 Viewer만 빼고 똑같은 값으로 만들어야 같은 판이 된다.</summary>
+        public BattleEngine(Duelist host, Duelist guest, uint seed, SideKey viewer)
+        {
+            Archetypes = host.Archetypes.Concat(guest.Archetypes).ToList();
+            Rng = new SeededRng(seed);
+            Viewer = viewer;
+            Seat(Player, host);
+            Seat(Boss, guest);
+            Write(LogKind.System, $"{host.Name}, {guest.Name} 대전 시작! {host.Name} 선공");
+        }
+
+        private void Seat(BattleSide side, Duelist duelist)
+        {
+            side.Name = duelist.Name;
+            side.Hp = side.MaxHp = BattleRules.PlayerBaseHp;
+            side.Mana = side.MaxMana = 1;
+            side.DeckSource = duelist.Deck.ToList();
+            FillDeck(side);
+            Draw(side, BattleRules.OpeningHand);
+        }
+
         public BattleSide SideOf(SideKey key) => key == SideKey.Player ? Player : Boss;
 
         public BattleSide OpponentOf(BattleSide side) => side.Key == SideKey.Player ? Boss : Player;
@@ -93,49 +124,100 @@ namespace NovelDuelist.Core
             Logged?.Invoke(entry);
         }
 
-        // ── 플레이어 조작 ────────────────────────────────────────
+        // ── 사람의 조작 ──────────────────────────────────────────
+
+        /// <summary>한 사람의 행동 하나. 이 화면의 버튼도 상대에게서 온 행동도 여기를 지난다. 규칙에 어긋나면 false이고 판은 그대로다.</summary>
+        public bool Apply(SideKey actor, BattleAction action)
+        {
+            var side = SideOf(actor);
+            if (action.Kind == ActionKind.Surrender)
+            {
+                if (IsOver) return false;
+                Write(LogKind.System, $"{side.Name} 항복");
+                side.Hp = 0;
+                return true;
+            }
+            if (!CanAct(side)) return false;
+            switch (action.Kind)
+            {
+                case ActionKind.Play:
+                    var card = side.Hand.FirstOrDefault(c => c.InstanceId == action.Card);
+                    return card != null && ArePickable(side, card, action.Targets) && PlayCardFor(side, card, null, action.Targets);
+                case ActionKind.Attack:
+                    return action.Targets?.Count == 1 && AttackTargets(side, action.Slot).Contains(action.Targets[0])
+                        && ResolveAttack(side, action.Slot, action.Targets[0]);
+                case ActionKind.Activate:
+                    return Activate(side, action.Slot);
+                case ActionKind.EndTurn:
+                    if (!IsDuel) return false;
+                    PassTurn(side);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private void PassTurn(BattleSide side)
+        {
+            var next = OpponentOf(side);
+            EndTurn(side);
+            if (StartTurn(next)) Write(LogKind.System, $"[턴 {TurnCount}] {next.Name} 턴 시작. 마나 {next.Mana}");
+        }
+
+        /// <summary>상대가 보낸 대상은 그대로 믿을 수 없다. 고를 수 있는 것을 고를 수 있는 만큼만 골랐는지 본다.</summary>
+        private bool ArePickable(BattleSide side, Card card, List<string> picked)
+        {
+            var keys = PickableTargets(side, card, out int need);
+            int count = picked?.Count ?? 0;
+            return count == need && (count == 0 || (picked.Distinct().Count() == count && picked.All(keys.Contains)));
+        }
 
         /// <summary>이 카드를 내려면 골라야 하는 대상 키. 고를 것이 없으면 빈 목록이다.</summary>
-        public List<string> PickableTargets(Card card, out int need)
+        public List<string> PickableTargets(Card card, out int need) => PickableTargets(Me, card, out need);
+
+        private List<string> PickableTargets(BattleSide side, Card card, out int need)
         {
             need = 0;
             if (card.CardType == CardTypes.Trap || card.Skill == null || !TargetSpec.NeedsPick(card.Skill))
                 return new List<string>();
             var spec = TargetSpec.Read(card.Skill);
-            var keys = spec.CollectKeys(Player, Boss);
+            var keys = spec.CollectKeys(side, OpponentOf(side));
             need = Math.Min(keys.Count, spec.Scope == TargetScope.Multi ? spec.Count : 1);
             return keys;
         }
 
         public bool PlayCard(int handIndex, int? slot = null, IReadOnlyList<string> picked = null)
         {
-            if (!PlayerCanAct || handIndex < 0 || handIndex >= Player.Hand.Count) return false;
-            return PlayCardFor(Player, Player.Hand[handIndex], slot, picked);
+            if (!CanAct(Me) || handIndex < 0 || handIndex >= Me.Hand.Count) return false;
+            return PlayCardFor(Me, Me.Hand[handIndex], slot, picked);
         }
 
         /// <summary>이 소환수로 칠 수 있는 대상 키. 매혹에 걸렸으면 강제된 대상 하나만 나온다.</summary>
-        public List<string> AttackTargets(int slot)
+        public List<string> AttackTargets(int slot) => AttackTargets(Me, slot);
+
+        private List<string> AttackTargets(BattleSide side, int slot)
         {
             var keys = new List<string>();
-            if (!PlayerCanAct || slot < 0 || slot >= Player.Board.Count) return keys;
-            var entity = Player.Board[slot];
+            if (!CanAct(side) || slot < 0 || slot >= side.Board.Count) return keys;
+            var foe = OpponentOf(side);
+            var entity = side.Board[slot];
             if (entity.IsStructure || !entity.CanAttack || entity.Attack <= 0) return keys;
 
-            string forced = ForcedTargetKey(Player, entity);
+            string forced = ForcedTargetKey(side, entity);
             if (forced != null)
             {
                 keys.Add(forced);
                 return keys;
             }
-            foreach (var target in Boss.AttackableUnits) keys.Add(TargetSpec.FoeKey(Boss.Board.IndexOf(target)));
-            if (CanAttackFace(Boss, entity)) keys.Add(TargetSpec.Face);
+            foreach (var target in foe.AttackableUnits) keys.Add(TargetSpec.FoeKey(foe.Board.IndexOf(target)));
+            if (CanAttackFace(foe, entity)) keys.Add(TargetSpec.Face);
             return keys;
         }
 
         public bool Attack(int slot, string targetKey) =>
-            PlayerCanAct && ResolveAttack(Player, slot, targetKey);
+            CanAct(Me) && ResolveAttack(Me, slot, targetKey);
 
-        public bool ActivateAbility(int slot) => PlayerCanAct && Activate(Player, slot);
+        public bool ActivateAbility(int slot) => CanAct(Me) && Activate(Me, slot);
 
         /// <summary>
         /// 플레이어 턴을 끝내고 보스 턴을 진행한다. 보스의 행동 하나마다 한 번씩 멈추므로
@@ -143,7 +225,7 @@ namespace NovelDuelist.Core
         /// </summary>
         public IEnumerable<BossStep> EndPlayerTurn()
         {
-            if (!PlayerCanAct) yield break;
+            if (IsDuel || !CanAct(Player)) yield break;
             ActiveSide = SideKey.Boss;
             EndTurn(Player);
             foreach (var step in _bot.TakeTurn()) yield return step;
@@ -151,7 +233,7 @@ namespace NovelDuelist.Core
                 Write(LogKind.System, $"[턴 {TurnCount}] 플레이어 턴 시작. 마나 {Player.Mana}");
         }
 
-        private bool PlayerCanAct => ActiveSide == SideKey.Player && !IsOver;
+        private bool CanAct(BattleSide side) => ActiveSide == side.Key && !IsOver;
 
         // ── 턴 경계 ──────────────────────────────────────────────
 
@@ -290,9 +372,9 @@ namespace NovelDuelist.Core
             return drawn;
         }
 
-        /// <summary>카드 효과와 연계의 드로우. 원본에서 보스는 이때 덱을 다시 섞지 않고, 턴 시작 드로우에서만 섞는다.</summary>
+        /// <summary>카드 효과와 연계의 드로우. 사람은 덱이 비면 다시 섞는다. 원본에서 보스는 이때 덱을 다시 섞지 않고, 턴 시작 드로우에서만 섞는다.</summary>
         private int DrawByEffect(BattleSide side, int count) =>
-            side.Key == SideKey.Player ? DrawWithReshuffle(side, count) : Draw(side, count);
+            IsDuel || side.Key == SideKey.Player ? DrawWithReshuffle(side, count) : Draw(side, count);
 
         private Card DiscardRandom(BattleSide side)
         {
