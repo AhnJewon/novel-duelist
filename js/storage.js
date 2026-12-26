@@ -91,6 +91,9 @@ const STARTER_V1_TEXT = {
   'starter-generic-4': { name: '고대의 바위 골렘',         title: 'Ancient Stone Golem' }
 };
 
+/** 브륀힐트와 세라피나가 잘못 들고 있던 카드군 id. 이 id를 가진 카드군은 있었던 적이 없다. */
+const RETIRED_STARTER_THEME_IDS = new Set(['theme_thunder_valkyries', 'theme_holy_sanctuary']);
+
 // 덱 규칙. 중복을 허용하되 같은 카드는 MAX_COPIES까지만 (유희왕식 3장 제한)
 export const MAX_DECK_SIZE = 20;
 export const RECOMMENDED_DECK_SIZE = 16;
@@ -325,7 +328,10 @@ export async function loadInitialData() {
     loadedCards.forEach(card => {
       const starterMatch = DEFAULT_STARTER_CARDS.find(s => s.id === card.id);
       if (starterMatch) {
-        if (!card.themeName && starterMatch.themeName) {
+        // 🐛 수정: 두 스타터가 없는 카드군을 가리켜 연계가 한 번도 안 터졌다. 정의만 고치면
+        //    이미 저장된 카드에는 닿지 않으므로(규칙 238), 그 옛 id를 든 카드만 함께 올린다.
+        const pointsNowhere = RETIRED_STARTER_THEME_IDS.has(card.themeId);
+        if ((!card.themeName || pointsNowhere) && starterMatch.themeName) {
           card.themeName = starterMatch.themeName;
           card.themeId = starterMatch.themeId;
           card.themeKeyword = starterMatch.themeKeyword;

@@ -58,7 +58,7 @@ import * as TS from '/js/tag-slm.js';                        // 🎨 이미지 �
 import * as LLMP from '/js/llm-providers.js';                 // 🌐 제공자 · 타임아웃 fetch (DECISIONS #209)
 import * as EMBS from '/js/embedding-service.js';               // 🧠 임베딩 가용성 탐색 (DECISIONS #209)
 import * as CFG from '/js/config.js';                        // 예산·정산 (기본 카드 검사)
-import { DEFAULT_STARTER_CARDS as STARTERS } from '/js/data.js';
+import { DEFAULT_STARTER_CARDS as STARTERS, DEFAULT_THEME_ARCHETYPES as DEFAULT_THEMES } from '/js/data.js';
 import * as DR from '/js/card-design-roll.js';               // 🎲 설계 추첨 (효과 성향·함정 조건·종족)
 import * as RS from '/js/race-service.js';                // 🧬 종족 등록 게이트 (DECISIONS #108)
 import * as CR from '/js/cycle-roles.js';                  // 🧬 사이클 역할 (DECISIONS #107) — 새 API는 네임스페이스로 (규칙 114)
@@ -4367,6 +4367,11 @@ function suiteStarterCards() {
   const list = STARTERS;
   check(S, '기본 카드가 존재한다', Array.isArray(list) && list.length > 0, `${list && list.length}`);
   if (!Array.isArray(list) || list.length === 0) return;
+
+  // ⓪ 소속이 실제 카드군을 가리킨다 — 어긋나면 연계가 조용히 안 터진다 (DECISIONS #266).
+  const homeless = list.filter(c => c.themeId || c.themeName)
+    .filter(c => !DEFAULT_THEMES.some(a => a.id === c.themeId || a.name === c.themeName));
+  check(S, '카드군 소속이 실제 카드군을 가리킨다', homeless.length === 0, homeless.map(c => c.name).join(', '));
 
   // ① 예산 안 — 넘으면 rebalanceExistingCards가 부팅 때 **코스트를 올려** 맞춘다.
   //    그게 "3마나로 적어 둔 카드가 손에서는 6마나"였던 원인이다.

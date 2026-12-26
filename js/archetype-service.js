@@ -1,7 +1,7 @@
 // archetype-service.js - LLM 자율 생성 카드군(Archetype/Theme) 영구 누적 DB & 범용 TCG 콤보 엔진
 
 import { state, dbLoad, dbSave, saveCardsToStorage, saveActiveDeckToStorage } from './storage.js';
-import { DEFAULT_THEME_ARCHETYPES } from './data.js';
+import { DEFAULT_STARTER_CARDS, DEFAULT_THEME_ARCHETYPES } from './data.js';
 import { runArchetypeCombo, normalizeComboAction, inferComboActionFromText, ARCHETYPE_COMBO_ACTIONS } from './archetype-combos.js';
 import { evaluateCardPower, sanitizeAndClampCardData } from './config.js';
 import { nameMatchesType, fixCardName, forceTypeHead, MAX_CARD_NAME_LEN } from './card-naming.js';
@@ -1389,7 +1389,10 @@ export async function repairArchetypeRecords({ dryRun = false, silent = false } 
       : fixCardName(card.name, card.cardType || 'unit');
     const nameTypeFixed = typeName !== card.name;
 
-    let cleaned = enforceKeywordInName(typeName, theme || null, card.cardType || 'unit');
+    // 기본 카드의 이름은 사람이 지은 것이라 떼지 않는다. 세라피나가 "성역의 수호사제" 소속이 되면서
+    // 카드군 이름과 겹치는 앞머리가 통째로 잘려 "세라피나"만 남았다 (DECISIONS #266).
+    const isStarterName = DEFAULT_STARTER_CARDS.some(s => s.id === card.id && s.name === card.name);
+    let cleaned = isStarterName ? card.name : enforceKeywordInName(typeName, theme || null, card.cardType || 'unit');
 
     // 🐛 서로 다른 카드가 같은 이름으로 쌓여 있었다.
     //    (LLM이 카드군 이름을 그대로 카드 이름으로 써서 "심연의 그림자단"이 3장)

@@ -73,8 +73,8 @@
       "races": [
         "human"
       ],
-      "themeId": "theme_thunder_valkyries",
-      "themeName": "뇌명의 발키리",
+      "themeId": "theme_thunder_valkyrie",
+      "themeName": "뇌제 발키리아",
       "rarity": "rare",
       "cost": 5,
       "attack": 10,
@@ -102,8 +102,8 @@
       "races": [
         "human"
       ],
-      "themeId": "theme_holy_sanctuary",
-      "themeName": "성역의 수호자",
+      "themeId": "theme_sanctuary_priestess",
+      "themeName": "성역의 수호사제",
       "rarity": "rare",
       "cost": 3,
       "attack": 10,
