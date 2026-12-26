@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NovelDuelist.Core;
 
 namespace NovelDuelist.Data
@@ -16,6 +17,9 @@ namespace NovelDuelist.Data
 
             /// <summary>방을 연 쪽이 정한 시드.</summary>
             public uint Seed;
+
+            /// <summary>플레이버 팩까지 반영한 상태이상 규칙의 지문. 팩의 내용은 상대에게 보내지 않는다.</summary>
+            public string Rules;
 
             public BattleAction Action;
 
@@ -38,9 +42,13 @@ namespace NovelDuelist.Data
         {
             _link = link;
             _seat = isHost ? SideKey.Player : SideKey.Boss;
-            _myIntroduction = CardJson.Write(new Message { Duelist = me, Seed = seed });
+            _myIntroduction = CardJson.Write(new Message { Duelist = me, Seed = seed, Rules = RulesDigest() });
             link.Send(_myIntroduction);
         }
+
+        internal static string RulesDigest() => BattleState.Hash(
+            CardJson.Write(StatusCatalog.All.OrderBy(s => s.Type, StringComparer.Ordinal))
+            + CardJson.Write(StatusCycle.All.OrderBy(c => c.Key, StringComparer.Ordinal)));
 
         /// <summary>내 행동을 판에 적용하고 상대에게 알린다. 규칙에 어긋나면 false이고 아무것도 보내지 않는다.</summary>
         public bool Do(BattleAction action)
@@ -82,6 +90,11 @@ namespace NovelDuelist.Data
         {
             // 내 덱도 보낸 글에서 다시 읽는다. 두 게임이 똑같은 글에서 출발해야 똑같은 판이 된다.
             var mine = CardJson.Parse<Message>(_myIntroduction);
+            if (mine.Rules != theirs.Rules)
+            {
+                Fail("두 사람의 플레이버 팩이 달라 대전할 수 없습니다. 같은 팩을 함께 켜거나 둘 다 꺼 주세요.");
+                return;
+            }
             var (host, guest) = _seat == SideKey.Player ? (mine, theirs) : (theirs, mine);
             Battle = new BattleEngine(host.Duelist.Admit("host"), guest.Duelist.Admit("guest"), host.Seed, _seat);
         }

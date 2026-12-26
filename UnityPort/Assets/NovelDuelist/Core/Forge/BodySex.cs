@@ -25,6 +25,9 @@ namespace NovelDuelist.Core
                 + "warrior paladin samurai monk berserker assassin hero emperor")),
         };
 
+        /// <summary>적혀 있으면 그것을, 아니면 이름에서 읽은 것을 쓴다. 토큰은 성별이 적혀 있지 않다.</summary>
+        public static string Read(Card card) => All.Contains(card.Sex) ? card.Sex : Infer(card, null);
+
         /// <summary>AI가 적지 않았을 때 이름과 그림 묘사에서 읽는다. 종족이 아니라 생김새가 정한다.</summary>
         public static string Infer(Card card, string artSeeds)
         {

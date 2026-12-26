@@ -84,13 +84,13 @@ namespace NovelDuelist.Core
                 Tags("ancient structure, fortress, tower, fantasy shrine, magical barrier, exterior")),
         };
 
-        public static string Compose(Card card, string seeds, int subjects, Random random)
+        public static string Compose(Card card, string seeds, int subjects, ForgeFlavor flavor, Random random)
         {
             var scene = ByElement[Elements.IsKnown(card.Element) ? card.Element : Elements.All[0]];
             var (composition, action) = ByType[card.CardType];
-            var tags = Tags(Styles[random.Next(Styles.Length)])
-                .Concat(People(card, subjects))
-                .Concat((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).SelectMany(r => r.ArtTags))
+            string style = Styles[random.Next(Styles.Length)];
+            var tags = People(card, subjects)
+                .Concat((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).SelectMany(flavor.ArtTagsOf))
                 .Concat(Phrases(seeds))
                 .Concat(Some(composition, 2, random))
                 .Concat(Some(action, 1, random))
@@ -98,8 +98,13 @@ namespace NovelDuelist.Core
                 .Concat(Some(scene.Lighting, 1, random))
                 .Concat(card.IsStructure ? new string[0] : Some(scene.Places, 1, random));
             var quality = Tags("masterpiece, best quality, absurdres");
-            return string.Join(", ", tags.Distinct().Take(MaxTags - quality.Length).Concat(quality));
+            // 팩의 태그가 맨 앞에 오면 화풍이 눌리고, 개수에 넣어 세면 카드의 장면이 잘려 나간다.
+            return string.Join(", ", Tags(style).Concat(flavor.Positive ?? new List<string>())
+                .Concat(tags.Distinct().Take(MaxTags - quality.Length - Tags(style).Length)).Concat(quality).Distinct());
         }
+
+        public static string NegativeWith(ForgeFlavor flavor) =>
+            string.Join(", ", new[] { Negative }.Concat(flavor.Negative ?? new List<string>()));
 
         /// <summary>인물 수와 성별. 소환수는 저장된 몸을 따르고, 장면은 누가 나오는지 AI의 묘사에 맡긴다.</summary>
         private static IEnumerable<string> People(Card card, int subjects)

@@ -44,18 +44,30 @@ export function flavorRewrite(text) {
   return fixParticles(out);
 }
 
-/** 유니티판이 읽는 것은 화면에 보이는 글뿐이다. 이미지·기획 지시문과 동작을 바꾸는 항목은 싣지 않는다. */
+// 유니티판으로 보내는 항목 (DECISIONS #268). 받는 쪽은 Data/Flavor/FlavorPack.cs다.
 const DISPLAY_FIELDS = ['label', 'statusNames', 'terms', 'uiTerms', 'elements', 'cardTypes', 'rarities', 'bosses'];
+const RULE_FIELDS = ['statusEffects', 'statusTweaks', 'cycles'];
+const IMAGE_FIELDS = ['rating', 'positive', 'negative', 'unsafePositive'];
 
-/** 지금 켜 둔 팩에서 화면에 보이는 글만 골라 준다. 꺼 두었거나 팩이 없으면 null이다. */
-export function flavorDisplayText() {
+const pickFields = (source, fields) =>
+  Object.fromEntries(fields.filter((f) => source && source[f]).map((f) => [f, source[f]]));
+
+/** 지금 켜 둔 팩에서 유니티판이 쓰는 것만 골라 준다. 꺼 두었거나 팩이 없으면 null이다. */
+export function flavorForUnity() {
   if (!isFlavorActive()) return null;
-  return pickDisplayText(_pack);
+  return pickForUnity(_pack);
 }
 
 /** 판정만 떼어 둔다 — 하네스가 팩 없이도 무엇이 나가고 무엇이 안 나가는지 볼 수 있게. */
-export function pickDisplayText(pack) {
-  return Object.fromEntries(DISPLAY_FIELDS.filter((f) => pack[f]).map((f) => [f, pack[f]]));
+export function pickForUnity(pack) {
+  // 🔒 필터 함수는 파일에 담기지 않는다. 유니티가 같은 목록으로 직접 거르고, 등급을 올렸는데 목록이
+  //    비어 있으면 그리지 않는다. 그래서 등급은 판정하지 않고 **적힌 그대로** 보낸다 (#129·#130).
+  const forge = pickFields(pack.image, IMAGE_FIELDS);
+  if (pack.llm && pack.llm.conceptDirective) forge.directive = pack.llm.conceptDirective;
+  if (pack.races) {
+    forge.races = Object.fromEntries(Object.entries(pack.races).map(([key, race]) => [key, pickFields(race, ['name', 'tags'])]));
+  }
+  return { ...pickFields(pack, DISPLAY_FIELDS), rules: pickFields(pack, RULE_FIELDS), forge };
 }
 
 // ── 🖼️ 이미지 생성 ────────────────────────────────────────────

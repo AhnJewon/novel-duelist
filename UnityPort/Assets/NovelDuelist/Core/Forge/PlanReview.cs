@@ -50,7 +50,7 @@ namespace NovelDuelist.Core
                 && skill.PassiveEffect == null && skill.Activated == null && !EffectCatalog.AbilitiesIn(skill).Any())
                 problems.Add("설명문은 있는데 효과 수치가 하나도 없다. damage, shield, heal 같은 칸에 수치를 넣어라.");
             problems.AddRange(MismatchedNumbers(text, skill));
-            problems.AddRange(MissingRequests(brief.Request.EffectRequest, skill));
+            problems.AddRange(MissingRequests(brief.Request, skill));
             return problems;
         }
 
@@ -70,14 +70,17 @@ namespace NovelDuelist.Core
             }
         }
 
-        private static IEnumerable<string> MissingRequests(string request, Skill skill)
+        private static IEnumerable<string> MissingRequests(ForgeRequest order, Skill skill)
         {
+            string request = order.EffectRequest;
             if (string.IsNullOrWhiteSpace(request)) yield break;
             var active = new HashSet<string>(EffectCatalog.ActiveIn(skill).Select(e => e.Key));
             if (skill.Activated != null) active.UnionWith(EffectCatalog.ActiveIn(skill.Activated).Select(e => e.Key));
             var missing = RequestWords.Where(w => Regex.IsMatch(request, w.Pattern) && !active.Contains(w.Field)).Select(w => w.Field)
-                .Concat(RequestStatuses.Where(w => Regex.IsMatch(request, w.Pattern) && !Inflicts(skill, w.Status))
-                    .Select(w => $"statusEffect.type = {w.Status}"))
+                .Concat(RequestStatuses.Where(w => Regex.IsMatch(request, w.Pattern)).Select(w => w.Status)
+                    // 플레이버 팩을 켠 사람은 화면에 보이는 새 이름으로 적는다.
+                    .Union(StatusCatalog.Castable.Where(s => request.Contains(order.Flavor.NameOf(s))).Select(s => s.Type))
+                    .Where(status => !Inflicts(skill, status)).Select(status => $"statusEffect.type = {status}"))
                 .ToList();
             if (missing.Count > 0) yield return $"요청한 효과가 빠졌다: {string.Join(", ", missing)}. 설명문에만 적지 말고 그 칸에 수치를 넣어라.";
         }

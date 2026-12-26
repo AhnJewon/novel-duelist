@@ -163,7 +163,7 @@ namespace NovelDuelist.Tests
                 Assert.AreEqual(card.CardType == CardTypes.Trap, card.Skill.TrapTrigger != null, about);
                 if (!card.IsUnit) Assert.IsTrue(EffectCatalog.AbilitiesIn(card.Skill).Any(), about);
                 if (card.IsStructure) Assert.IsNotNull(card.Skill.PassiveEffect, about);
-                Assert.IsNotEmpty(ArtPrompt.Compose(card, forged.ArtSeeds, forged.Subjects, random), about);
+                Assert.IsNotEmpty(ArtPrompt.Compose(card, forged.ArtSeeds, forged.Subjects, ForgeFlavor.None, random), about);
                 if (forged.IsNewArchetype) CheckCombos(forged.Archetype);
             }
         }
@@ -235,7 +235,7 @@ namespace NovelDuelist.Tests
         public void Art_prompt_starts_with_the_style_and_keeps_the_seeds()
         {
             var card = new Card { CardType = CardTypes.Unit, Element = "fire", Sex = BodySex.Male, Races = new List<string> { "dragon" } };
-            var tags = ArtPrompt.Compose(card, "flame_sword (weapon), scarred face", 2, new Random(1)).Split(new[] { ", " }, StringSplitOptions.None);
+            var tags = ArtPrompt.Compose(card, "flame_sword (weapon), scarred face", 2, ForgeFlavor.None, new Random(1)).Split(new[] { ", " }, StringSplitOptions.None);
             Assert.AreEqual("2boys", tags[3]);
             CollectionAssert.Contains(tags, "flame sword (weapon)");
             CollectionAssert.DoesNotContain(tags, "solo");

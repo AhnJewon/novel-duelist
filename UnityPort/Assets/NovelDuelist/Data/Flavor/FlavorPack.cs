@@ -6,8 +6,8 @@ using NovelDuelist.Core;
 namespace NovelDuelist.Data
 {
     /// <summary>
-    /// 웹의 로컬 플레이버 팩 가운데 화면에 보이는 글 (원본 local-flavor.js, js/unity-export.js가 골라 보낸다).
-    /// 화면에 적기 직전에만 낱말을 바꾼다. 규칙은 팩을 모르므로 팩이 다른 두 사람도 대전할 수 있다.
+    /// 웹의 로컬 플레이버 팩 (원본 local-flavor.js, js/unity-export.js가 골라 보낸다).
+    /// 글은 화면에 적기 직전에만 바꾼다. 상태이상 규칙은 StatusCatalog에 넣어 쓰고, 연성에 쓰는 것은 주문에 딸려 간다.
     /// </summary>
     public sealed class FlavorPack
     {
@@ -38,8 +38,25 @@ namespace NovelDuelist.Data
         public Dictionary<string, Names> Rarities = new Dictionary<string, Names>();
         public Dictionary<string, Names> Bosses = new Dictionary<string, Names>();
 
+        /// <summary>적힌 그대로의 규칙과 연성 설정. 꺼 둔 팩의 것까지 나오므로 쓸 때는 ActiveRules와 ActiveForge를 읽는다.</summary>
+        public StatusRules Rules;
+        public ForgeFlavor Forge;
+
         private Dictionary<string, string> _words;
         private Regex _pattern;
+
+        /// <summary>꺼 두었거나 규칙을 바꾸지 않는 팩이면 null이다.</summary>
+        public StatusRules ActiveRules => Disabled ? null : Rules;
+
+        public ForgeFlavor ActiveForge
+        {
+            get
+            {
+                if (Disabled || Forge == null) return ForgeFlavor.None;
+                Forge.StatusNames = StatusNames;
+                return Forge;
+            }
+        }
 
         // ── 낱말 바꾸기 ──────────────────────────────────────────
 

@@ -155,6 +155,7 @@ namespace NovelDuelist.UI
             Archetype = _affiliation.Selected.Archetype,
             Name = _name.value,
             EffectRequest = _effect.value,
+            Flavor = CardText.Flavor.ActiveForge,
         };
 
         private void ShowCosts()
@@ -218,7 +219,7 @@ namespace NovelDuelist.UI
             cancel.ThrowIfCancellationRequested();
             DropArt();
             _forged = forged;
-            _artPrompt.value = ArtPrompt.Compose(forged.Card, forged.ArtSeeds, forged.Subjects, _random);
+            _artPrompt.value = ArtPrompt.Compose(forged.Card, forged.ArtSeeds, forged.Subjects, CardText.Flavor.ActiveForge, _random);
             _cardSlot.Clear();
             _cardSlot.Add(new CardView(forged.Card, forged.Archetype));
             _notes.text = Describe(forged);
@@ -231,21 +232,29 @@ namespace NovelDuelist.UI
         {
             var lines = new List<string>();
             if (forged.IsNewArchetype) lines.Add($"새 카드군 [{forged.Archetype.Name}]\n{forged.Archetype.Concept}");
-            if (forged.Notes.Count > 0) lines.Add("규칙에 맞추며 바꾼 것\n" + string.Join("\n", forged.Notes.Distinct().Select(n => "· " + n)));
+            if (forged.Notes.Count > 0) lines.Add("규칙에 맞추며 바꾼 것\n" + string.Join("\n", forged.Notes.Distinct().Select(n => "· " + CardText.Flavor.Text(n))));
             return lines.Count > 0 ? string.Join("\n\n", lines) : "AI의 기획을 그대로 썼습니다.";
         }
 
         private async Task Draw(CancellationToken cancel)
         {
             if (string.IsNullOrWhiteSpace(_artPrompt.value)) throw new AiException("그림 프롬프트가 비어 있습니다.");
+            var flavor = CardText.Flavor.ActiveForge;
+            if (flavor.LacksFilter)
+                throw new AiException("켜 둔 플레이버 팩에 걸러 낼 낱말 목록이 없어 그림을 그리지 않았습니다. 팩을 고치거나 끄고 다시 해 보세요.");
+            string prompt = flavor.Filter(_artPrompt.value, out var removed);
+            if (prompt.Length == 0) throw new AiException("플레이버 팩이 그림 프롬프트를 모두 걸러 냈습니다. 내용을 바꿔 주세요.");
+            // 칸에는 늘 실제로 보낸 글이 남는다.
+            _artPrompt.value = prompt;
             _status.text = "NovelAI가 그림을 그리고 있습니다…";
-            byte[] png = await _novelAi.Draw(_settingsPanel.Current, _artPrompt.value, ArtPrompt.Negative, _random.Next(), cancel);
+            byte[] png = await _novelAi.Draw(_settingsPanel.Current, prompt, ArtPrompt.NegativeWith(flavor), _random.Next(), cancel);
             cancel.ThrowIfCancellationRequested();
             byte[] jpeg = CardArt.Shrink(png) ?? throw new AiException("NovelAI가 보낸 그림을 읽지 못했습니다.");
             DropArt();
             _art = jpeg;
             _artTexture = CardArt.Load(jpeg);
-            _status.text = "그림을 붙였습니다. 다시 누르면 새로 그립니다.";
+            _status.text = "그림을 붙였습니다. 다시 누르면 새로 그립니다."
+                + (removed.Count > 0 ? $" 팩이 걸러 낸 태그: {string.Join(", ", removed)}" : "");
             ShowDetail();
         }
 

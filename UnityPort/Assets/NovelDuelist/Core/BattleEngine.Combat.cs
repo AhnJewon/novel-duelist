@@ -67,6 +67,7 @@ namespace NovelDuelist.Core
             if (target == null)
             {
                 DealFaceDamage(foe, attack, entity.Name, side);
+                if (targetKey == TargetSpec.Face) GainOnHit(entity, null);
                 return true;
             }
 
@@ -91,7 +92,26 @@ namespace NovelDuelist.Core
                 Write(LogKind.Damage, $"[{entity.Name}] 반격에 쓰러졌습니다.");
                 side.RemoveDead();
             }
+            GainOnHit(entity, target);
             return true;
+        }
+
+        /// <summary>공격에 성공한 뒤, 공격한 소환수에게 걸린 상태이상이 확률로 새 상태이상을 낳는다.</summary>
+        /// <param name="target">본체를 쳤으면 null이다. 그때 맞은 쪽이 얻는 것은 걸 몸이 없다.</param>
+        private void GainOnHit(Entity attacker, Entity target)
+        {
+            foreach (var source in attacker.Statuses.Items.Select(s => s.Spec).Where(s => s.OnHitGain?.Type != null).ToList())
+            {
+                var gain = source.OnHitGain;
+                double chance = gain.Chance ?? 1;
+                if (chance < 1 && !Rng.Chance(chance)) continue;
+                var (receiver, other) = gain.ToSelf ?? true ? (attacker, target) : (target, attacker);
+                var spec = StatusCatalog.Get(gain.Type);
+                if (receiver == null || !receiver.IsAlive || spec == null) continue;
+                if (StatusCycle.IsCycle(spec.Type) && !LivingBody.CanHostCycle(receiver)) continue;
+                receiver.Statuses.Apply(spec.Type, gain.Turns > 0 ? gain.Turns : 2, gain.Value, other?.InstanceId ?? other?.Id);
+                Write(LogKind.Status, $"[{receiver.Name}] {source.Name} 때문에 {spec.Name}");
+            }
         }
 
         /// <summary>
@@ -112,20 +132,25 @@ namespace NovelDuelist.Core
             return faceOpen ? TargetSpec.Face : front;
         }
 
-        /// <summary>매혹에 걸린 소환수는 매혹을 건 소환수만 칠 수 있다. 그 소환수가 죽었으면 강제도 풀린다.</summary>
+        /// <summary>
+        /// 매혹에 걸린 소환수는 매혹을 건 소환수만 칠 수 있다. 그 소환수가 죽었으면 강제도 풀린다.
+        /// 플레이버 팩은 성별이 다른 소환수를 노리도록 바꿀 수 있다.
+        /// </summary>
         private string ForcedTargetKey(BattleSide side, Entity entity)
         {
-            var rule = entity.Statuses.Items.FirstOrDefault(s => s.Spec.ForcesSourceTarget);
+            var rule = entity.Statuses.Items.FirstOrDefault(s => s.Spec.ForcedTarget != null);
             if (rule == null) return null;
             var foe = OpponentOf(side);
-            int index = foe.Board.FindIndex(e => IsSource(e, rule.SourceId));
+            string sex = BodySex.Read(entity);
+            bool IsForced(Entity e) => e.IsAlive && !e.IsStructure && (rule.Spec.ForcedTarget == StatusSpec.ToOtherSex
+                ? e != entity && BodySex.Read(e) != sex
+                : rule.SourceId != null && (e.InstanceId ?? e.Id) == rule.SourceId);
+
+            int index = foe.Board.FindIndex(IsForced);
             if (index >= 0) return TargetSpec.FoeKey(index);
-            index = side.Board.FindIndex(e => IsSource(e, rule.SourceId));
+            index = side.Board.FindIndex(IsForced);
             return index >= 0 ? TargetSpec.AllyKey(index) : null;
         }
-
-        private static bool IsSource(Entity e, string sourceId) =>
-            e.IsAlive && !e.IsStructure && sourceId != null && (e.InstanceId ?? e.Id) == sourceId;
 
         /// <summary>전장의 몸이 받는 피해는 전부 여기를 지난다. 순서: 방어력 → 취약 → 감전 → 방어막 → 체력.</summary>
         private HitResult DamageEntity(Entity entity, int damage, BattleSide owner, bool pierce = false, int defenseBonus = 0)
@@ -326,7 +351,7 @@ namespace NovelDuelist.Core
                 Id = id,
                 InstanceId = id,
                 Name = cycle.TokenName,
-                Element = "nature",
+                Element = cycle.Element,
                 Attack = cycle.Attack,
                 Defense = cycle.Defense,
                 MaxHp = cycle.Hp,

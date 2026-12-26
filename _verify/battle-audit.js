@@ -11053,11 +11053,18 @@ async function suiteImagePromptSpec() {
     rf({ rating: 'safe', filterPrompt: fn, unsafePositive: ['a'] }) === 'safe', '');
 
   // 유니티로 내보내는 파일은 남에게 줄 수 있다. 화면에 보이는 글 말고는 실리지 않아야 한다 (DECISIONS #267).
-  const sent = typeof LFV.pickDisplayText === 'function'
-    ? LFV.pickDisplayText({ label: '팩', terms: [['가', '나']], image: { rating: 'x' }, llm: { concept: 'x' }, statusTweaks: {}, cycles: {} })
+  const sent = typeof LFV.pickForUnity === 'function'
+    ? JSON.parse(JSON.stringify(LFV.pickForUnity({
+        label: '팩', terms: [['가', '나']], keywords: { a: {} }, statusTweaks: { charm: { forcedTarget: 'source' } },
+        image: { rating: 'x', unsafePositive: ['비밀'], filterPrompt: (p) => p }, llm: { conceptDirective: '바다처럼' },
+        races: { human: { name: '선원', icon: '⚓', tags: ['sailor'] } },
+      })))
     : {};
-  check(S, '유니티로 나가는 팩에는 화면에 보이는 글만 담긴다',
-    Object.keys(sent).join() === 'label,terms', Object.keys(sent).join());
+  check(S, '유니티로 나가는 팩은 글·규칙·연성 설정으로 나뉘어 담긴다',
+    Object.keys(sent).join() === 'label,terms,rules,forge' && Object.keys(sent.rules).join() === 'statusTweaks'
+      && sent.forge.directive === '바다처럼' && Object.keys(sent.forge.races.human).join() === 'name,tags', JSON.stringify(sent));
+  check(S, '올린 등급은 걸러 낼 목록과 함께 나간다 (목록이 없으면 유니티가 그리지 않는다)',
+    !!sent.forge && sent.forge.rating === 'x' && sent.forge.unsafePositive.join() === '비밀', JSON.stringify(sent.forge));
 
   // 🔒 필터가 **실제로 동작했는지**를 본다 — 실패하면 막는다(fail-closed) (DECISIONS #130).
   //    🐛 예전엔 예외·잘못된 반환값이면 원문을 그대로 통과시켰다(fail-open). 등급은 높은 채로

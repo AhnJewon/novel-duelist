@@ -71,11 +71,12 @@ namespace NovelDuelist.Core
             if (s.FuseSummon > 0) yield return "전장과 손패의 재료로 융합 소환";
             if (s.DoubleCastNext) yield return "다음 카드 2연속 발동";
             if (s.InvulnerableTurns > 0) yield return $"{s.InvulnerableTurns}턴간 무적";
-            if (s.HasStatus)
+            var status = s.HasStatus ? StatusCatalog.Get(s.StatusEffect.Type) : null;
+            if (status != null)
             {
                 string amount = s.StatusEffect.Value > 0 ? $" {s.StatusEffect.Value}" : "";
                 int turns = s.StatusEffect.Duration > 0 ? s.StatusEffect.Duration : 1;
-                yield return $"{target}에게 {StatusCatalog.Get(s.StatusEffect.Type)?.Name}{amount} ({turns}턴)";
+                yield return $"{target}에게 {status.Name}{amount} ({turns}턴)";
             }
         }
 

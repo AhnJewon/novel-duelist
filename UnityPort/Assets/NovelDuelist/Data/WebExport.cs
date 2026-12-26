@@ -24,7 +24,7 @@ namespace NovelDuelist.Data
         /// <summary>카드 id마다 JPEG 그림 하나 (base64)</summary>
         public Dictionary<string, string> Art = new Dictionary<string, string>();
 
-        /// <summary>웹에서 켜 둔 플레이버 팩의 글. 꺼 두었거나 없으면 null이다.</summary>
+        /// <summary>웹에서 켜 둔 플레이버 팩. 꺼 두었거나 없으면 null이다.</summary>
         public FlavorPack Flavor;
 
         /// <summary>이 버전에 없는 효과를 떼어 낸 카드의 이름</summary>
@@ -51,8 +51,8 @@ namespace NovelDuelist.Data
             file.Cards = file.Cards.Where(IsUsable).GroupBy(c => c.Id).Select(same => same.First()).ToList();
             file.Archetypes = file.Archetypes.Where(a => !string.IsNullOrEmpty(a.Id) && !string.IsNullOrEmpty(a.Name)).ToList();
             foreach (var card in file.Cards)
-                if (TrimUnknownStatus(card.Skill)) file.TrimmedCards.Add(card.Name);
-            foreach (var archetype in file.Archetypes) TrimUnknownCombos(archetype);
+                if (file.TrimUnknownStatus(card.Skill)) file.TrimmedCards.Add(card.Name);
+            foreach (var archetype in file.Archetypes) file.TrimUnknownCombos(archetype);
             return file;
         }
 
@@ -61,23 +61,24 @@ namespace NovelDuelist.Data
             && (card.CardType == CardTypes.Unit || card.CardType == CardTypes.Spell
                 || card.CardType == CardTypes.Structure || card.CardType == CardTypes.Trap);
 
-        /// <summary>웹의 플레이버 팩은 상태이상을 새로 만들 수 있다. 여기 없는 것은 걸 수 없으므로 뗀다.</summary>
-        private static bool TrimUnknownStatus(Skill skill)
+        /// <summary>웹의 플레이버 팩은 상태이상을 새로 만들 수 있다. 팩이 함께 오지 않았으면 걸 수 없으므로 뗀다.</summary>
+        private bool TrimUnknownStatus(Skill skill)
         {
             if (skill == null) return false;
             bool trimmed = TrimUnknownStatus(skill.Activated);
-            if (!skill.HasStatus || StatusCatalog.Get(skill.StatusEffect.Type) != null) return trimmed;
+            if (!skill.HasStatus || !IsUnknownStatus(skill.StatusEffect.Type)) return trimmed;
             skill.StatusEffect = null;
             return true;
         }
 
-        private static void TrimUnknownCombos(Archetype archetype)
+        private void TrimUnknownCombos(Archetype archetype)
         {
             archetype.Combos.RemoveAll(c => ComboAction.Get(c.Action) == null);
             foreach (var combo in archetype.Combos) combo.Statuses?.RemoveAll(IsUnknownStatus);
             archetype.ComboStatuses.RemoveAll(IsUnknownStatus);
         }
 
-        private static bool IsUnknownStatus(string type) => StatusCatalog.Get(type) == null;
+        private bool IsUnknownStatus(string type) =>
+            StatusCatalog.Get(type) == null && Flavor?.Rules?.StatusEffects?.ContainsKey(type) != true;
     }
 }
