@@ -1,0 +1,84 @@
+using System.Collections.Generic;
+using System.Linq;
+using NovelDuelist.Core;
+
+namespace NovelDuelist.UI
+{
+    /// <summary>카드와 전장의 몸을 화면에 적을 글로 바꾼다.</summary>
+    internal static class CardText
+    {
+        public static readonly IReadOnlyList<(string Type, string Name)> TypeNames = new[]
+        {
+            (CardTypes.Unit, "소환수"), (CardTypes.Spell, "주문"), (CardTypes.Structure, "건축물"), (CardTypes.Trap, "함정"),
+        };
+
+        public static readonly IReadOnlyList<(string Rarity, string Name)> RarityNames = new[]
+        {
+            ("common", "커먼"), ("rare", "레어"), ("epic", "에픽"), ("legendary", "레전더리"),
+        };
+
+        public static readonly IReadOnlyList<(string Element, string Name)> ElementNames =
+            Elements.All.Select(e => (e, Elements.NameOf(e))).ToList();
+
+        public static string Kind(Card card) =>
+            $"{Elements.NameOf(card.Element)} · {TypeNames.First(t => t.Type == card.CardType).Name}";
+
+        public static string RarityName(string rarity) =>
+            RarityNames.Where(r => r.Rarity == rarity).Select(r => r.Name).FirstOrDefault() ?? RarityNames[0].Name;
+
+        public static string Rules(Card card)
+        {
+            if (card.Skill == null) return "효과 없음";
+            var lines = new List<string>();
+            if (!string.IsNullOrEmpty(card.Skill.Description)) lines.Add(card.Skill.Description);
+            else if (card.CardType == CardTypes.Trap) lines.Add(TrapRules.Describe(card));
+            if (card.Skill.Activated != null)
+                lines.Add($"기동: {card.Skill.Activated.Description ?? card.Skill.Activated.Name}");
+            return lines.Count > 0 ? string.Join("\n", lines) : "효과 없음";
+        }
+
+        /// <summary>카드를 낼 때 함께 터지는 카드군 연계. 함정은 세트할 때도 발동할 때도 연계가 없다.</summary>
+        public static string Combos(Card card, Archetype archetype)
+        {
+            if (archetype == null || card.CardType == CardTypes.Trap) return "";
+            var combos = ComboText.Describe(archetype).ToList();
+            return combos.Count == 0
+                ? ""
+                : $"{archetype.Name} 연계 (연계 대상: {ComboText.Scope(archetype)})\n{string.Join("\n", combos)}";
+        }
+
+        public static string Stats(Card card)
+        {
+            if (card.IsUnit) return $"공 {card.Attack}  방 {card.Defense}  체 {card.Hp}";
+            return card.IsStructure ? $"방어막 {card.Defense}  내구 {card.Hp}" : "";
+        }
+
+        public static string State(Entity entity, int turn)
+        {
+            var parts = entity.Statuses.Items.Select(s => $"{s.Spec.Name} {s.Turns}턴").ToList();
+            if (entity.BlockedBy != null) parts.Insert(0, $"{StatusCatalog.Get(entity.BlockedBy).Name}: 행동 불가");
+            if (entity.Silenced) parts.Add("효과 무효");
+            if (entity.Disabled) parts.Add("필드 정지");
+            if (entity.IsUnit && entity.SummonedTurn >= turn) parts.Add("다음 턴부터 공격");
+            if (entity.DirectAttackGranted) parts.Add("직접 공격");
+            if (entity.Ephemeral) parts.Add("턴이 끝나면 사라짐");
+            return string.Join(" · ", parts);
+        }
+
+        public static IEnumerable<string> Tags(BattleEngine battle, BattleSide side)
+        {
+            foreach (var status in side.Statuses.Items) yield return $"{status.Spec.Name} {status.Turns}턴";
+            var buffs = side.Buffs;
+            if (buffs.Invulnerable > 0) yield return $"무적 {buffs.Invulnerable}턴";
+            if (buffs.DamageReductionTurns > 0) yield return $"피해 {buffs.DamageReduction}% 감소 {buffs.DamageReductionTurns}턴";
+            if (buffs.ThornsTurns > 0) yield return $"가시 {buffs.Thorns * 100:0}% {buffs.ThornsTurns}턴";
+            if (buffs.PierceShield) yield return "다음 타격 방어막 관통";
+            if (buffs.DoubleCast) yield return "다음 카드 두 번 발동";
+            foreach (var archetype in battle.Archetypes)
+            {
+                int charge = buffs.ChargeOf(archetype.Id);
+                if (charge > 0) yield return $"{archetype.Name} 충전 {charge}";
+            }
+        }
+    }
+}

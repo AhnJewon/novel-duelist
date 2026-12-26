@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace NovelDuelist.Core
+{
+    /// <summary>
+    /// AI의 기획을 게임에 넣을 수 있는 카드로 만든다.
+    /// 사람이 고른 것, 주문서가 정한 것, AI가 쓴 것 순서로 이긴다.
+    /// </summary>
+    public static class CardForge
+    {
+        /// <param name="id">카드의 id. 새 카드군의 id도 여기서 만든다.</param>
+        public static ForgedCard Assemble(CardPlan plan, DesignBrief brief, IReadOnlyList<Archetype> archetypes, string id, Random random)
+        {
+            var request = brief.Request;
+            var result = new ForgedCard { ArtSeeds = plan.ArtSeeds, Subjects = brief.Subjects };
+            var card = plan.Card.Clone();
+            card.Id = id;
+            card.CardType = brief.CardType;
+            card.Rarity = brief.Rarity;
+            card.Cost = brief.Cost;
+            card.Copies = 1;
+            card.ImageUrl = null;
+            card.InstanceId = null;
+            card.HostImmune = false;
+            card.Element = request.Element ?? (Elements.IsKnown(card.Element) ? card.Element : Elements.All[random.Next(Elements.All.Length)]);
+
+            Join(result, card, plan, brief, archetypes);
+            KeepElementInArchetype(card, result);
+            SetRaces(card, brief, result.Archetype);
+            card.Skill = ShapeSkill(card, brief, result);
+            card.DirectAttack = false;
+            // 짝이 될 카드를 함께 만들지 않으므로, 없는 카드를 가리키는 연결은 남기지 않는다.
+            card.EvolvesTo = null;
+            card.EvolveCondition = null;
+            card.FusionMaterials = null;
+            NameCard(card, request, result.Archetype, random);
+            card.Sex = card.IsUnit ? (BodySex.All.Contains(card.Sex) ? card.Sex : BodySex.Infer(card, plan.ArtSeeds)) : null;
+
+            result.Card = Settle(card, brief, result.Notes);
+            return result;
+        }
+
+        /// <summary>
+        /// 정한 마나에 다 담기지 않으면 곁가지부터 뺀다. 기동을 먼저, 건축물은 그다음에 건립 효과를 뺀다.
+        /// 그러지 않으면 정산이 마나를 올리거나, 건축물에서 지속 효과를 떼어 버린다.
+        /// </summary>
+        private static Card Settle(Card plan, DesignBrief brief, List<string> notes)
+        {
+            bool Fits(Card card) => card.Cost == brief.Cost && (!card.IsStructure || card.Skill.PassiveEffect != null);
+
+            var own = new List<string>();
+            var settled = CardSettlement.Settle(plan, costLocked: true, own);
+            if (!Fits(settled) && plan.Skill.Activated != null)
+            {
+                plan.Skill.Activated = null;
+                own = new List<string> { "예산이 모자라 기동 효과를 뺐습니다." };
+                settled = CardSettlement.Settle(plan, costLocked: true, own);
+            }
+            if (!Fits(settled) && plan.IsStructure)
+            {
+                plan.Skill = new Skill { Name = plan.Skill.Name, FlavorText = plan.Skill.FlavorText, PassiveEffect = plan.Skill.PassiveEffect };
+                own = new List<string> { "예산이 모자라 지속 효과만 남겼습니다." };
+                settled = CardSettlement.Settle(plan, costLocked: true, own);
+            }
+            notes.AddRange(own);
+            return settled;
+        }
+
+        private static void Join(ForgedCard result, Card card, CardPlan plan, DesignBrief brief, IReadOnlyList<Archetype> archetypes)
+        {
+            var request = brief.Request;
+            switch (request.Affiliation)
+            {
+                case Affiliation.Existing:
+                    result.Archetype = request.Archetype;
+                    break;
+                case Affiliation.Auto:
+                    result.Archetype = archetypes.FirstOrDefault(a => a.Id == card.ThemeId);
+                    break;
+                case Affiliation.New:
+                    FoundArchetype(result, card, plan.NewArchetype, brief, archetypes);
+                    break;
+            }
+            card.ThemeId = result.Archetype?.Id;
+            card.ThemeName = result.Archetype?.Name;
+            card.ThemeKeyword = result.Archetype?.Keyword;
+        }
+
+        private static void FoundArchetype(ForgedCard result, Card card, Archetype draft, DesignBrief brief, IReadOnlyList<Archetype> archetypes)
+        {
+            if (draft == null)
+            {
+                result.Notes.Add("AI가 새 카드군을 만들지 못해 소속 없는 카드가 됐습니다.");
+                return;
+            }
+            result.Archetype = ArchetypeFactory.FindSame(draft, archetypes);
+            if (result.Archetype != null)
+            {
+                result.Notes.Add($"같은 카드군이 이미 있어 거기에 넣었습니다: {result.Archetype.Name}");
+                return;
+            }
+            result.Archetype = ArchetypeFactory.Create(draft, $"theme-{card.Id}", card.Element, brief.NewElementCount, result.Notes);
+            result.IsNewArchetype = result.Archetype != null;
+            if (!result.IsNewArchetype) result.Notes.Add("새 카드군의 이름이나 키워드가 비어 있어 소속 없는 카드가 됐습니다.");
+        }
+
+        private static void KeepElementInArchetype(Card card, ForgedCard result)
+        {
+            var archetype = result.Archetype;
+            if (archetype == null) return;
+            var allowed = archetype.Elements != null && archetype.Elements.Count > 0 ? archetype.Elements : new List<string> { archetype.Element };
+            allowed = allowed.Where(Elements.IsKnown).ToList();
+            if (allowed.Count == 0 || allowed.Contains(card.Element)) return;
+            result.Notes.Add($"카드군이 쓰는 속성으로 바꿨습니다: {Elements.NameOf(card.Element)} → {Elements.NameOf(allowed[0])}");
+            card.Element = allowed[0];
+        }
+
+        private static void SetRaces(Card card, DesignBrief brief, Archetype archetype)
+        {
+            if (brief.Race != null) card.Races = new List<string> { brief.Race };
+            else if (card.IsUnit && !brief.RaceIsOpen) card.Races = null;
+            else card.Races = card.Races?.Where(r => Races.Get(r) != null).Distinct().Take(Races.MaxPerCard).ToList();
+            // 카드군이 이번에 정해졌으면 주문서는 그 종족을 몰랐다.
+            if (card.IsUnit && (card.Races == null || card.Races.Count == 0) && archetype?.Races.Count > 0)
+                card.Races = new List<string> { archetype.Races[0] };
+            if (card.Races?.Count == 0) card.Races = null;
+        }
+
+        private static Skill ShapeSkill(Card card, DesignBrief brief, ForgedCard result)
+        {
+            var skill = card.Skill?.Clone() ?? new Skill();
+            if (card.IsStructure) skill.PassiveEffect = PassiveOf(card, skill, result.Archetype);
+            else skill.PassiveEffect = null;
+            if (!brief.HasActivated) skill.Activated = null;
+            if (card.CardType == CardTypes.Trap)
+            {
+                skill.TrapTrigger = brief.TrapTrigger;
+                skill.Condition = brief.TrapCondition;
+            }
+            SettleStatus(skill);
+            KeepRole(skill, brief);
+            return skill;
+        }
+
+        /// <summary>모르는 상태이상은 떼고, 적지 않은 턴과 수치를 채운다. 성장과 결실은 기생과 공생이 자라서 되는 것이라 직접 걸지 않는다.</summary>
+        private static void SettleStatus(Skill skill)
+        {
+            if (!skill.HasStatus) return;
+            var spec = StatusCatalog.Get(skill.StatusEffect.Type);
+            if (spec == null || spec.Type == "gestation" || spec.Type == "fruition")
+            {
+                skill.StatusEffect = null;
+                return;
+            }
+            if (skill.StatusEffect.Duration <= 0) skill.StatusEffect.Duration = 2;
+            if (skill.StatusEffect.Value <= 0) skill.StatusEffect.Value = spec.DefaultValue;
+        }
+
+        private static PassiveEffect PassiveOf(Card card, Skill skill, Archetype archetype)
+        {
+            var passive = StructurePassives.Normalize(skill.PassiveEffect, card.Rarity)
+                ?? StructurePassives.Default(DeckStyle.Of(archetype), card.Rarity);
+            var aura = passive.Aura;
+            if (aura == null) return passive;
+            if (aura.Scope == "element") aura.ScopeValue = card.Element;
+            if (aura.Scope == "cardType" && !CardNaming.IsCardType(aura.ScopeValue)) aura.ScopeValue = CardTypes.Unit;
+            if (aura.Scope == "archetype")
+            {
+                aura.ScopeValue = archetype?.Id;
+                if (archetype == null) aura.Scope = "all";
+            }
+            return passive;
+        }
+
+        /// <summary>뽑힌 성향에서 벗어난 효과를 뺀다. 놓아두면 거의 모든 카드가 적에게 피해를 주는 카드가 된다.</summary>
+        private static void KeepRole(Skill skill, DesignBrief brief)
+        {
+            foreach (var effect in EffectCatalog.AbilitiesIn(skill).Where(e => !brief.Allows(e)).ToList()) effect.Clear(skill);
+            if (brief.Role == EffectRole.Vanilla)
+            {
+                skill.Activated = null;
+                skill.IsVanilla = true;
+                return;
+            }
+            if (EffectCatalog.AbilitiesIn(skill).Any() || skill.Activated != null) return;
+            // 아무것도 남지 않으면 정산이 피해를 채워 넣는다. 방어나 보조로 뽑힌 카드는 그 성향의 것을 준다.
+            var rules = RarityRules.Get(brief.Rarity);
+            if (brief.Role == EffectRole.Defensive) skill.Shield = rules.Shield.Min;
+            else if (brief.Role == EffectRole.Utility && RarityRules.Rank(brief.Rarity) >= RarityRules.Rank("rare")) skill.DrawCards = 1;
+            else if (brief.Role == EffectRole.Utility) skill.Shield = rules.Shield.Min;
+        }
+
+        private static void NameCard(Card card, ForgeRequest request, Archetype archetype, Random random)
+        {
+            if (string.IsNullOrWhiteSpace(request.Name))
+            {
+                var samples = CardNaming.For(card.CardType).Samples;
+                string planned = string.IsNullOrWhiteSpace(card.Name) ? samples[random.Next(samples.Length)].Example : card.Name;
+                card.Name = CardNaming.Polish(planned, card.CardType, card.Element, archetype, random);
+            }
+            else card.Name = request.Name.Trim();
+            card.Title = CardNaming.Clip(card.Title);
+            card.Skill.Name = card.Skill.IsVanilla ? null : CardNaming.Clip(card.Skill.Name) ?? card.Name;
+        }
+    }
+}

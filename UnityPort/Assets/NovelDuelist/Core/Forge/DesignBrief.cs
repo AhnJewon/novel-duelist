@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace NovelDuelist.Core
+{
+    public enum Affiliation
+    {
+        /// <summary>있는 카드군 가운데 어울리는 것이 있으면 AI가 고른다.</summary>
+        Auto,
+        None,
+        Existing,
+        New,
+    }
+
+    /// <summary>연성소에서 사람이 고른 것. null이나 빈 칸은 AI와 추첨이 정한다.</summary>
+    public sealed class ForgeRequest
+    {
+        public string Concept;
+        public string CardType = CardTypes.Unit;
+        public string Element;
+        public string Rarity;
+        public int? Cost;
+        public Affiliation Affiliation;
+
+        /// <summary>Affiliation이 Existing일 때의 카드군.</summary>
+        public Archetype Archetype;
+        public string Name;
+        public string EffectRequest;
+    }
+
+    public enum EffectRole { Free, Vanilla, Defensive, Utility, Offensive }
+
+    /// <summary>
+    /// 카드 한 장의 주문서. 빈 칸 가운데 AI에게 맡기면 늘 같은 답이 나오는 것은 여기서 뽑아 사실로 알려 준다
+    /// (원본 card-design-roll.js). "다양하게 하라"는 말은 작은 모델에 통하지 않는다.
+    /// </summary>
+    public sealed class DesignBrief
+    {
+        public ForgeRequest Request { get; private set; }
+        public string Rarity { get; private set; }
+        public int Cost { get; private set; }
+        public EffectRole Role { get; private set; }
+        public string TrapTrigger { get; private set; }
+        public TrapCondition TrapCondition { get; private set; }
+
+        /// <summary>뽑힌 종족. null이면 종족이 없거나, RaceIsOpen일 때는 AI가 고른다.</summary>
+        public string Race { get; private set; }
+        public bool RaceIsOpen { get; private set; }
+
+        /// <summary>그림에 나오는 인물의 수.</summary>
+        public int Subjects { get; private set; }
+
+        /// <summary>두 번째 효과로 기동을 갖는가. 작은 모델은 이 칸을 다루지 못해 큰 모델에만 준다.</summary>
+        public bool HasActivated { get; private set; }
+        public (string Shape, string Example) NameShape { get; private set; }
+
+        /// <summary>카드군의 이름 키워드를 카드 이름에 담는가.</summary>
+        public bool KeywordInName { get; private set; }
+
+        /// <summary>새 카드군이 갖는 이름 키워드와 속성의 수.</summary>
+        public int NewKeywordCount { get; private set; }
+        public int NewElementCount { get; private set; }
+
+        public string CardType => Request.CardType;
+
+        private static readonly double[] CostWeights = { 18, 22, 20, 15, 12, 8 };
+
+        private static readonly Dictionary<string, (EffectRole, double)[]> RoleWeights = new Dictionary<string, (EffectRole, double)[]>
+        {
+            [CardTypes.Unit] = new[] { (EffectRole.Vanilla, 25.0), (EffectRole.Defensive, 25), (EffectRole.Utility, 20), (EffectRole.Offensive, 30) },
+            [CardTypes.Spell] = new[] { (EffectRole.Defensive, 25.0), (EffectRole.Utility, 30), (EffectRole.Offensive, 45) },
+            [CardTypes.Trap] = new[] { (EffectRole.Defensive, 35.0), (EffectRole.Utility, 25), (EffectRole.Offensive, 40) },
+            // 건축물은 지속 효과가 정체성이라 성향을 뽑지 않는다.
+            [CardTypes.Structure] = new[] { (EffectRole.Free, 1.0) },
+        };
+
+        private static readonly Dictionary<EffectRole, string[]> RoleEffects = new Dictionary<EffectRole, string[]>
+        {
+            [EffectRole.Vanilla] = new string[0],
+            [EffectRole.Defensive] = new[] { "shield", "heal", "damageReduction", "invulnerableTurns", "maxHpGain" },
+            [EffectRole.Utility] = new[] { "drawCards", "manaGain", "searchDeck", "summonToken", "doubleCastNext", "shield" },
+        };
+
+        private static readonly (string, double)[] TrapWeights =
+        {
+            ("foePlaysUnit", 18), ("foePlaysSpell", 14), ("foePlaysStructure", 7), ("foeTrapActivates", 5), ("foePlaysElement", 12),
+            ("foePlaysKeyword", 8), ("foeAttacks", 15), ("selfLowHp", 8), ("foeShielded", 5),
+        };
+        private static readonly string[] TrapKeywords = { "pierceShield", "doubleCastNext", "statusEffect", "multiHit", "drawCards", "directAttack" };
+
+        public static DesignBrief Roll(ForgeRequest request, bool largeModel, Random random)
+        {
+            var brief = new DesignBrief { Request = request };
+            bool hasConcept = !string.IsNullOrWhiteSpace(request.Concept);
+            bool hasEffectRequest = !string.IsNullOrWhiteSpace(request.EffectRequest);
+
+            brief.Rarity = request.Rarity ?? Pick(random, ("common", 60), ("rare", 25), ("epic", 12), ("legendary", 3));
+            brief.Cost = RarityRules.Get(brief.Rarity).ClampCost(request.Cost ?? RollCost(brief.Rarity, request.Archetype, random));
+            brief.Role = hasEffectRequest ? EffectRole.Free : Pick(random, RoleWeights[request.CardType]);
+            if (request.CardType == CardTypes.Trap) brief.RollTrap(random);
+            if (request.CardType == CardTypes.Unit) brief.RollRace(hasConcept, random);
+            brief.Subjects = RollSubjects(request.CardType, random);
+            brief.HasActivated = largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
+                && (request.CardType == CardTypes.Unit || request.CardType == CardTypes.Structure);
+            var shapes = CardNaming.For(request.CardType).Samples;
+            brief.NameShape = shapes[random.Next(shapes.Length)];
+            // 새 카드군의 첫 카드는 뒤따를 카드의 본보기라 늘 담는다.
+            brief.KeywordInName = request.Affiliation == Affiliation.New || random.NextDouble() < 0.7;
+            brief.NewKeywordCount = Pick(random, (1, 72), (2, 21), (3, 7));
+            brief.NewElementCount = Pick(random, (1, 60), (2, 30), (Elements.All.Length, 10));
+            return brief;
+        }
+
+        /// <summary>뽑힌 성향에 맞는 효과인가.</summary>
+        internal bool Allows(EffectSpec effect) =>
+            effect.Key == EffectCatalog.TrapTrigger || !RoleEffects.TryGetValue(Role, out var allowed) || allowed.Contains(effect.Key);
+
+        private static int RollCost(string rarity, Archetype archetype, Random random)
+        {
+            var tilt = archetype == null ? null : DeckStyle.Of(archetype).CostTilt;
+            return Pick(random, CostWeights.Take(RarityRules.Get(rarity).MaxCost)
+                .Select((weight, i) => (i + 1, weight * (tilt?[i] ?? 1))).ToArray());
+        }
+
+        private void RollTrap(Random random)
+        {
+            TrapTrigger = Pick(random, TrapWeights);
+            if (TrapTrigger == "foePlaysElement")
+            {
+                var others = Elements.All.Where(e => e != Request.Element).ToList();
+                TrapCondition = new TrapCondition { Element = others[random.Next(others.Count)] };
+            }
+            else if (TrapTrigger == "foePlaysKeyword")
+                TrapCondition = new TrapCondition { Keyword = TrapKeywords[random.Next(TrapKeywords.Length)] };
+        }
+
+        private void RollRace(bool hasConcept, Random random)
+        {
+            var own = Request.Archetype?.Races.Where(r => Races.Get(r) != null).ToList();
+            if (own != null && own.Count > 0) Race = own[random.Next(own.Count)];
+            // 컨셉에 "드래곤"이라고 적었는데 다른 종족이 뽑히면 안 된다.
+            else if (hasConcept) RaceIsOpen = true;
+            else Race = Pick(random, Races.All.Select(r => (r.Key, (double)r.Weight)).Append((null, 6)).ToArray());
+        }
+
+        private static int RollSubjects(string cardType, Random random)
+        {
+            switch (cardType)
+            {
+                case CardTypes.Unit: return Pick(random, (1, 78), (2, 17), (3, 5));
+                case CardTypes.Spell: return Pick(random, (0, 20), (1, 30), (2, 35), (3, 15));
+                case CardTypes.Trap: return Pick(random, (0, 15), (1, 30), (2, 40), (3, 15));
+                default: return 0;
+            }
+        }
+
+        private static T Pick<T>(Random random, params (T Value, double Weight)[] options)
+        {
+            double roll = random.NextDouble() * options.Sum(o => o.Weight);
+            foreach (var (value, weight) in options)
+                if ((roll -= weight) < 0) return value;
+            return options[options.Length - 1].Value;
+        }
+    }
+}

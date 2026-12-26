@@ -1,0 +1,14 @@
+{
+    "name": "NovelDuelist.UI",
+    "rootNamespace": "NovelDuelist.UI",
+    "references": ["NovelDuelist.Core", "NovelDuelist.Data"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

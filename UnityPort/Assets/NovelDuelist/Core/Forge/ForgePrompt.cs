@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+namespace NovelDuelist.Core
+{
+    /// <summary>
+    /// AI에게 보낼 카드 기획 지시문 (원본 card-forge.js). 선택지는 모두 엔진의 표에서 만든다. 손으로 적으면 표와 갈라진다.
+    /// 이 카드에 해당하는 규칙만 싣는다. 다른 종류의 규칙까지 보내면 작은 모델이 섞어 쓴다.
+    /// </summary>
+    public static class ForgePrompt
+    {
+        private const int MaxListedArchetypes = 20;
+
+        private static readonly Dictionary<string, string> TypeRules = new Dictionary<string, string>
+        {
+            [CardTypes.Unit] = "소환수다. 전장에 남아 매 턴 공격한다. 효과는 낼 때 한 번 일어난다.\n"
+                + "visualSeeds에는 이 개체의 생김새, 옷, 무기, 분위기를 적는다. 예: crimson knight, flaming katana, scarred face, ember sparks",
+            [CardTypes.Spell] = "주문이다. 낼 때 한 번 발동하고 사라진다. 효과 한두 개에 힘을 모은다.\n"
+                + "visualSeeds에는 누가 무엇을 하고 무슨 일이 벌어지는지 장면을 적는다. 예: priestess raises a glowing sigil, demon recoiling, shockwave through the hall",
+            [CardTypes.Trap] = "함정이다. 뒷면으로 세트해 두면 조건이 맞을 때 저절로 발동한다. 조건이 있는 만큼 효과를 두세 개 담을 수 있다.\n"
+                + "visualSeeds에는 함정이 발동하는 순간을 적는다. 걸려드는 쪽과 걸어 둔 쪽이 함께 나온다. 예: knight lunging into chains erupting from the floor, assassin watching from shadow",
+            [CardTypes.Structure] = "건축물이다. 판에 깔리는 장소이고 공격하지 않는다. 가치는 전장에 있는 동안 이어지는 passiveEffect에서 나온다.\n"
+                + "visualSeeds에는 멀리서 본 넓은 풍경을 적는다. 규모, 재질, 날씨, 지형을 담는다. 예: obsidian spire wreathed in storm clouds, cracked stone steps, wide landscape",
+        };
+
+        /// <summary>효과마다 AI가 채울 칸. 여기 없는 효과(진화, 융합)는 짝이 될 카드가 있어야 해서 권하지 않는다.</summary>
+        private static readonly Dictionary<string, Func<RarityRules, string>> EffectFields = new Dictionary<string, Func<RarityRules, string>>
+        {
+            ["damage"] = r => $"\"damage\": {r.Damage}  적에게 주는 피해",
+            ["shield"] = r => $"\"shield\": {r.Shield}  내 방어막",
+            ["heal"] = r => $"\"heal\": {r.Heal}  내 체력 회복",
+            ["statusEffect"] = r => "\"statusEffect\": {\"type\": 상태이상, \"duration\": 1~3, \"value\": 3~8}  적에게 거는 상태이상",
+            ["drawCards"] = r => "\"drawCards\": 1~2  카드를 뽑는다",
+            ["manaGain"] = r => "\"manaGain\": 1~2  마나를 얻는다",
+            ["multiHit"] = r => "\"multiHit\": 2~3  피해를 여러 번 나눠 준다 (damage와 함께)",
+            ["critChance"] = r => "\"critChance\": 0.2~0.4  치명타 확률 (damage와 함께)",
+            ["directAttack"] = r => "\"directAttack\": true  전장을 무시하고 본체를 공격할 수 있다",
+            ["isAoeSpell"] = r => "\"targetScope\": \"all\"  효과가 전체에 닿는다",
+            ["lifestealPercent"] = r => "\"lifestealPercent\": 0.2~0.5  준 피해만큼 회복한다 (damage와 함께)",
+            ["pierceShield"] = r => "\"pierceShield\": true  방어막을 뚫는다 (damage와 함께)",
+            ["executeThreshold"] = r => "\"executeThreshold\": 0.2~0.3  체력이 이 비율 아래인 적에게 피해가 두 배 (damage와 함께)",
+            ["doubleCastNext"] = r => "\"doubleCastNext\": true  다음 카드의 효과가 두 번 발동한다",
+            ["destroy"] = r => "\"destroy\": 1  적 소환수를 파괴한다",
+            ["destroyStructure"] = r => "\"destroyStructure\": 1  적 건축물을 파괴한다",
+            ["disableStructure"] = r => "\"disableStructure\": 1  적 건축물을 멈춘다",
+            ["transform"] = r => "\"transform\": 1  적 소환수를 양으로 바꾼다",
+            ["elementShift"] = r => "\"elementShift\": 1, \"elementShiftTo\": 속성  내 카드의 속성을 바꾼다",
+            ["searchDeck"] = r => "\"searchDeck\": 1  덱에서 카드를 가져온다",
+            ["discardCard"] = r => "\"discardCard\": true  상대 손패를 버리게 한다",
+            ["summonToken"] = r => "\"summonToken\": 1~2  토큰을 소환한다",
+            ["damageReduction"] = r => "\"damageReduction\": 10~40, \"reductionTurns\": 1~3  받는 피해가 이 퍼센트만큼 준다",
+            ["thornsPercent"] = r => "\"thornsPercent\": 0.1~0.3  받은 피해를 되돌려준다",
+            ["maxHpGain"] = r => "\"maxHpGain\": 3~10  최대 체력이 는다",
+            ["attackDown"] = r => $"\"attackDown\": 1~{r.Buff.Max * 3}  적 공격력을 깎는다",
+            ["silence"] = r => "\"silence\": true  적 소환수의 효과를 없앤다",
+            ["invulnerableTurns"] = r => "\"invulnerableTurns\": 1  이 턴 수만큼 피해를 받지 않는다",
+        };
+
+        public static string System(DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)
+        {
+            var text = new StringBuilder();
+            text.AppendLine("너는 카드게임의 카드 디자이너다. 컨셉을 읽고 카드 한 장을 기획해 JSON 객체 하나로만 답한다. 이름과 글은 한국어, visualSeeds는 영어다. 인물과 세계는 모두 새로 지어낸 것이다.");
+            text.AppendLine().AppendLine("# 카드 종류").AppendLine($"이 카드는 {TypeRules[brief.CardType]}");
+            AppendStats(text, brief);
+            AppendEffects(text, brief);
+            text.AppendLine().AppendLine("# 이름").AppendLine(CardNaming.For(brief.CardType).Guide)
+                .AppendLine($"{CardNaming.MaxLength}자 안에서 짓는다. 이번 이름의 모양은 {brief.NameShape.Shape}이다. 예: {brief.NameShape.Example}");
+            AppendAffiliation(text, brief, archetypes, largeModel);
+            AppendSchema(text, brief, largeModel);
+            AppendDecisions(text, brief, largeModel);
+            return text.ToString();
+        }
+
+        public static string User(DesignBrief brief)
+        {
+            var request = brief.Request;
+            var lines = new List<string>
+            {
+                "컨셉: " + (string.IsNullOrWhiteSpace(request.Concept) ? "자유롭게 정한다" : request.Concept.Trim()),
+            };
+            if (!string.IsNullOrWhiteSpace(request.Name)) lines.Add($"카드 이름: {request.Name.Trim()} (그대로 쓴다)");
+            if (!string.IsNullOrWhiteSpace(request.EffectRequest))
+                lines.Add($"원하는 효과: {request.EffectRequest.Trim()} (해당하는 skill 칸에 수치로 넣는다)");
+            return string.Join("\n", lines);
+        }
+
+        public static string Retry(IEnumerable<string> problems) =>
+            "\n\n방금 만든 카드에 문제가 있다. 같은 컨셉을 지키면서 아래만 고쳐 JSON을 다시 출력하라.\n"
+            + string.Join("\n", problems.Select((p, i) => $"{i + 1}. {p}"));
+
+        private static void AppendStats(StringBuilder text, DesignBrief brief)
+        {
+            var rules = RarityRules.Get(brief.Rarity);
+            text.AppendLine().AppendLine("# 능력치");
+            if (brief.CardType == CardTypes.Unit) text.AppendLine($"attack {rules.Attack}, defense {rules.Defense}, hp {rules.Hp}");
+            else if (brief.CardType == CardTypes.Structure) text.AppendLine("attack 0, defense 4~18, hp 16~42");
+            else text.AppendLine("attack, defense, hp는 모두 0이다.");
+        }
+
+        private static void AppendEffects(StringBuilder text, DesignBrief brief)
+        {
+            if (brief.Role == EffectRole.Vanilla) return;
+            var rules = RarityRules.Get(brief.Rarity);
+            int rank = RarityRules.Rank(brief.Rarity);
+            bool isStructure = brief.CardType == CardTypes.Structure;
+            var usable = EffectCatalog.All.Where(e => brief.Allows(e) && RarityRules.Rank(e.MinRarity) <= rank && EffectFields.ContainsKey(e.Key)
+                && (e.Key != "directAttack" || brief.CardType == CardTypes.Unit)).ToList();
+
+            text.AppendLine().AppendLine("# skill에 쓸 수 있는 효과");
+            if (isStructure) AppendPassives(text, rules, rank);
+            text.AppendLine(isStructure ? "아래는 건립할 때 한 번 일어나는 효과다. 없어도 된다." : "컨셉에 맞는 것만 골라 쓰고, 나머지 칸은 적지 않는다.");
+            foreach (var effect in usable) text.AppendLine("- " + EffectFields[effect.Key](rules));
+            if (usable.Any(e => e.Key == "statusEffect"))
+                text.AppendLine("상태이상: " + string.Join(", ", StatusCatalog.All.Where(s => s.Type != "gestation" && s.Type != "fruition")
+                    .Select(s => $"{s.Type}({s.Name}{(s.Beneficial ? ", 아군에게" : "")})")));
+        }
+
+        private static void AppendPassives(StringBuilder text, RarityRules rules, int rank)
+        {
+            text.AppendLine("passiveEffect를 반드시 하나 넣는다.");
+            text.AppendLine($"- {{\"aura\": {{\"scope\": \"all|archetype|element|cardType\", \"attackBonus\": 1~{rules.Buff.Max}}}}}  "
+                + "전장에 있는 동안 아군이 강해진다. attackBonus 대신 defenseBonus나 damageReduction(5~40)도 된다. 범위가 좁으면 더 크게 줄 수 있다.");
+            if (rank < RarityRules.Rank("epic")) return;
+            text.AppendLine("- {\"manaPerTurn\": 1}  턴마다 마나를 더 얻는다");
+            text.AppendLine($"- {{\"endTurnShield\": {rules.Shield}}}  턴이 끝날 때 본체 방어막");
+            text.AppendLine($"- {{\"endTurnAoeHeal\": {rules.Heal}}}  턴이 끝날 때 본체 회복");
+        }
+
+        private static void AppendAffiliation(StringBuilder text, DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)
+        {
+            text.AppendLine().AppendLine("# 카드군");
+            switch (brief.Request.Affiliation)
+            {
+                case Affiliation.None:
+                    text.AppendLine("어느 카드군에도 속하지 않는 카드다. 홀로 읽히는 카드로 만든다.");
+                    break;
+                case Affiliation.Existing:
+                    AppendMembership(text, brief);
+                    break;
+                case Affiliation.New:
+                    AppendFounding(text, brief, largeModel);
+                    break;
+                default:
+                    text.AppendLine("컨셉과 잘 맞는 카드군이 있으면 themeId에 그 id를 적는다. 없으면 null이다.");
+                    foreach (var a in archetypes.Take(MaxListedArchetypes))
+                        text.AppendLine($"- {a.Id}: {a.Name} [{string.Join("·", ElementsOf(a).Select(Elements.NameOf))}] {Shorten(a.Concept ?? a.Description, 60)}");
+                    break;
+            }
+        }
+
+        private static void AppendMembership(StringBuilder text, DesignBrief brief)
+        {
+            var a = brief.Request.Archetype;
+            text.AppendLine($"[{a.Name}] 카드군의 카드다. 같은 카드군의 다른 카드와 함께 쓰일 것을 생각하며 만든다.");
+            text.AppendLine($"정체성: {a.Concept ?? a.Description ?? a.Name}");
+            text.AppendLine($"속성: {string.Join(", ", ElementsOf(a))}. element는 이 가운데 하나다.");
+            foreach (string combo in ComboText.Describe(a)) text.AppendLine("연계: " + combo);
+            var style = DeckStyle.Of(a);
+            text.AppendLine($"덱의 모양: {style.Label}. {style.Summary}");
+            if (brief.KeywordInName && a.Keywords.Count > 0)
+                text.AppendLine($"다음 낱말 가운데 하나를 이름에 담는다. 자리는 자유다: {string.Join(", ", a.Keywords)}");
+        }
+
+        private static void AppendFounding(StringBuilder text, DesignBrief brief, bool largeModel)
+        {
+            text.AppendLine("새 카드군을 만들고, 이 카드를 그 첫 장으로 만든다. archetype 칸을 채운다.");
+            text.AppendLine($"- keywords: 카드 이름에 들어갈 2~4글자 낱말 {brief.NewKeywordCount}개. 이 카드의 이름에도 그 가운데 하나를 담는다.");
+            text.AppendLine($"- elements: 속성 {brief.NewElementCount}개");
+            text.AppendLine("- concept: 2~4문장. 누구인지, 덱이 어떻게 이기는지, 카드끼리 어떻게 맞물리는지, 그림의 공통된 인상");
+            text.AppendLine(largeModel
+                ? "- combos: 연계 1~2개. 두 개라고 더 세지지 않는다. 쌓고 터뜨리는 것처럼 박자가 있을 때만 둘을 쓴다."
+                : "- combos: 연계 1개");
+            text.AppendLine("  action: " + string.Join(", ", ComboAction.All.Select(a => $"{a.Key}({a.Effect})")));
+            text.AppendLine("  trigger: " + string.Join(", ", ComboText.Triggers.Select(t => $"{t}({ComboText.Condition(t)})")));
+            text.AppendLine("  scaling: flat(고정), " + string.Join(", ", ComboText.ScalingKeys));
+            text.AppendLine("- statuses: 상태이상을 쓰는 연계일 때만 " + string.Join(", ", StatusCatalog.All
+                .Where(s => !s.BlocksTurn && !s.Beneficial && s.Type != "gestation").Select(s => $"{s.Type}({s.Name})")));
+        }
+
+        private static void AppendSchema(StringBuilder text, DesignBrief brief, bool largeModel)
+        {
+            text.AppendLine().AppendLine("# 출력 형식").AppendLine("{");
+            text.AppendLine("  \"name\": \"카드 이름\", \"title\": \"짧은 별칭\",");
+            text.AppendLine($"  \"element\": \"{string.Join("|", Elements.All)}\",");
+            if (brief.CardType == CardTypes.Unit)
+            {
+                text.AppendLine($"  \"races\": [\"{string.Join("|", Races.All.Select(r => r.Key))}\"],");
+                text.AppendLine($"  \"sex\": \"{BodySex.Female}|{BodySex.Male}|{BodySex.None}\",");
+            }
+            text.AppendLine("  \"visualSeeds\": \"영어 구절 4~8개, 쉼표로 구분\",");
+            if (brief.Request.Affiliation == Affiliation.Auto) text.AppendLine("  \"themeId\": \"카드군 id 또는 null\",");
+            if (brief.Request.Affiliation == Affiliation.New)
+                text.AppendLine("  \"archetype\": {\"name\": \"카드군 이름\", \"keywords\": [], \"elements\": [], \"concept\": \"\", "
+                    + "\"combos\": [{\"action\": \"\", \"trigger\": \"\", \"scaling\": \"\"}], \"statuses\": []},");
+            text.AppendLine("  \"attack\": 0, \"defense\": 0, \"hp\": 0,");
+            string activated = brief.HasActivated
+                ? ", \"activated\": {\"name\": \"기동 효과 이름\", \"activationCost\": \"none|discardHand|sacrificeMinion|payHp\", 가벼운 효과 하나}" : "";
+            text.AppendLine(brief.Role == EffectRole.Vanilla
+                ? "  \"skill\": {\"isVanilla\": true, \"flavorText\": \"세계관 한 줄, 40자 이내\"}"
+                : $"  \"skill\": {{\"name\": \"효과 이름\", 고른 효과의 칸과 수치, \"description\": \"효과 설명\", \"flavorText\": \"세계관 한 줄, 40자 이내\"{activated}}}");
+            text.AppendLine("}");
+            if (brief.HasActivated) text.AppendLine("activated는 전장에 있는 동안 플레이어가 턴마다 눌러 쓰는 효과다.");
+        }
+
+        /// <summary>정해진 것은 맨 끝에 둔다. 작은 모델은 마지막에 읽은 것을 가장 잘 지킨다.</summary>
+        private static void AppendDecisions(StringBuilder text, DesignBrief brief, bool largeModel)
+        {
+            text.AppendLine().AppendLine("# 이 카드에서 이미 정해진 것");
+            text.AppendLine($"- 등급 {brief.Rarity}, 마나 {brief.Cost}. 마나가 높을수록 효과와 능력치를 크게 잡는다.");
+            if (brief.Request.Element != null) text.AppendLine($"- 속성: {brief.Request.Element}");
+            if (brief.CardType == CardTypes.Unit && !brief.RaceIsOpen)
+                text.AppendLine(brief.Race == null ? "- 종족: 없음. races는 빈 배열이다." : $"- 종족: {brief.Race} ({Races.Get(brief.Race).Name})");
+            if (brief.CardType != CardTypes.Structure) text.AppendLine($"- 그림에 나오는 인물이나 괴물: {(brief.Subjects == 0 ? "없음. 현상만 그린다" : brief.Subjects + "명")}");
+            if (brief.TrapTrigger != null)
+                text.AppendLine("- 발동조건: " + TrapRules.Describe(new Card
+                {
+                    CardType = CardTypes.Trap, Skill = new Skill { TrapTrigger = brief.TrapTrigger, Condition = brief.TrapCondition },
+                }));
+            switch (brief.Role)
+            {
+                case EffectRole.Vanilla:
+                    text.AppendLine("- 효과가 없는 소환수다. 능력치를 범위의 위쪽으로 잡는다. 이름, 그림 묘사, 세계관 한 줄이 이 카드의 전부이니 공들여 채운다.");
+                    break;
+                case EffectRole.Defensive: text.AppendLine("- 지키는 카드다. 방어막, 회복, 피해 경감 쪽으로 만든다."); break;
+                case EffectRole.Utility: text.AppendLine("- 돕는 카드다. 드로우, 마나, 서치, 토큰 쪽으로 만든다."); break;
+                case EffectRole.Offensive: text.AppendLine("- 공격하는 카드다. 피해만 주기보다 상태이상이나 연타처럼 컨셉이 드러나는 효과를 함께 쓴다."); break;
+            }
+            if (largeModel) text.AppendLine("이름의 모양과 인물 수는 권장이다. 컨셉에 더 맞는 것이 있으면 바꿔도 된다.");
+        }
+
+        private static IEnumerable<string> ElementsOf(Archetype a) => a.Elements != null && a.Elements.Count > 0 ? a.Elements : new List<string> { a.Element };
+
+        private static string Shorten(string text, int length) =>
+            text == null || text.Length <= length ? text : text.Substring(0, length) + "…";
+    }
+}

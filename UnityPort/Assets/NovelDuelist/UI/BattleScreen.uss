@@ -1,0 +1,997 @@
+/* 색은 책에서 왔다: 잉크 바탕, 종이 카드, 금박 강조. */
+:root {
+    --ink: #14161f;
+    --ink-raised: #1f2331;
+    --ink-line: #39405a;
+    --paper: #e9dfc8;
+    --paper-dim: #cfc3a6;
+    --paper-ink: #2a2118;
+    --text: #efe8d8;
+    --text-dim: #a9abb8;
+    --gold: #d9a441;
+    --blood: #b8343c;
+    --mana: #3f7fc4;
+    --target: #ff8f5a;
+    --regular: url("project://database/Assets/NovelDuelist/UI/Fonts/NanumGothic-Regular.ttf");
+    --bold: url("project://database/Assets/NovelDuelist/UI/Fonts/NanumGothic-Bold.ttf");
+}
+
+.screen {
+    flex-grow: 1;
+    background-color: var(--ink);
+    color: var(--text);
+    font-size: 18px;
+    -unity-font-definition: var(--regular);
+}
+
+.hidden {
+    display: none;
+}
+
+/* ── 버튼 ── */
+.button {
+    height: 48px;
+    margin: 6px 0 0 0;
+    padding: 0 20px;
+    border-width: 0;
+    border-radius: 6px;
+    font-size: 18px;
+    color: var(--text);
+    background-color: var(--ink-line);
+    -unity-font-definition: var(--bold);
+    transition-duration: 0.12s;
+}
+
+.button:hover {
+    background-color: #4a5375;
+}
+
+.button:active {
+    scale: 0.97 0.97;
+}
+
+.button:disabled {
+    opacity: 0.45;
+}
+
+.button--primary {
+    height: 64px;
+    font-size: 24px;
+    color: var(--paper-ink);
+    background-color: var(--gold);
+}
+
+.button--primary:hover {
+    background-color: #eebb5c;
+}
+
+/* ── 전투 배치 ── */
+.battle {
+    flex-grow: 1;
+    flex-direction: row;
+}
+
+.table {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    padding: 16px 24px 12px 24px;
+}
+
+.sidebar {
+    width: 380px;
+    padding: 16px;
+    background-color: var(--ink-raised);
+}
+
+/* 두 전장은 비어 있어도 높이가 같다. 내용에 맞추면 소환할 때마다 화면 전체가 움직인다. */
+.board {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background-color: #191c28;
+}
+
+.board--boss {
+    margin-top: 10px;
+}
+
+.board--player {
+    margin-bottom: 10px;
+}
+
+.center-line {
+    height: 56px;
+    flex-direction: row;
+    align-items: center;
+}
+
+.turn-label {
+    width: 220px;
+    font-size: 20px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.prompt-label {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.center-line > .button {
+    width: 160px;
+    height: 40px;
+    margin: 0 0 0 20px;
+}
+
+/* ── 진영 정보 ── */
+.side-panel {
+    height: 84px;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 16px;
+    border-width: 2px;
+    border-color: var(--ink-line);
+    border-radius: 10px;
+    background-color: var(--ink-raised);
+}
+
+.side-panel__name {
+    width: 260px;
+    font-size: 22px;
+    white-space: normal;
+    -unity-font-definition: var(--bold);
+}
+
+.side-panel__hp {
+    width: 340px;
+    height: 34px;
+    border-radius: 6px;
+    overflow: hidden;
+    background-color: #3a1c22;
+}
+
+.side-panel__hp-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background-color: var(--blood);
+    transition-duration: 0.35s;
+}
+
+.side-panel__hp-text {
+    flex-grow: 1;
+    -unity-text-align: middle-center;
+    -unity-font-definition: var(--bold);
+}
+
+.side-panel__stat {
+    margin-left: 18px;
+}
+
+.side-panel__mana {
+    color: #8fc1f5;
+    -unity-font-definition: var(--bold);
+}
+
+.side-panel__tags {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.tag {
+    margin: 2px 0 2px 6px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 15px;
+    background-color: #46355c;
+}
+
+/* ── 카드 ── */
+.hand {
+    height: 244px;
+    margin-top: 10px;
+    flex-direction: row;
+    justify-content: center;
+}
+
+/* 이름이 세 줄이고 카드군 이름까지 붙은 카드도 설명 네 줄이 다 보이는 높이다. */
+.card {
+    width: 164px;
+    height: 232px;
+    margin: 6px 5px;
+    border-width: 3px;
+    border-color: var(--paper-dim);
+    border-radius: 8px;
+    color: var(--paper-ink);
+    background-color: var(--paper);
+    transition-duration: 0.12s;
+}
+
+.card__head {
+    min-height: 54px;
+    padding: 5px 8px 5px 40px;
+    justify-content: center;
+    border-top-left-radius: 5px;
+    border-top-right-radius: 5px;
+    color: #ffffff;
+    background-color: #5a5f73;
+}
+
+.card__name {
+    font-size: 16px;
+    white-space: normal;
+    -unity-font-definition: var(--bold);
+}
+
+.card__cost {
+    position: absolute;
+    left: 5px;
+    top: 10px;
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    font-size: 18px;
+    color: #ffffff;
+    background-color: var(--mana);
+    -unity-text-align: middle-center;
+    -unity-font-definition: var(--bold);
+}
+
+.card__kind {
+    padding: 4px 8px 0 8px;
+    font-size: 13px;
+    color: #6b5d49;
+}
+
+/* 웹에서 만든 카드군은 이름이 길 수 있다. 전체 이름은 설명 칸에 나온다. */
+.card__archetype {
+    padding: 0 8px;
+    font-size: 13px;
+    color: #8a2f55;
+    -unity-font-definition: var(--bold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.card__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    overflow: hidden;
+    padding: 4px 8px;
+    font-size: 14px;
+    white-space: normal;
+}
+
+.card__stats {
+    padding: 0 8px 6px 8px;
+    font-size: 16px;
+    -unity-font-definition: var(--bold);
+}
+
+/* 낼 수 없는 카드도 읽을 수는 있어야 해서 투명하게 하지 않고 종이색만 어둡게 한다. */
+.hand > .card {
+    border-color: #6f6857;
+    background-color: #b3a88f;
+}
+
+.hand > .card.is-playable {
+    border-color: var(--gold);
+    background-color: var(--paper);
+}
+
+.hand > .card.is-playable:hover {
+    translate: 0 -12px;
+}
+
+.fire { background-color: #a83e2a; }
+.water { background-color: #2f6d96; }
+.lightning { background-color: #8a6a14; }
+.holy { background-color: #8c7440; }
+.dark { background-color: #54407a; }
+.nature { background-color: #3d7146; }
+
+/* ── 전장의 몸 ── */
+.entity {
+    width: 176px;
+    height: 190px;
+    margin: 6px;
+    border-width: 3px;
+    border-color: var(--paper-dim);
+    border-radius: 8px;
+    color: var(--paper-ink);
+    background-color: var(--paper);
+    transition-duration: 0.15s;
+}
+
+.entity--structure {
+    border-radius: 0;
+    background-color: #c9ccd2;
+}
+
+.entity .card__head {
+    padding-left: 8px;
+}
+
+.entity__stats {
+    padding: 8px 8px 0 8px;
+    font-size: 17px;
+    -unity-font-definition: var(--bold);
+}
+
+.entity__state {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    overflow: hidden;
+    padding: 4px 8px;
+    font-size: 14px;
+    white-space: normal;
+    color: #6d2f5c;
+}
+
+.entity__activate {
+    height: 32px;
+    margin: 0 6px 6px 6px;
+    padding: 0 4px;
+    font-size: 15px;
+    color: var(--paper-ink);
+    background-color: var(--gold);
+}
+
+.popup {
+    position: absolute;
+    top: 60px;
+    left: 0;
+    right: 0;
+    font-size: 40px;
+    color: var(--blood);
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: #ffffff;
+    /* 왼쪽에는 공격력과 체력이 적혀 있다. 가운데에 띄우면 그 숫자를 가린다. */
+    padding-right: 10px;
+    -unity-text-align: middle-right;
+    -unity-font-definition: var(--bold);
+    transition-duration: 0.8s;
+}
+
+.popup--heal {
+    color: #2f7d3c;
+}
+
+.popup--gone {
+    top: 0;
+    opacity: 0;
+}
+
+/* 수치와 상태 꼬리표 사이의 빈자리에 띄운다. */
+.side-panel > .popup {
+    top: 14px;
+    left: 1020px;
+    right: auto;
+}
+
+/* ── 선택 표시 ── */
+.is-ready {
+    border-color: var(--gold);
+}
+
+.is-ready:hover {
+    translate: 0 -6px;
+}
+
+.is-selected {
+    border-color: #ffffff;
+    translate: 0 -10px;
+}
+
+.is-targetable {
+    border-color: var(--target);
+}
+
+.is-targetable:hover {
+    scale: 1.03 1.03;
+}
+
+.is-picked {
+    border-color: #ffffff;
+    background-color: #ffd2b8;
+}
+
+.side-panel.is-picked {
+    background-color: #6e3b28;
+}
+
+/* ── 옆 칸 ── */
+.detail {
+    height: 320px;
+    padding: 14px;
+    border-radius: 8px;
+    background-color: var(--ink);
+}
+
+.detail--tall {
+    height: 470px;
+}
+
+.detail__art {
+    height: 210px;
+    margin-bottom: 10px;
+    border-radius: 6px;
+    -unity-background-scale-mode: scale-to-fit;
+}
+
+.detail__name {
+    font-size: 22px;
+    white-space: normal;
+    -unity-font-definition: var(--bold);
+}
+
+.detail__kind {
+    margin: 4px 0 10px 0;
+    font-size: 15px;
+    color: var(--gold);
+}
+
+.detail__text {
+    white-space: normal;
+}
+
+.detail__combo {
+    margin-top: 10px;
+    font-size: 16px;
+    color: #f0b7d0;
+    white-space: normal;
+}
+
+.log {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-top: 12px;
+    padding: 8px;
+    border-radius: 8px;
+    background-color: var(--ink);
+}
+
+/* 스크롤바: 기본 테마의 밝은 회색을 잉크색으로 바꾸고 화살표를 뺀다. */
+.log .unity-scroller--vertical,
+.card-grid .unity-scroller--vertical,
+.deck__list .unity-scroller--vertical,
+.forge__form .unity-scroller--vertical,
+.field--tall .unity-scroller--vertical {
+    width: 10px;
+    min-width: 10px;
+    max-width: 10px;
+    overflow: hidden;
+    border-width: 0;
+    background-color: var(--ink);
+}
+
+.log .unity-scroller--vertical > .unity-repeat-button,
+.card-grid .unity-scroller--vertical > .unity-repeat-button,
+.deck__list .unity-scroller--vertical > .unity-repeat-button,
+.forge__form .unity-scroller--vertical > .unity-repeat-button,
+.field--tall .unity-scroller--vertical > .unity-repeat-button {
+    display: none;
+}
+
+.log .unity-scroller--vertical > .unity-slider,
+.card-grid .unity-scroller--vertical > .unity-slider,
+.deck__list .unity-scroller--vertical > .unity-slider,
+.forge__form .unity-scroller--vertical > .unity-slider,
+.field--tall .unity-scroller--vertical > .unity-slider {
+    margin: 0;
+}
+
+.log .unity-base-slider--vertical .unity-base-slider__tracker,
+.card-grid .unity-base-slider--vertical .unity-base-slider__tracker,
+.deck__list .unity-base-slider--vertical .unity-base-slider__tracker,
+.forge__form .unity-base-slider--vertical .unity-base-slider__tracker,
+.field--tall .unity-base-slider--vertical .unity-base-slider__tracker {
+    border-width: 0;
+    background-color: var(--ink);
+}
+
+.log .unity-base-slider--vertical .unity-base-slider__dragger,
+.card-grid .unity-base-slider--vertical .unity-base-slider__dragger,
+.deck__list .unity-base-slider--vertical .unity-base-slider__dragger,
+.forge__form .unity-base-slider--vertical .unity-base-slider__dragger,
+.field--tall .unity-base-slider--vertical .unity-base-slider__dragger {
+    left: 1px;
+    width: 8px;
+    border-width: 0;
+    border-radius: 4px;
+    background-color: var(--ink-line);
+}
+
+.log__line {
+    padding: 3px 0;
+    font-size: 15px;
+    white-space: normal;
+}
+
+.log__line--system { color: var(--gold); }
+.log__line--damage { color: #f2a09a; }
+.log__line--heal { color: #9ad7a4; }
+.log__line--shield { color: #a9c9ee; }
+.log__line--status { color: #d5b1ea; }
+.log__line--combo { color: #f0b7d0; }
+.log__line--trap { color: #ffb98f; }
+.log__line--muted { color: var(--text-dim); }
+
+/* ── 보스 선택과 결과 ── */
+.boss-select {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--ink);
+}
+
+.boss-select__title {
+    font-size: 72px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.boss-select__hint {
+    margin: 12px 0 40px 0;
+    font-size: 24px;
+    color: var(--text-dim);
+}
+
+.boss-select__actions {
+    flex-direction: row;
+    margin-top: 28px;
+}
+
+.boss-select__actions > .button {
+    width: 320px;
+    margin: 0 10px;
+}
+
+.boss-list {
+    width: 1260px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.boss-card {
+    overflow: hidden;
+    width: 390px;
+    height: 190px;
+    margin: 12px;
+    padding: 0;
+    border-width: 3px;
+    border-color: var(--paper-dim);
+    border-radius: 8px;
+    color: var(--paper-ink);
+    background-color: var(--paper);
+    transition-duration: 0.12s;
+}
+
+.boss-card:hover {
+    border-color: var(--gold);
+    translate: 0 -6px;
+}
+
+/* 둥근 테두리 안쪽에 종이색 틈이 비치지 않도록 제목줄을 테두리 밑까지 넓힌다. */
+.boss-card__name {
+    margin: -1px -1px 0 -1px;
+    padding: 12px 14px;
+    font-size: 22px;
+    color: #ffffff;
+    -unity-text-align: middle-left;
+    -unity-font-definition: var(--bold);
+}
+
+.boss-card__stats {
+    padding: 10px 14px 0 14px;
+    font-size: 16px;
+    -unity-text-align: middle-left;
+    -unity-font-definition: var(--bold);
+}
+
+.boss-card__quote {
+    padding: 8px 14px;
+    font-size: 16px;
+    white-space: normal;
+    -unity-text-align: upper-left;
+}
+
+.result {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(10, 11, 16, 0.8);
+}
+
+.result__panel {
+    width: 520px;
+    padding: 36px;
+    border-width: 3px;
+    border-color: var(--gold);
+    border-radius: 12px;
+    background-color: var(--ink-raised);
+}
+
+.result__title {
+    font-size: 48px;
+    color: var(--gold);
+    -unity-text-align: middle-center;
+    -unity-font-definition: var(--bold);
+}
+
+.result__text {
+    margin: 12px 0 24px 0;
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+/* ── 보관함과 덱 편성 ── */
+.collection {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    flex-direction: row;
+    background-color: var(--ink);
+}
+
+.collection__main {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    padding: 16px 12px 12px 24px;
+}
+
+.collection__side {
+    width: 420px;
+}
+
+.collection__header {
+    height: 52px;
+    flex-direction: row;
+    align-items: center;
+}
+
+.collection__title {
+    font-size: 30px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.collection__status {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-left: 28px;
+    white-space: normal;
+}
+
+.filters {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.filter {
+    width: 196px;
+    margin: 4px 14px 4px 0;
+}
+
+.filter--search {
+    width: 320px;
+}
+
+/* 펼친 목록은 이 칸의 너비를 따른다. 좁으면 카드군 이름이 잘린다. */
+.filter--archetype {
+    width: 410px;
+}
+
+/* 모델 이름은 만든 곳과 압축 방식까지 붙어 길다. */
+.filter--model {
+    width: 768px;
+}
+
+.filter .unity-base-popup-field__arrow {
+    -unity-background-image-tint-color: var(--text-dim);
+}
+
+.filter > .unity-label {
+    min-width: 56px;
+    width: 56px;
+    padding: 0;
+    font-size: 16px;
+    color: var(--text-dim);
+    -unity-text-align: middle-left;
+}
+
+.filter > .unity-base-field__input,
+.field > .unity-base-field__input,
+.import__path > .unity-base-field__input {
+    height: 36px;
+    padding: 0 8px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 4px;
+    font-size: 16px;
+    color: var(--text);
+    background-color: var(--ink-raised);
+}
+
+.card-grid {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.card-grid .unity-scroll-view__content-container {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.card-grid__empty {
+    padding: 60px;
+    font-size: 20px;
+    color: var(--text-dim);
+}
+
+.tile {
+    margin: 0 7px 14px 0;
+}
+
+.tile--in-deck > .card {
+    border-color: var(--gold);
+}
+
+.tile__row {
+    flex-direction: row;
+    align-items: center;
+    margin: 0 5px;
+}
+
+.tile__count {
+    flex-grow: 1;
+    font-size: 14px;
+    -unity-text-align: middle-center;
+}
+
+.tile__step {
+    width: 34px;
+    height: 32px;
+    margin: 0;
+    padding: 0;
+    font-size: 20px;
+}
+
+.tile__delete {
+    height: 24px;
+    margin: 2px 5px 0 5px;
+    padding: 0;
+    border-width: 0;
+    font-size: 13px;
+    color: var(--text-dim);
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.tile__delete:hover {
+    color: #f2a09a;
+}
+
+.deck__title {
+    margin-top: 14px;
+    font-size: 22px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.deck__stats {
+    margin: 4px 0 8px 0;
+    font-size: 15px;
+    color: var(--text-dim);
+    white-space: normal;
+}
+
+.deck__list {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.deck-row {
+    height: 34px;
+    margin: 0 0 3px 0;
+    padding: 0 10px 0 4px;
+    border-width: 0;
+    border-radius: 4px;
+    flex-direction: row;
+    align-items: center;
+    color: var(--text);
+    background-color: var(--ink);
+}
+
+.deck-row:hover {
+    background-color: #5b2a31;
+}
+
+.deck-row__cost {
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    font-size: 15px;
+    color: #ffffff;
+    background-color: var(--mana);
+    -unity-text-align: middle-center;
+    -unity-font-definition: var(--bold);
+}
+
+.deck-row__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-left: 10px;
+    overflow: hidden;
+    font-size: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
+}
+
+.deck-row__count {
+    font-size: 16px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.deck__actions {
+    flex-direction: row;
+}
+
+.deck__actions > .button {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+.deck__actions > #clearDeckButton {
+    margin-left: 8px;
+}
+
+.import__panel {
+    width: 860px;
+}
+
+/* 큰 버튼과 보통 버튼이 나란히 서므로 높이를 맞춘다. */
+.import__panel .deck__actions > .button {
+    height: 56px;
+    margin: 6px 4px 0 4px;
+}
+
+.import__title {
+    font-size: 30px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.import__text {
+    margin: 14px 0;
+    white-space: normal;
+}
+
+.import__path {
+    margin: 0;
+}
+
+.import__error {
+    min-height: 30px;
+    padding: 6px 0;
+    color: #f2a09a;
+    white-space: normal;
+}
+
+/* ── 카드 연성 ── */
+.forge__body {
+    flex-grow: 1;
+    flex-direction: row;
+}
+
+.forge__form {
+    width: 640px;
+    margin-right: 28px;
+}
+
+/* 세 칸이 나란히 서는 좁은 줄이다. 이름표를 줄여야 "AI가 정함"이 잘리지 않는다. */
+.forge__form .filter > .unity-label {
+    min-width: 47px;
+    width: 47px;
+}
+
+.forge__result {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.forge__preview {
+    flex-direction: row;
+    margin-bottom: 12px;
+}
+
+.forge__notes {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-left: 16px;
+    font-size: 16px;
+    color: var(--text-dim);
+    white-space: normal;
+}
+
+.forge__note {
+    margin: 6px 0 14px 0;
+    font-size: 15px;
+    color: var(--text-dim);
+    white-space: normal;
+}
+
+.forge__toggle {
+    margin: 6px 0;
+    font-size: 16px;
+}
+
+.forge__toggle .unity-toggle__text {
+    margin-left: 8px;
+}
+
+.forge__gap {
+    flex-grow: 1;
+}
+
+.field {
+    flex-direction: column;
+    margin: 0 0 12px 0;
+}
+
+.field > .unity-label {
+    width: auto;
+    min-width: 0;
+    padding: 0 0 4px 0;
+    font-size: 16px;
+    color: var(--text-dim);
+}
+
+.field--tall > .unity-base-field__input {
+    height: 120px;
+    padding: 6px 8px;
+    white-space: normal;
+}
+
+.settings__heading {
+    margin: 14px 0 6px 0;
+    font-size: 20px;
+    color: var(--gold);
+}
