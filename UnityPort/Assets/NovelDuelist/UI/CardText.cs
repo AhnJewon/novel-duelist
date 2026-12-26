@@ -7,7 +7,24 @@ namespace NovelDuelist.UI
     /// <summary>카드와 전장의 몸을 화면에 적을 글로 바꾼다.</summary>
     internal static class CardText
     {
-        public static string Kind(Card card) => $"{Elements.NameOf(card.Element)} · {TypeName(card.CardType)}";
+        public static readonly IReadOnlyList<(string Type, string Name)> TypeNames = new[]
+        {
+            (CardTypes.Unit, "소환수"), (CardTypes.Spell, "주문"), (CardTypes.Structure, "건축물"), (CardTypes.Trap, "함정"),
+        };
+
+        public static readonly IReadOnlyList<(string Rarity, string Name)> RarityNames = new[]
+        {
+            ("common", "커먼"), ("rare", "레어"), ("epic", "에픽"), ("legendary", "레전더리"),
+        };
+
+        public static readonly IReadOnlyList<(string Element, string Name)> ElementNames =
+            new[] { "fire", "water", "lightning", "holy", "dark", "nature" }.Select(e => (e, Elements.NameOf(e))).ToList();
+
+        public static string Kind(Card card) =>
+            $"{Elements.NameOf(card.Element)} · {TypeNames.First(t => t.Type == card.CardType).Name}";
+
+        public static string RarityName(string rarity) =>
+            RarityNames.Where(r => r.Rarity == rarity).Select(r => r.Name).FirstOrDefault() ?? RarityNames[0].Name;
 
         public static string Rules(Card card)
         {
@@ -61,17 +78,6 @@ namespace NovelDuelist.UI
             {
                 int charge = buffs.ChargeOf(archetype.Id);
                 if (charge > 0) yield return $"{archetype.Name} 충전 {charge}";
-            }
-        }
-
-        private static string TypeName(string cardType)
-        {
-            switch (cardType)
-            {
-                case CardTypes.Spell: return "주문";
-                case CardTypes.Structure: return "건축물";
-                case CardTypes.Trap: return "함정";
-                default: return "소환수";
             }
         }
     }

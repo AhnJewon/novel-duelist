@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NovelDuelist.Core;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace NovelDuelist.UI
@@ -44,6 +45,43 @@ namespace NovelDuelist.UI
             if (archetype != null) Add(new Label(archetype.Name).With("card__archetype"));
             Add(new Label(CardText.Rules(card)).With("card__text"));
             Add(new Label(CardText.Stats(card)).With("card__stats"));
+        }
+    }
+
+    /// <summary>마우스를 올린 카드의 자세한 설명 칸. 전투와 보관함이 함께 쓴다.</summary>
+    internal sealed class CardDetail
+    {
+        private readonly VisualElement _art = new VisualElement().With("detail__art");
+        private readonly Label _name = new Label().With("detail__name");
+        private readonly Label _kind = new Label().With("detail__kind");
+        private readonly Label _text = new Label().With("detail__text");
+        private readonly Label _combo = new Label().With("detail__combo");
+
+        public CardDetail(VisualElement root)
+        {
+            root.Clear();
+            root.Add(_art);
+            root.Add(_name);
+            root.Add(_kind);
+            root.Add(_text);
+            root.Add(_combo);
+        }
+
+        /// <summary>고른 카드가 없을 때의 안내문</summary>
+        public void Show(string hint) => Set("카드 설명", "", hint, "", null);
+
+        public void Show(Card card, Archetype archetype, Texture2D art = null) => Set(
+            card.Name, $"{CardText.Kind(card)} · {CardText.RarityName(card.Rarity)}  {CardText.Stats(card)}",
+            CardText.Rules(card), CardText.Combos(card, archetype), art);
+
+        private void Set(string name, string kind, string text, string combo, Texture2D art)
+        {
+            _name.text = name;
+            _kind.text = kind;
+            _text.text = text;
+            _combo.text = combo;
+            _art.style.backgroundImage = art;
+            _art.EnableInClassList("hidden", art == null);
         }
     }
 

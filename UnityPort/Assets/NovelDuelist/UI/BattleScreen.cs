@@ -9,18 +9,22 @@ using UnityEngine.UIElements;
 namespace NovelDuelist.UI
 {
     /// <summary>
-    /// 보스 선택부터 결과까지의 화면. 규칙은 모두 BattleEngine에 있고,
+    /// 보스 선택부터 결과까지의 화면과 보관함으로 가는 길. 규칙은 모두 BattleEngine에 있고,
     /// 여기서는 입력을 엔진 호출로 바꾸고 엔진 상태를 다시 그리기만 한다.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public sealed class BattleScreen : MonoBehaviour
     {
         private const int MaxLogLines = 200;
+        private const string DetailHint = "카드나 소환수에 마우스를 올리면 여기에 설명이 나옵니다. 내 소환수를 누르면 공격할 대상을 고릅니다.";
 
         [SerializeField] private TextAsset cardLibrary;
         [SerializeField, Min(0f)] private float bossStepSeconds = 0.6f;
 
         private CardLibrary _library;
+        private CardCollection _collection;
+        private CollectionView _collectionView;
+        private CardDetail _detail;
         private BossDefinition _boss;
         private BoardView _playerBoard;
         private BoardView _bossBoard;
@@ -35,6 +39,9 @@ namespace NovelDuelist.UI
         private VisualElement _screen;
         private VisualElement _battleView;
         private VisualElement _bossSelectView;
+        private VisualElement _bossList;
+        private Label _bossSelectHint;
+        private VisualElement _collectionRoot;
         private VisualElement _resultView;
         private VisualElement _handView;
         private ScrollView _logView;
@@ -42,6 +49,9 @@ namespace NovelDuelist.UI
         private Label _promptLabel;
         private Button _cancelButton;
         private Button _endTurnButton;
+
+        /// <summary>저장 폴더. 비워 두면 유니티가 정한 자리를 쓴다. 테스트가 플레이어의 저장을 건드리지 않도록 바꿀 수 있다.</summary>
+        public static string SaveFolder { get; set; }
 
         /// <summary>지금 진행 중인 판. 보스 선택 화면에서는 null이다.</summary>
         public BattleEngine Battle { get; private set; }
@@ -58,6 +68,10 @@ namespace NovelDuelist.UI
             _battleView = root.Q("battle");
             _bossSelectView = root.Q("bossSelect");
             _resultView = root.Q("result");
+            _bossList = root.Q("bossList");
+            _bossSelectHint = root.Q<Label>("bossSelectHint");
+            _collectionRoot = root.Q("collection");
+            _detail = new CardDetail(root.Q("detail"));
             _handView = root.Q("hand");
             _logView = root.Q<ScrollView>("log");
             _turnLabel = root.Q<Label>("turnLabel");
@@ -76,24 +90,30 @@ namespace NovelDuelist.UI
             // 🐛 수정: 줄을 더한 직후에 내리면 새 줄의 높이가 정해지기 전이라 마지막 줄이 잘렸다. 배치가 끝날 때마다 내린다.
             _logView.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => ScrollLogToEnd());
 
-            BuildBossList(root.Q("bossList"));
+            var store = new CollectionStore(SaveFolder ?? Application.persistentDataPath);
+            _collection = new CardCollection(_library, store.Load(out string warning));
+            _collectionView = new CollectionView(_collectionRoot, _collection, store, ShowBossSelect);
+            root.Q<Button>("collectionButton").clicked += ShowCollection;
+
+            BuildBossList();
             ShowBossSelect();
+            if (warning != null) _bossSelectHint.text = warning;
         }
 
         private static uint NewSeed() => unchecked((uint)Environment.TickCount);
 
         // ── 화면 전환 ────────────────────────────────────────────
 
-        private void BuildBossList(VisualElement list)
+        private void BuildBossList()
         {
-            list.Clear();
+            _bossList.Clear();
             foreach (var boss in _library.Bosses)
             {
                 var button = new Button(() => StartBattle(boss, NewSeed())).With("boss-card");
                 button.Add(new Label(boss.Name).With("boss-card__name", boss.Element));
                 button.Add(new Label($"{Elements.NameOf(boss.Element)} · 체력 {boss.MaxHp} · 방어막 {boss.Shield}").With("boss-card__stats"));
                 button.Add(new Label(boss.DialogueOnStart).With("boss-card__quote"));
-                list.Add(button);
+                _bossList.Add(button);
             }
         }
 
@@ -101,13 +121,25 @@ namespace NovelDuelist.UI
         {
             StopBossTurn();
             Battle = null;
+            int deckSize = _collection.Deck.Count;
+            _bossList.SetEnabled(deckSize > 0);
+            _bossSelectHint.text = deckSize > 0
+                ? $"상대할 보스를 고르세요. 출전 덱은 {deckSize}장입니다."
+                : "출전 덱이 비어 있습니다. 먼저 덱을 편성하세요.";
             ShowOnly(_bossSelectView);
+        }
+
+        private void ShowCollection()
+        {
+            ShowOnly(_collectionRoot);
+            _collectionView.Open();
         }
 
         private void ShowOnly(VisualElement view)
         {
             _bossSelectView.EnableInClassList("hidden", view != _bossSelectView);
             _battleView.EnableInClassList("hidden", view != _battleView);
+            _collectionRoot.EnableInClassList("hidden", view != _collectionRoot);
             _resultView.AddToClassList("hidden");
         }
 
@@ -115,8 +147,7 @@ namespace NovelDuelist.UI
         {
             StopBossTurn();
             _boss = boss;
-            var byId = _library.Cards.ToDictionary(card => card.Id);
-            Battle = new BattleEngine(_library, _library.StarterDeck.Select(id => byId[id]), boss, seed);
+            Battle = new BattleEngine(_collection.ToBattleLibrary(), _collection.DeckCards(), boss, seed);
 
             var root = _screen;
             _bossPanel = new SidePanel(root.Q("bossPanel"), Battle, Battle.Boss);
@@ -128,7 +159,7 @@ namespace NovelDuelist.UI
             _selection = null;
             _notice = boss.DialogueOnStart;
             ShowOnly(_battleView);
-            ShowDetail(null);
+            _detail.Show(DetailHint);
             _screen.Focus();
             Refresh();
         }
@@ -349,15 +380,7 @@ namespace NovelDuelist.UI
             RefreshSelection();
         }
 
-        private void ShowDetail(Card card)
-        {
-            _screen.Q<Label>("detailName").text = card?.Name ?? "카드 설명";
-            _screen.Q<Label>("detailKind").text = card == null ? "" : $"{CardText.Kind(card)}  {CardText.Stats(card)}";
-            _screen.Q<Label>("detailText").text = card == null
-                ? "카드나 소환수에 마우스를 올리면 여기에 설명이 나옵니다. 내 소환수를 누르면 공격할 대상을 고릅니다."
-                : CardText.Rules(card);
-            _screen.Q<Label>("detailCombo").text = card == null ? "" : CardText.Combos(card, Battle.ArchetypeOf(card));
-        }
+        private void ShowDetail(Card card) => _detail.Show(card, Battle.ArchetypeOf(card));
 
         private void ShowResult()
         {

@@ -1,1 +1,7 @@
 @import url("unity-theme://default");
+
+/* 펼친 목록은 화면 트리 밖(패널 바로 아래)에 생겨서 BattleScreen.uss가 닿지 않는다. 글꼴이 없으면 한글이 비어 보인다. */
+.unity-base-dropdown {
+    font-size: 16px;
+    -unity-font-definition: url("project://database/Assets/NovelDuelist/UI/Fonts/NanumGothic-Regular.ttf");
+}

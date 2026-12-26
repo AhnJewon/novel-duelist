@@ -139,6 +139,9 @@ namespace NovelDuelist.Core
         public string Sex;
         public bool HostImmune;
 
+        /// <summary>보유 매수. 보관함의 정의에만 적혀 있고 전투에서는 쓰지 않는다.</summary>
+        public int Copies;
+
         /// <summary>보스가 플레이어 보관함에서 빌려 간 카드인가.</summary>
         public bool IsUserCard;
 

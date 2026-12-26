@@ -1,4 +1,5 @@
 using System.Collections;
+using System.IO;
 using NovelDuelist.Core;
 using NovelDuelist.UI;
 using NUnit.Framework;
@@ -16,9 +17,18 @@ namespace NovelDuelist.Tests
 
         private BattleScreen _screen;
         private VisualElement _root;
+        private string _saveFolder;
 
         [UnitySetUp]
         public IEnumerator OpenBattleScene()
+        {
+            _saveFolder = Path.Combine(Application.temporaryCachePath, "ui-test-save");
+            if (Directory.Exists(_saveFolder)) Directory.Delete(_saveFolder, true);
+            BattleScreen.SaveFolder = _saveFolder;
+            yield return OpenScene();
+        }
+
+        private IEnumerator OpenScene()
         {
             yield return SceneManager.LoadSceneAsync("Battle");
             _screen = Object.FindFirstObjectByType<BattleScreen>();
@@ -26,7 +36,11 @@ namespace NovelDuelist.Tests
         }
 
         [TearDown]
-        public void RestoreTime() => Time.timeScale = 1f;
+        public void Restore()
+        {
+            Time.timeScale = 1f;
+            BattleScreen.SaveFolder = null;
+        }
 
         [Test]
         public void StartsOnBossSelection()
@@ -59,6 +73,40 @@ namespace NovelDuelist.Tests
                 Assert.AreEqual(_screen.Battle.Boss.Board.Count, _root.Q("bossBoard").childCount);
             }
             Assert.IsFalse(_root.Q("result").ClassListContains("hidden"));
+        }
+
+        [UnityTest]
+        public IEnumerator DeckEditedInTheCollectionIsSavedAndUsed()
+        {
+            Click("collectionButton");
+            Assert.AreEqual(18, _root.Q<ScrollView>("cardGrid").contentContainer.childCount);
+            Click("clearDeckButton");
+            for (int i = 0; i < 4; i++) Click("addButton");
+            Assert.AreEqual("출전 덱 3 / 20장", _root.Q<Label>("deckTitle").text);
+
+            yield return OpenScene();
+            StringAssert.Contains("3장", _root.Q<Label>("bossSelectHint").text);
+            _screen.StartBattle(0, 7);
+            Assert.AreEqual(3, _screen.Battle.Player.Hand.Count + _screen.Battle.Player.Deck.Count);
+        }
+
+        [Test]
+        public void EmptyDeckCannotStartABattle()
+        {
+            Click("collectionButton");
+            Click("clearDeckButton");
+            Click("closeCollectionButton");
+            Assert.IsFalse(_root.Q("bossList").enabledSelf);
+        }
+
+        private void Click(string buttonName)
+        {
+            var button = _root.Q<Button>(buttonName);
+            using (var submit = NavigationSubmitEvent.GetPooled())
+            {
+                submit.target = button;
+                button.SendEvent(submit);
+            }
         }
     }
 }

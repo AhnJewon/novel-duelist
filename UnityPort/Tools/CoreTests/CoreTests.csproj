@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Assets/NovelDuelist/Core/**/*.cs" LinkBase="Core" />
-    <Compile Include="../../Assets/NovelDuelist/Data/CardJson.cs" LinkBase="Data" Condition="Exists('../../Assets/NovelDuelist/Data/CardJson.cs')" />
+    <Compile Include="../../Assets/NovelDuelist/Data/**/*.cs" LinkBase="Data" />
     <Compile Include="../../Assets/NovelDuelist/Tests/Editor/**/*.cs" LinkBase="Tests" />
   </ItemGroup>
   <ItemGroup>

@@ -420,6 +420,17 @@
     background-color: var(--ink);
 }
 
+.detail--tall {
+    height: 470px;
+}
+
+.detail__art {
+    height: 210px;
+    margin-bottom: 10px;
+    border-radius: 6px;
+    -unity-background-scale-mode: scale-to-fit;
+}
+
 .detail__name {
     font-size: 22px;
     white-space: normal;
@@ -523,6 +534,11 @@
     color: var(--text-dim);
 }
 
+.boss-select__collection {
+    width: 320px;
+    margin-top: 28px;
+}
+
 .boss-list {
     width: 1260px;
     flex-direction: row;
@@ -604,4 +620,245 @@
     margin: 12px 0 24px 0;
     white-space: normal;
     -unity-text-align: middle-center;
+}
+
+/* ── 보관함과 덱 편성 ── */
+.collection {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    flex-direction: row;
+    background-color: var(--ink);
+}
+
+.collection__main {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    padding: 16px 12px 12px 24px;
+}
+
+.collection__side {
+    width: 420px;
+}
+
+.collection__header {
+    height: 52px;
+    flex-direction: row;
+    align-items: center;
+}
+
+.collection__title {
+    font-size: 30px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.collection__status {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-left: 28px;
+    white-space: normal;
+}
+
+.filters {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.filter {
+    width: 196px;
+    margin: 4px 14px 4px 0;
+}
+
+.filter--search {
+    width: 320px;
+}
+
+.filter > .unity-label {
+    min-width: 56px;
+    width: 56px;
+    padding: 0;
+    font-size: 16px;
+    color: var(--text-dim);
+    -unity-text-align: middle-left;
+}
+
+.filter > .unity-base-field__input,
+.import__path > .unity-base-field__input {
+    height: 36px;
+    padding: 0 8px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 4px;
+    font-size: 16px;
+    color: var(--text);
+    background-color: var(--ink-raised);
+}
+
+.card-grid {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.card-grid .unity-scroll-view__content-container {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.card-grid__empty {
+    padding: 60px;
+    font-size: 20px;
+    color: var(--text-dim);
+}
+
+.tile {
+    margin: 0 8px 14px 0;
+}
+
+.tile--in-deck > .card {
+    border-color: var(--gold);
+}
+
+.tile__row {
+    flex-direction: row;
+    align-items: center;
+    margin: 0 5px;
+}
+
+.tile__count {
+    flex-grow: 1;
+    font-size: 14px;
+    -unity-text-align: middle-center;
+}
+
+.tile__step {
+    width: 34px;
+    height: 32px;
+    margin: 0;
+    padding: 0;
+    font-size: 20px;
+}
+
+.tile__delete {
+    height: 24px;
+    margin: 2px 5px 0 5px;
+    padding: 0;
+    border-width: 0;
+    font-size: 13px;
+    color: var(--text-dim);
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.tile__delete:hover {
+    color: #f2a09a;
+}
+
+.deck__title {
+    margin-top: 14px;
+    font-size: 22px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.deck__stats {
+    margin: 4px 0 8px 0;
+    font-size: 15px;
+    color: var(--text-dim);
+    white-space: normal;
+}
+
+.deck__list {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.deck-row {
+    height: 34px;
+    margin: 0 0 3px 0;
+    padding: 0 10px 0 4px;
+    border-width: 0;
+    border-radius: 4px;
+    flex-direction: row;
+    align-items: center;
+    color: var(--text);
+    background-color: var(--ink);
+}
+
+.deck-row:hover {
+    background-color: #5b2a31;
+}
+
+.deck-row__cost {
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    font-size: 15px;
+    color: #ffffff;
+    background-color: var(--mana);
+    -unity-text-align: middle-center;
+    -unity-font-definition: var(--bold);
+}
+
+.deck-row__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-left: 10px;
+    overflow: hidden;
+    font-size: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
+}
+
+.deck-row__count {
+    font-size: 16px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.deck__actions {
+    flex-direction: row;
+}
+
+.deck__actions > .button {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+.deck__actions > #clearDeckButton {
+    margin-left: 8px;
+}
+
+.import__panel {
+    width: 860px;
+}
+
+.import__title {
+    font-size: 30px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.import__text {
+    margin: 14px 0;
+    white-space: normal;
+}
+
+.import__path {
+    margin: 0;
+}
+
+.import__error {
+    min-height: 30px;
+    padding: 6px 0;
+    color: #f2a09a;
+    white-space: normal;
 }
