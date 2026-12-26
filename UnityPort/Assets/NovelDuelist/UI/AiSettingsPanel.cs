@@ -143,7 +143,7 @@ namespace NovelDuelist.UI
             if (models == null || models.Count == 0) return;
             // 지금 쓰는 모델이 목록에 없어도 말없이 바꾸지 않는다.
             if (!models.Contains(_model.value)) models.Insert(0, _model.value);
-            _models = new DropdownField("모델", models, models.IndexOf(_model.value)).With("filter", "filter--archetype");
+            _models = new DropdownField("모델", models, models.IndexOf(_model.value)).With("filter", "filter--model");
             _models.RegisterValueChangedCallback(evt => _model.value = evt.newValue);
             _llmOptions.Add(_models);
         }

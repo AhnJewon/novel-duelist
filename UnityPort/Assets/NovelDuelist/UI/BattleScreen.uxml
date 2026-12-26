@@ -70,7 +70,7 @@
                 </ui:VisualElement>
                 <ui:VisualElement class="forge__body">
                     <ui:ScrollView name="forgeForm" class="forge__form">
-                        <ui:TextField name="forgeConcept" label="어떤 카드인가요?" multiline="true" class="field field--tall" />
+                        <ui:TextField name="forgeConcept" label="어떤 카드인가요?" multiline="true" vertical-scroller-visibility="Auto" class="field field--tall" />
                         <ui:VisualElement name="forgeOptions" class="filters" />
                         <ui:TextField name="forgeName" label="이름 (비우면 AI가 짓습니다)" class="field" />
                         <ui:TextField name="forgeEffect" label="원하는 효과 (비우면 AI가 정합니다)" class="field" />
@@ -83,7 +83,7 @@
                             <ui:VisualElement name="forgeCard" />
                             <ui:Label name="forgeNotes" class="forge__notes" />
                         </ui:VisualElement>
-                        <ui:TextField name="artPrompt" label="그림 프롬프트 (적힌 그대로 보냅니다)" multiline="true" class="field field--tall" />
+                        <ui:TextField name="artPrompt" label="그림 프롬프트 (적힌 그대로 보냅니다)" multiline="true" vertical-scroller-visibility="Auto" class="field field--tall" />
                         <ui:Button name="drawButton" text="그림 그리기" class="button" />
                         <ui:Label name="drawCost" class="forge__note" />
                         <ui:Toggle name="forgeToDeck" text="출전 덱에도 넣기" value="true" class="forge__toggle" />

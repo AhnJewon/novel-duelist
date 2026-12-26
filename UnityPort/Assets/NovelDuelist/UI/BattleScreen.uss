@@ -472,7 +472,8 @@
 .log .unity-scroller--vertical,
 .card-grid .unity-scroller--vertical,
 .deck__list .unity-scroller--vertical,
-.forge__form .unity-scroller--vertical {
+.forge__form .unity-scroller--vertical,
+.field--tall .unity-scroller--vertical {
     width: 10px;
     min-width: 10px;
     max-width: 10px;
@@ -484,21 +485,24 @@
 .log .unity-scroller--vertical > .unity-repeat-button,
 .card-grid .unity-scroller--vertical > .unity-repeat-button,
 .deck__list .unity-scroller--vertical > .unity-repeat-button,
-.forge__form .unity-scroller--vertical > .unity-repeat-button {
+.forge__form .unity-scroller--vertical > .unity-repeat-button,
+.field--tall .unity-scroller--vertical > .unity-repeat-button {
     display: none;
 }
 
 .log .unity-scroller--vertical > .unity-slider,
 .card-grid .unity-scroller--vertical > .unity-slider,
 .deck__list .unity-scroller--vertical > .unity-slider,
-.forge__form .unity-scroller--vertical > .unity-slider {
+.forge__form .unity-scroller--vertical > .unity-slider,
+.field--tall .unity-scroller--vertical > .unity-slider {
     margin: 0;
 }
 
 .log .unity-base-slider--vertical .unity-base-slider__tracker,
 .card-grid .unity-base-slider--vertical .unity-base-slider__tracker,
 .deck__list .unity-base-slider--vertical .unity-base-slider__tracker,
-.forge__form .unity-base-slider--vertical .unity-base-slider__tracker {
+.forge__form .unity-base-slider--vertical .unity-base-slider__tracker,
+.field--tall .unity-base-slider--vertical .unity-base-slider__tracker {
     border-width: 0;
     background-color: var(--ink);
 }
@@ -506,7 +510,8 @@
 .log .unity-base-slider--vertical .unity-base-slider__dragger,
 .card-grid .unity-base-slider--vertical .unity-base-slider__dragger,
 .deck__list .unity-base-slider--vertical .unity-base-slider__dragger,
-.forge__form .unity-base-slider--vertical .unity-base-slider__dragger {
+.forge__form .unity-base-slider--vertical .unity-base-slider__dragger,
+.field--tall .unity-base-slider--vertical .unity-base-slider__dragger {
     left: 1px;
     width: 8px;
     border-width: 0;
@@ -708,6 +713,11 @@
     width: 410px;
 }
 
+/* 모델 이름은 만든 곳과 압축 방식까지 붙어 길다. */
+.filter--model {
+    width: 768px;
+}
+
 .filter .unity-base-popup-field__arrow {
     -unity-background-image-tint-color: var(--text-dim);
 }
@@ -875,6 +885,12 @@
     width: 860px;
 }
 
+/* 큰 버튼과 보통 버튼이 나란히 서므로 높이를 맞춘다. */
+.import__panel .deck__actions > .button {
+    height: 56px;
+    margin: 6px 4px 0 4px;
+}
+
 .import__title {
     font-size: 30px;
     color: var(--gold);
@@ -908,6 +924,12 @@
     margin-right: 28px;
 }
 
+/* 세 칸이 나란히 서는 좁은 줄이다. 이름표를 줄여야 "AI가 정함"이 잘리지 않는다. */
+.forge__form .filter > .unity-label {
+    min-width: 47px;
+    width: 47px;
+}
+
 .forge__result {
     flex-grow: 1;
     flex-shrink: 1;
@@ -939,6 +961,10 @@
 .forge__toggle {
     margin: 6px 0;
     font-size: 16px;
+}
+
+.forge__toggle .unity-toggle__text {
+    margin-left: 8px;
 }
 
 .forge__gap {
