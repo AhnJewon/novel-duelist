@@ -25,6 +25,16 @@ namespace NovelDuelist.Core
         public const int PayHpCost = 6;
         public const int MaxDamageReductionPct = 75;
 
+        /// <summary>카드군 충전: 이만큼 모이면 "충전됨"이고 과부하가 터진다.</summary>
+        public const int ChargedThreshold = 3;
+        public const int ChargeCap = 5;
+        public const int DischargePerCharge = 6;
+
+        public const int DeckLow = 5;
+        public const int LateGameTurn = 5;
+        public const int EarlyGameTurn = 3;
+        public const double RichHandRatio = 0.7;
+
         public const int BossDeckSize = 8;
         public const int BossDeckMinThemeCards = 3;
 

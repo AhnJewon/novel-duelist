@@ -150,7 +150,7 @@ namespace NovelDuelist.Core
         /// <summary>같은 카드를 여러 장 넣어도 서로 영향을 주지 않도록 사본을 만든다.</summary>
         public Card Clone() => (Card)MemberwiseClone();
 
-        protected void CopyFrom(Card c)
+        protected internal void CopyFrom(Card c)
         {
             Id = c.Id;
             InstanceId = c.InstanceId;
@@ -182,6 +182,9 @@ namespace NovelDuelist.Core
     /// <summary>전장에 선 몸. 공격력 등은 전투 중에 바뀌므로 카드 정의와 분리된 사본이다.</summary>
     public sealed class Entity : Card
     {
+        /// <summary>소환된 턴을 지운 값. 이번 턴에 나온 몸이 아닌 것으로 친다.</summary>
+        public const int ReadySinceStart = -1;
+
         public int MaxHp;
         public int CurrentHp;
         public int Shield;
@@ -194,6 +197,12 @@ namespace NovelDuelist.Core
         public bool Disabled;
         public bool IsToken;
         public int CycleHold;
+
+        /// <summary>찰나 전개로 바로 움직인 몸. 자기 턴이 끝나면 사라진다.</summary>
+        public bool Ephemeral;
+
+        /// <summary>카드군이 직접 공격을 부여했는가. 한 몸에 한 번만 준다.</summary>
+        public bool DirectAttackGranted;
         public readonly StatusSet Statuses = new StatusSet();
 
         public bool IsAlive => CurrentHp > 0;
@@ -215,6 +224,19 @@ namespace NovelDuelist.Core
                 MaxShield = Shield = card.Defense > 0 ? card.Defense : 0;
                 Defense = 0;
             }
+        }
+
+        /// <summary>
+        /// 전장의 몸을 덱으로 돌려보낼 카드로 바꾼다. 오른 공격력은 남고, 상처와 상태이상은 사라진다.
+        /// </summary>
+        public Card ToCard()
+        {
+            // 🐛 수정: 원본은 전장 표시(필드 정지, 찰나)를 덱까지 가져갔고, 토큰이 체력 30으로 돌아왔다.
+            var card = new Card();
+            card.CopyFrom(this);
+            card.Hp = MaxHp;
+            if (IsStructure) card.Defense = MaxShield;
+            return card;
         }
     }
 
@@ -239,8 +261,37 @@ namespace NovelDuelist.Core
         public string Name;
         public string Element;
         public List<string> Elements;
-        public string Keyword;
         public string Description;
+
+        /// <summary>대표 이름 키워드. 카드군을 찾을 때 쓴다. 이름을 세는 규칙은 Keywords를 읽는다.</summary>
+        public string Keyword;
+        public List<string> Keywords = new List<string>();
+        public List<string> SubKeywords = new List<string>();
+
+        /// <summary>이 카드군이 다루는 효과 키워드 (관통, 직접 공격 등).</summary>
+        public List<string> ConceptKeywords = new List<string>();
+        public List<string> Races = new List<string>();
+
+        public List<ArchetypeCombo> Combos = new List<ArchetypeCombo>();
+        public List<string> ComboStatuses = new List<string>();
+
+        /// <summary>어떤 카드가 이 카드군의 연계에 기여하는가.</summary>
+        public string ComboScope = "archetype";
+        public string ComboScopeValue;
+
+        /// <summary>반향이 직전 연계를 되풀이할 때 쓰는 증가 방식.</summary>
+        public string ComboScaling = "flat";
+    }
+
+    /// <summary>카드군 연계 하나: 무엇을(Action), 언제(Trigger), 얼마나 세게(Scaling).</summary>
+    public class ArchetypeCombo
+    {
+        public string Action;
+        public string Trigger = "always";
+        public string Scaling = "flat";
+
+        /// <summary>이 연계만 따로 거는 상태이상. null이면 카드군의 목록을 따른다.</summary>
+        public List<string> Statuses;
     }
 
     /// <summary>한 판을 시작하는 데 필요한 카드 데이터 묶음.</summary>

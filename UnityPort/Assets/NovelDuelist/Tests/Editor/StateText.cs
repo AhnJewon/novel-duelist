@@ -22,16 +22,21 @@ namespace NovelDuelist.Tests
                 "board " + string.Join(" ; ", s.Board.Select(Describe)),
                 "status " + string.Join(",", s.Statuses.Items.Select(st => $"{st.Type}:{st.Turns}:{st.Value}")),
                 $"buffs {Flag(b.DoubleCast)} {Flag(b.PierceShield)} {b.Invulnerable} {b.DamageReduction} "
-                    + $"{b.DamageReductionTurns} {Math.Round(b.Thorns * 100)} {b.ThornsTurns}");
+                    + $"{b.DamageReductionTurns} {Math.Round(b.Thorns * 100)} {b.ThornsTurns}",
+                "charges " + Pairs(b.Charges),
+                "combo " + Pairs(b.LastCombo));
         }
 
         private static string Describe(Entity e) => string.Join("|",
             e.InstanceId, e.Name, e.Element, $"{e.Attack}/{e.Defense}/{e.CurrentHp}/{e.MaxHp}", $"sh{e.Shield}",
             $"can{Flag(e.CanAttack)}", $"turn{e.SummonedTurn}", $"used{e.ActivatedUsed}", $"off{Flag(e.Disabled)}",
-            $"mute{Flag(e.Silenced)}", $"block{e.BlockedBy}",
+            $"mute{Flag(e.Silenced)}", $"direct{Flag(e.DirectAttack)}", $"brief{Flag(e.Ephemeral)}", $"block{e.BlockedBy}",
             string.Join(",", e.Statuses.Items.Select(st => $"{st.Type}:{st.Turns}:{st.Value}:{st.SourceId}")));
 
         private static string Ids(IEnumerable<Card> cards) => string.Join(" ", cards.Select(c => c.InstanceId));
+
+        private static string Pairs<T>(Dictionary<string, T> map) =>
+            string.Join(" ", map.Select(p => $"{p.Key}:{p.Value}").OrderBy(text => text, StringComparer.Ordinal));
 
         private static int Flag(bool value) => value ? 1 : 0;
     }

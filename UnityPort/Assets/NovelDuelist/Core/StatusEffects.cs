@@ -68,7 +68,7 @@ namespace NovelDuelist.Core
 
         public StatusState Find(string type) => _items.Find(s => s.Type == type);
 
-        /// <summary>이미 걸려 있으면 턴과 수치를 각각 더 큰 쪽으로 남긴다. 더하지 않는다.</summary>
+        /// <summary>이미 걸려 있으면 턴과 수치를 각각 더 큰 쪽으로 남긴다. 더하지 않는다. 건 사람은 마지막 것으로 바뀐다.</summary>
         public StatusState Apply(string type, int turns, int value, string sourceId = null)
         {
             var spec = StatusCatalog.Get(type);
@@ -86,7 +86,7 @@ namespace NovelDuelist.Core
                 cur.Turns = Math.Max(cur.Turns, t);
                 cur.Value = Math.Max(cur.Value, v);
             }
-            if (sourceId != null) cur.SourceId = sourceId;
+            cur.SourceId = sourceId;
             return cur;
         }
 
@@ -115,6 +115,14 @@ namespace NovelDuelist.Core
                 _items.Remove(st);
             }
             return expired;
+        }
+
+        /// <summary>해로운 상태이상만 걷어내고 그 정의를 돌려준다. 공생 같은 이로운 것은 남긴다.</summary>
+        public List<StatusSpec> RemoveHarmful()
+        {
+            var removed = _items.Where(s => !s.Spec.Beneficial).Select(s => s.Spec).ToList();
+            _items.RemoveAll(s => !s.Spec.Beneficial);
+            return removed;
         }
 
         public List<StatusState> DamageOverTime() => _items.Where(s => s.Spec.Dot && ValueOf(s) > 0).ToList();

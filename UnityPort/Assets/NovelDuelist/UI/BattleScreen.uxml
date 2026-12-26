@@ -19,6 +19,7 @@
                     <ui:Label name="detailName" class="detail__name" />
                     <ui:Label name="detailKind" class="detail__kind" />
                     <ui:Label name="detailText" class="detail__text" />
+                    <ui:Label name="detailCombo" class="detail__combo" />
                 </ui:VisualElement>
                 <ui:ScrollView name="log" class="log" />
                 <ui:Button name="endTurnButton" text="턴 종료" class="button button--primary" />

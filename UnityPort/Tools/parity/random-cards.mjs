@@ -6,6 +6,7 @@ const KEYWORDS = ['statusEffect', 'pierceShield', 'damage', 'shield', 'multiHit'
 const TRIGGERS = ['foePlaysUnit', 'foePlaysSpell', 'foePlaysStructure', 'foeTrapActivates', 'foePlaysElement',
   'foePlaysArchetype', 'foePlaysKeyword', 'foeAttacks', 'selfLowHp', 'foeShielded'];
 const COSTS = ['discardHand', 'sacrificeMinion', 'sacrificeStructure', 'payHp'];
+const RACES = ['human', 'beast', 'undead', 'dragon', 'construct'];
 const RARITIES = ['common', 'rare', 'epic', 'legendary'];
 
 /** 카드 만들기 전용 난수. 전투 난수와 섞이면 안 된다. */
@@ -120,8 +121,43 @@ function randomCard(r, index, archetypes) {
       'deckLow', 'statusOnBoard', 'elementVariety', 'archetypePair', 'charged']);
   }
   if (r.chance(0.12)) card.fusionMaterials = [`무작위 ${r.int(0, 29)}`];
-  if (r.chance(0.15)) card.races = ['construct'];
+  if (r.chance(0.4)) card.races = [r.pick(RACES)];
   return card;
+}
+
+// 앞의 연계가 뒤의 연계에 쓸 것을 만들어 준다. 따로 뽑으면 뒤쪽은 거의 불발이라 대조할 것이 없다.
+const PAIRS = [['inflict', 'spread'], ['inflict', 'harvest'], ['stockpile', 'discharge'], ['stackDeck', 'deckCast'],
+  ['specialSummon', 'fusion'], ['shieldHeal', 'shieldToBlade'], ['pact', 'cleanse'], ['chainDamage', 'echo']];
+
+/** 연계의 모든 액션, 조건, 증가 방식, 범위가 고루 나오는 카드군. */
+export function randomArchetypes(seed, tables, count = 4) {
+  const r = makeRandom(seed * 104729);
+  const some = (list, max) => Array.from({ length: r.int(0, max) }, () => r.pick(list));
+  const combo = () => ({
+    action: r.pick(tables.actions),
+    trigger: r.chance(0.5) ? 'always' : r.pick(tables.triggers),
+    scaling: r.pick(tables.scalings),
+    ...(r.chance(0.2) ? { statuses: some(STATUSES, 4) } : {}),
+  });
+  return Array.from({ length: count }, (_, i) => {
+    const elements = [...new Set([r.pick(ELEMENTS), ...some(ELEMENTS, 3)])];
+    // 카드 이름이 "무작위 12" 꼴이므로 숫자 앞자리가 이름 키워드 노릇을 한다.
+    const keywords = [`위 ${r.int(1, 9)}`, ...some(['위 1', '위 2', '위 3', '무작위'], 2)];
+    return {
+      id: `theme-${i}`, name: `카드군 ${i}`, element: elements[0], elements, keyword: keywords[0], keywords,
+      subKeywords: r.chance(0.3) ? some(['위 1', '위 2', '위 3', '위 4'], 4) : undefined,
+      comboKeywords: some(tables.cardKeywords, 3).concat(r.pick(['directAttack', 'pierceShield'])),
+      races: r.chance(0.5) ? some(RACES, 2) : undefined,
+      combos: r.chance(0.5)
+        ? r.pick(PAIRS).map((action) => ({ ...combo(), action }))
+        : Array.from({ length: r.pick([1, 1, 2, 3]) }, combo),
+      comboStatus: r.pick(STATUSES),
+      comboStatuses: some(STATUSES, 3),
+      comboScope: r.pick(['archetype', 'archetype', ...tables.scopes]),
+      comboScopeValue: r.pick([undefined, 'unit', 'spell', 'structure', 'trap']),
+      comboScaling: r.pick(tables.scalings),
+    };
+  });
 }
 
 export function randomCards(seed, archetypes, count = 30) {

@@ -37,6 +37,7 @@ namespace NovelDuelist.Core
         public BattleSide Player { get; } = new BattleSide(SideKey.Player) { Name = "플레이어" };
         public BattleSide Boss { get; } = new BattleSide(SideKey.Boss);
         public BossDefinition BossInfo { get; }
+        public IReadOnlyList<Archetype> Archetypes { get; }
         public SeededRng Rng { get; }
         public int TurnCount { get; private set; } = 1;
         public SideKey ActiveSide { get; private set; } = SideKey.Player;
@@ -59,6 +60,7 @@ namespace NovelDuelist.Core
         public BattleEngine(CardLibrary library, IEnumerable<Card> playerDeck, BossDefinition boss, uint seed)
         {
             BossInfo = boss;
+            Archetypes = library.Archetypes;
             Rng = new SeededRng(seed);
             _bot = new BossBot(this);
 
@@ -219,6 +221,7 @@ namespace NovelDuelist.Core
                     Write(LogKind.Heal, $"[{structure.Name}] {side.Name} 체력 +{passive.EndTurnAoeHeal}");
                 }
             }
+            SweepEphemeral(side);
             Write(LogKind.System, $"{side.Name} 턴 종료");
         }
 
@@ -287,6 +290,10 @@ namespace NovelDuelist.Core
             return drawn;
         }
 
+        /// <summary>카드 효과와 연계의 드로우. 원본에서 보스는 이때 덱을 다시 섞지 않고, 턴 시작 드로우에서만 섞는다.</summary>
+        private int DrawByEffect(BattleSide side, int count) =>
+            side.Key == SideKey.Player ? DrawWithReshuffle(side, count) : Draw(side, count);
+
         private Card DiscardRandom(BattleSide side)
         {
             if (side.Hand.Count == 0) return null;
@@ -301,29 +308,37 @@ namespace NovelDuelist.Core
         public PlayCheck CanPlay(BattleSide side, Card card)
         {
             if (card.Cost > side.Mana) return PlayCheck.Denied($"마나가 부족합니다. (필요 {card.Cost}, 보유 {side.Mana})");
-            if (side.ZoneFull(card.CardType))
-                return PlayCheck.Denied(card.IsStructure
-                    ? $"필드가 가득 찼습니다. (최대 {BattleRules.StructureCap})"
-                    : $"전장이 가득 찼습니다. (최대 {BattleRules.SlotCap})");
-            if (card.CardType == CardTypes.Trap && side.Traps.Count >= BattleRules.TrapZoneSize)
-                return PlayCheck.Denied($"함정 구역이 가득 찼습니다. (최대 {BattleRules.TrapZoneSize})");
+            var room = HasRoom(side, card);
+            if (!room.Ok) return room;
             var missing = MissingMaterials(side.Board, card.FusionMaterials);
             return missing.Count > 0
                 ? PlayCheck.Denied($"합체 재료가 전장에 없습니다: {string.Join(", ", missing)}")
                 : PlayCheck.Allowed;
         }
 
-        internal bool PlayCardFor(BattleSide side, Card card, int? slot, IReadOnlyList<string> picked)
+        private static PlayCheck HasRoom(BattleSide side, Card card)
+        {
+            if (side.ZoneFull(card.CardType))
+                return PlayCheck.Denied(card.IsStructure
+                    ? $"필드가 가득 찼습니다. (최대 {BattleRules.StructureCap})"
+                    : $"전장이 가득 찼습니다. (최대 {BattleRules.SlotCap})");
+            return card.CardType == CardTypes.Trap && side.Traps.Count >= BattleRules.TrapZoneSize
+                ? PlayCheck.Denied($"함정 구역이 가득 찼습니다. (최대 {BattleRules.TrapZoneSize})")
+                : PlayCheck.Allowed;
+        }
+
+        /// <param name="free">덱에서 바로 시전할 때. 마나와 합체 재료를 묻지 않지만 자리는 있어야 한다.</param>
+        internal bool PlayCardFor(BattleSide side, Card card, int? slot, IReadOnlyList<string> picked, bool free = false)
         {
             if (IsOver) return false;
-            var check = CanPlay(side, card);
+            var check = free ? HasRoom(side, card) : CanPlay(side, card);
             if (!check.Ok)
             {
                 Write(LogKind.Muted, $"[{card.Name}] {check.Reason}");
                 return false;
             }
 
-            side.Mana -= card.Cost;
+            if (!free) side.Mana -= card.Cost;
             side.Hand.Remove(card);
             side.LastCastCard = card;
 
@@ -341,6 +356,7 @@ namespace NovelDuelist.Core
             if (card.CardType == CardTypes.Spell)
             {
                 Write(LogKind.Play, $"{side.Name} 주문 [{card.Name}]");
+                RunArchetypeCombos(side, card);
                 CastSkill(side, card, picked, "주문", allowAoe: true);
                 return true;
             }
@@ -351,6 +367,7 @@ namespace NovelDuelist.Core
             Write(LogKind.Play, card.IsStructure
                 ? $"{side.Name} 건축물 [{card.Name}] (내구 {entity.MaxHp}, 방어막 {entity.MaxShield})"
                 : $"{side.Name} 소환 [{card.Name}] ({entity.Attack}/{entity.Defense}/{entity.MaxHp})");
+            RunArchetypeCombos(side, card);
             CastSkill(side, card, picked, "전투의 함성", allowAoe: false);
             return true;
         }

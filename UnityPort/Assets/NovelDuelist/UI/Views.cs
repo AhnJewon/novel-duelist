@@ -33,7 +33,7 @@ namespace NovelDuelist.UI
     /// <summary>손패의 카드 한 장</summary>
     internal sealed class CardView : VisualElement
     {
-        public CardView(Card card)
+        public CardView(Card card, Archetype archetype)
         {
             this.With("card");
             var head = new VisualElement().With("card__head", card.Element);
@@ -41,6 +41,7 @@ namespace NovelDuelist.UI
             Add(head);
             Add(new Label(card.Cost.ToString()).With("card__cost"));
             Add(new Label(CardText.Kind(card)).With("card__kind"));
+            if (archetype != null) Add(new Label(archetype.Name).With("card__archetype"));
             Add(new Label(CardText.Rules(card)).With("card__text"));
             Add(new Label(CardText.Stats(card)).With("card__stats"));
         }
@@ -154,6 +155,7 @@ namespace NovelDuelist.UI
     /// <summary>체력, 방어막, 마나, 상태를 보여 주는 진영 정보 띠. 본체를 고를 때는 이것을 누른다.</summary>
     internal sealed class SidePanel
     {
+        private readonly BattleEngine _battle;
         private readonly BattleSide _side;
         private readonly VisualElement _hpFill = new VisualElement().With("side-panel__hp-fill");
         private readonly Label _hpText = new Label().With("side-panel__hp-text");
@@ -165,10 +167,11 @@ namespace NovelDuelist.UI
 
         public VisualElement Root { get; }
 
-        public SidePanel(VisualElement root, BattleSide side)
+        public SidePanel(VisualElement root, BattleEngine battle, BattleSide side)
         {
             Root = root.With("side-panel");
             Root.Clear();
+            _battle = battle;
             _side = side;
             _shownHp = side.Hp;
 
@@ -193,7 +196,7 @@ namespace NovelDuelist.UI
             _mana.text = $"마나 {_side.Mana}/{_side.MaxMana}";
             _cards.text = $"손패 {_side.Hand.Count}  덱 {_side.Deck.Count}  함정 {_side.Traps.Count}";
             _tags.Clear();
-            foreach (string tag in CardText.Tags(_side)) _tags.Add(new Label(tag).With("tag"));
+            foreach (string tag in CardText.Tags(_battle, _side)) _tags.Add(new Label(tag).With("tag"));
 
             Root.ShowHpChange(_side.Hp - _shownHp);
             _shownHp = _side.Hp;

@@ -334,6 +334,7 @@ namespace NovelDuelist.Core
                 SummonedTurn = TurnCount,
                 HostImmune = true,
                 IsToken = true,
+                Skill = new Skill { IsVanilla = true },
             });
             host.CurrentHp -= cycle.HostDamage;
             Write(LogKind.Status, $"[{host.Name}]에게서 [{cycle.TokenName}] 탄생! ({cycle.Attack}/{cycle.Defense}/{cycle.Hp})");
@@ -342,22 +343,22 @@ namespace NovelDuelist.Core
         private static bool CanGoOnBody(StatusSpec spec, bool allowBody) =>
             !spec.EntityOnly || (allowBody && !spec.BlocksTurn && !spec.MeaninglessOnBody && !StatusCycle.IsCycle(spec.Type));
 
-        /// <summary>대상을 고르지 않은 상태이상이 어디에 걸릴지 정한다: 본체, 최전방, 또는 숙주가 될 수 있는 몸.</summary>
-        private void ApplyStatusToSide(BattleSide side, SkillStatus status, bool allowBody, string sourceId)
+        /// <summary>
+        /// 대상을 고르지 않은 상태이상이 어디에 걸릴지 정한다: 본체, 최전방, 또는 숙주가 될 수 있는 몸.
+        /// 걸리지 않았으면 false다.
+        /// </summary>
+        private bool ApplyStatusToSide(BattleSide side, StatusSpec spec, int duration, int value, bool allowBody = false, string sourceId = null)
         {
-            var spec = StatusCatalog.Get(status.Type);
-            if (spec == null) return;
-            int turns = Math.Max(1, status.Duration);
-
+            int turns = Math.Max(1, duration);
             Entity target;
             if (CanGoOnBody(spec, allowBody))
             {
                 target = spec.PrefersEntity && !allowBody ? side.AttackableUnits.FirstOrDefault() : null;
                 if (target == null)
                 {
-                    side.Statuses.Apply(spec.Type, turns, status.Value, sourceId);
+                    side.Statuses.Apply(spec.Type, turns, value, sourceId);
                     Write(LogKind.Status, $"{side.Name} 본체에 {spec.Name} {turns}턴");
-                    return;
+                    return true;
                 }
             }
             else
@@ -369,10 +370,11 @@ namespace NovelDuelist.Core
             if (target == null)
             {
                 Write(LogKind.Muted, $"{spec.Name} 불발: {side.Name} 전장에 걸 대상이 없습니다.");
-                return;
+                return false;
             }
-            target.Statuses.Apply(spec.Type, turns, status.Value, sourceId);
+            target.Statuses.Apply(spec.Type, turns, value, sourceId);
             Write(LogKind.Status, $"[{target.Name}] {spec.Name} {turns}턴");
+            return true;
         }
     }
 }

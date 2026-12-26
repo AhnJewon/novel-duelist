@@ -3,10 +3,10 @@
 //   node --experimental-default-type=module Tools/parity/record-games.mjs <출력 폴더> <판 수> [시작 시드]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
-  battleRng, canPlayCard, collectTargetKeys, data, engine, needsTargetPick, readTargetSpec, state,
+  battleRng, canPlayCard, cardKeywords, collectTargetKeys, combos, data, engine, identity, needsTargetPick, readTargetSpec, state,
 } from './web-game.mjs';
 import { bossPowerCards, exportArchetype, exportBoss, exportCard } from './card-export.mjs';
-import { makeRandom, randomCards } from './random-cards.mjs';
+import { makeRandom, randomArchetypes, randomCards } from './random-cards.mjs';
 
 const MAX_TURNS = 14;
 const [outDir, gameCount = '10', firstSeed = '1'] = process.argv.slice(2);
@@ -20,10 +20,12 @@ function describeEntity(e) {
     .map(([type, s]) => `${type}:${s.turns}:${s.value}:${s.sourceId ?? ''}`).join(',');
   return [
     e.instanceId, e.name, e.element ?? '', `${e.attack || 0}/${e.defense || 0}/${e.currentHp}/${e.maxHp}`, `sh${e.shield || 0}`,
-    `can${flag(e.canAttack)}`, `turn${e.summonedTurn}`, `used${e.activatedUsed || 0}`, `off${flag(e.disabled)}`,
-    `mute${flag(e.silenced)}`, `block${e.blockedBy || ''}`, statuses,
+    `can${flag(e.canAttack)}`, `turn${e.summonedTurn ?? -1}`, `used${e.activatedUsed || 0}`, `off${flag(e.disabled)}`,
+    `mute${flag(e.silenced)}`, `direct${flag(e.directAttack)}`, `brief${flag(Number.isFinite(e.ephemeralUntil))}`, `block${e.blockedBy || ''}`, statuses,
   ].join('|');
 }
+
+const describeMap = (map) => Object.entries(map || {}).map(([key, value]) => `${key}:${value}`).sort().join(' ');
 
 function describeSide(side) {
   const ids = (cards) => cards.map((c) => c.instanceId).join(' ');
@@ -36,6 +38,7 @@ function describeSide(side) {
     `board ${side.minions.map(describeEntity).join(' ; ')}`, `status ${statuses}`,
     `buffs ${flag(b.doubleCast)} ${flag(b.pierceShield)} ${b.invulnerable || 0} ${b.damageReduction || 0} `
       + `${b.damageReductionTurns || 0} ${Math.round((b.thorns || 0) * 100)} ${b.thornsTurns || 0}`,
+    `charges ${describeMap(b.charges)}`, `combo ${describeMap(b.lastCombo)}`,
   ].join('\n');
 }
 
@@ -44,9 +47,38 @@ function snapshot() {
   return `turn ${state.turnCount} rng ${battleRng().calls}\n${describeSide(player)}\n${describeSide(boss)}`;
 }
 
-// 카드군 연계는 2단계에서 옮긴다. 원본은 목록이 비면 기본 카드군에서 찾으므로 기본 목록까지 비워 연계를 끈다.
-// 보스 덱을 짤 때는 카드군이 필요해서 사본을 따로 들고 있는다.
-const archetypes = data.DEFAULT_THEME_ARCHETYPES.splice(0);
+const comboTables = {
+  actions: Object.keys(combos.ARCHETYPE_COMBO_ACTIONS),
+  triggers: Object.keys(identity.COMBO_TRIGGERS),
+  scalings: Object.keys(identity.COMBO_SCALINGS),
+  scopes: Object.keys(identity.COMBO_SCOPES),
+  cardKeywords: Object.keys(cardKeywords.CARD_KEYWORDS),
+};
+
+// 원본의 회수 순환은 전장 표시(필드 정지, 침묵, 찰나)를 덱까지 가져가고, 토큰은 체력 30으로 돌아온다.
+// 유니티는 "온전한 몸으로 돌려보낸다"는 뜻대로 고쳤으므로 기록할 때도 그렇게 맞춘다.
+const recycle = combos.ARCHETYPE_COMBO_ACTIONS.recycle;
+const originalRecycle = recycle.run;
+recycle.run = (ctx) => {
+  const result = originalRecycle(ctx);
+  if (!result) return result;
+  const card = ctx.game.playerDeck[ctx.game.playerDeck.length - 1];
+  for (const key of ['disabled', 'silenced', 'ephemeralUntil', 'activatedUsed']) delete card[key];
+  card.hp = card.maxHp;
+  if (card.cardType === 'structure') card.defense = card.maxShield;
+  return result;
+};
+
+/**
+ * 보스 전용 카드는 효과를 skills와 skill 두 곳에 들고 있는데, 원본의 침묵은 skills만 지운다.
+ * 유니티 카드는 효과가 한 벌이라 침묵이 온전히 듣는다. 기록도 한 벌만 남겨 맞춘다.
+ */
+function dropSkillCopies() {
+  const { player, boss } = engine.__test.sides();
+  for (const card of [...player.deck, ...player.hand, ...boss.deck, ...boss.hand, ...state.bossDeckSource]) {
+    if (card.skills?.[0]) delete card.skill;
+  }
+}
 
 const isOver = () => state.playerHp <= 0 || state.currentBoss.currentHp <= 0;
 
@@ -100,6 +132,7 @@ async function perform(action) {
 async function recordGame(seed) {
   const r = makeRandom(seed * 7919);
   // 세 판 중 한 판은 실제 시작 카드로 둔다.
+  const archetypes = seed % 3 === 0 ? data.DEFAULT_THEME_ARCHETYPES : randomArchetypes(seed, comboTables);
   const cards = seed % 3 === 0 ? data.DEFAULT_STARTER_CARDS : randomCards(seed, archetypes);
   const deck = seed % 3 === 0
     ? cards.map((c) => c.id)
@@ -118,7 +151,7 @@ async function recordGame(seed) {
   state.currentBossIdx = 0;
   state.archetypesList = archetypes;
   engine.initBattle({ seed });
-  state.archetypesList = [];
+  dropSkillCopies();
 
   const steps = [{ state: snapshot() }];
   while (!isOver() && state.turnCount < MAX_TURNS) {

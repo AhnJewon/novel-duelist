@@ -15,6 +15,12 @@ namespace NovelDuelist.Core
         public int DamageReductionTurns;
         public double Thorns;
         public int ThornsTurns;
+
+        // 카드군마다 따로 센다. 한 칸을 나눠 쓰면 다른 카드군의 충전과 기억을 써 버린다.
+        public readonly Dictionary<string, int> Charges = new Dictionary<string, int>();
+        public readonly Dictionary<string, string> LastCombo = new Dictionary<string, string>();
+
+        public int ChargeOf(string archetypeId) => Charges.TryGetValue(archetypeId, out int charge) ? charge : 0;
     }
 
     /// <summary>

@@ -730,7 +730,25 @@
         "fire"
       ],
       "keyword": "홍련",
-      "description": "화염과 검술의 기사단. [홍련] 카드를 낼 때 필드에 동료가 있으면 보스에게 8 연계 화염 폭격을 가하고 화상을 부여합니다."
+      "description": "화염과 검술의 기사단. [홍련] 카드를 낼 때 필드에 동료가 있으면 보스에게 8 연계 화염 폭격을 가하고 화상을 부여합니다.",
+      "keywords": [
+        "홍련"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "chainDamage",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     },
     {
       "id": "theme_frost_coven",
@@ -740,7 +758,25 @@
         "water"
       ],
       "keyword": "서리",
-      "description": "영구동토의 비전 마도사단. [서리] 카드를 낼 때 보스를 1턴간 결빙(Freeze)시키고 카드 1장을 추가 드로우합니다."
+      "description": "영구동토의 비전 마도사단. [서리] 카드를 낼 때 보스를 1턴간 결빙(Freeze)시키고 카드 1장을 추가 드로우합니다.",
+      "keywords": [
+        "서리"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "freeze",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     },
     {
       "id": "theme_thunder_valkyrie",
@@ -750,7 +786,25 @@
         "lightning"
       ],
       "keyword": "뇌제",
-      "description": "천상의 벼락을 다루는 전장의 여전사들. [뇌제] 카드를 낼 때 다음 카드가 2연속 발동(더블캐스트)되며 감전을 부여합니다."
+      "description": "천상의 벼락을 다루는 전장의 여전사들. [뇌제] 카드를 낼 때 다음 카드가 2연속 발동(더블캐스트)되며 감전을 부여합니다.",
+      "keywords": [
+        "뇌제"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "doubleCast",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     },
     {
       "id": "theme_sanctuary_priestess",
@@ -760,7 +814,25 @@
         "holy"
       ],
       "keyword": "성역",
-      "description": "빛과 치유의 결계를 수호하는 성녀들. [성역] 카드를 낼 때 1턴간 모든 피해를 무효화하는 절대 무적 결계와 방어막 +15를 펼칩니다."
+      "description": "빛과 치유의 결계를 수호하는 성녀들. [성역] 카드를 낼 때 1턴간 모든 피해를 무효화하는 절대 무적 결계와 방어막 +15를 펼칩니다.",
+      "keywords": [
+        "성역"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "shieldHeal",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     },
     {
       "id": "theme_abyssal_shadows",
@@ -770,7 +842,25 @@
         "dark"
       ],
       "keyword": "심연",
-      "description": "어둠 속에서 생명력을 수확하는 암살자 결사. [심연] 카드를 낼 때 덱에서 1장 드로우하고 이번 턴 적 실드 완전 관통 및 흡혈을 부여합니다."
+      "description": "어둠 속에서 생명력을 수확하는 암살자 결사. [심연] 카드를 낼 때 덱에서 1장 드로우하고 이번 턴 적 실드 완전 관통 및 흡혈을 부여합니다.",
+      "keywords": [
+        "심연"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "draw",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     },
     {
       "id": "theme_worldtree_protectors",
@@ -780,7 +870,25 @@
         "nature"
       ],
       "keyword": "세계수",
-      "description": "대자연과 생명의 엘프 드루이드. [세계수] 카드를 낼 때 체력 12를 회복하고 전장에 [세계수의 정령] 소환수를 무료 특수 소환합니다."
+      "description": "대자연과 생명의 엘프 드루이드. [세계수] 카드를 낼 때 체력 12를 회복하고 전장에 [세계수의 정령] 소환수를 무료 특수 소환합니다.",
+      "keywords": [
+        "세계수"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "specialSummon",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     },
     {
       "id": "theme_crystal_beasts",
@@ -795,7 +903,25 @@
         "dark"
       ],
       "keyword": "보옥수",
-      "description": "신비한 보옥의 힘을 품은 환수 군단. [보옥수] 카드를 낼 때 마나 +1이 즉시 충전되며, 필드의 보옥수 수만큼 아군 전체에 방어막 +5를 부여합니다."
+      "description": "신비한 보옥의 힘을 품은 환수 군단. [보옥수] 카드를 낼 때 마나 +1이 즉시 충전되며, 필드의 보옥수 수만큼 아군 전체에 방어막 +5를 부여합니다.",
+      "keywords": [
+        "보옥수"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "manaCharge",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     },
     {
       "id": "theme_elemental_heroes",
@@ -810,7 +936,25 @@
         "dark"
       ],
       "keyword": "히어로",
-      "description": "정의의 수호자 히어로 군단. [히어로] 카드를 낼 때 덱에서 다른 [히어로] 카드를 찾아 패로 서치(Search)하고 보스에게 10의 연계 타격을 가합니다."
+      "description": "정의의 수호자 히어로 군단. [히어로] 카드를 낼 때 덱에서 다른 [히어로] 카드를 찾아 패로 서치(Search)하고 보스에게 10의 연계 타격을 가합니다.",
+      "keywords": [
+        "히어로"
+      ],
+      "subKeywords": [],
+      "conceptKeywords": [],
+      "races": [],
+      "combos": [
+        {
+          "action": "search",
+          "trigger": "always",
+          "scaling": "flat"
+        }
+      ],
+      "comboStatuses": [
+        "shock"
+      ],
+      "comboScope": "archetype",
+      "comboScaling": "flat"
     }
   ]
 }

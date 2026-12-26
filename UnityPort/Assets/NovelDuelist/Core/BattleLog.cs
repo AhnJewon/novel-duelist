@@ -1,6 +1,6 @@
 namespace NovelDuelist.Core
 {
-    public enum LogKind { System, Play, Damage, Heal, Shield, Status, Trap, Buff, Muted }
+    public enum LogKind { System, Play, Damage, Heal, Shield, Status, Trap, Buff, Combo, Muted }
 
     public readonly struct LogEntry
     {

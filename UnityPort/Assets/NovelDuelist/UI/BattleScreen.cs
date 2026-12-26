@@ -119,8 +119,8 @@ namespace NovelDuelist.UI
             Battle = new BattleEngine(_library, _library.StarterDeck.Select(id => byId[id]), boss, seed);
 
             var root = _screen;
-            _bossPanel = new SidePanel(root.Q("bossPanel"), Battle.Boss);
-            _playerPanel = new SidePanel(root.Q("playerPanel"), Battle.Player);
+            _bossPanel = new SidePanel(root.Q("bossPanel"), Battle, Battle.Boss);
+            _playerPanel = new SidePanel(root.Q("playerPanel"), Battle, Battle.Player);
             _bossBoard = new BoardView(root.Q("bossBoard"), Battle, Battle.Boss, WatchEntity, _ => { });
             _playerBoard = new BoardView(root.Q("playerBoard"), Battle, Battle.Player, WatchEntity, Activate);
             _logView.Clear();
@@ -300,7 +300,7 @@ namespace NovelDuelist.UI
             {
                 int index = i;
                 var card = Battle.Player.Hand[i];
-                var view = new CardView(card);
+                var view = new CardView(card, Battle.ArchetypeOf(card));
                 view.EnableInClassList("is-playable", PlayerCanAct && Battle.CanPlay(Battle.Player, card).Ok);
                 view.RegisterCallback<ClickEvent>(_ => OnCardClicked(index, view));
                 view.RegisterCallback<PointerEnterEvent>(_ => ShowDetail(card));
@@ -356,6 +356,7 @@ namespace NovelDuelist.UI
             _screen.Q<Label>("detailText").text = card == null
                 ? "카드나 소환수에 마우스를 올리면 여기에 설명이 나옵니다. 내 소환수를 누르면 공격할 대상을 고릅니다."
                 : CardText.Rules(card);
+            _screen.Q<Label>("detailCombo").text = card == null ? "" : CardText.Combos(card, Battle.ArchetypeOf(card));
         }
 
         private void ShowResult()

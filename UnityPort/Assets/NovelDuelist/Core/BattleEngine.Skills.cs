@@ -219,7 +219,7 @@ namespace NovelDuelist.Core
                 damage = (int)Math.Floor(damage * (skill.CritMultiplier > 0 ? skill.CritMultiplier : DefaultCritMultiplier));
                 Write(LogKind.Buff, $"치명타! 피해가 {damage}로 늘었습니다.");
             }
-            if (skill.ExecuteThreshold > 0 && cast.Foe.Hp != 0 && cast.Foe.Hp <= cast.Foe.MaxHp * skill.ExecuteThreshold)
+            if (skill.ExecuteThreshold > 0 && cast.Foe.Hp <= cast.Foe.MaxHp * skill.ExecuteThreshold)
             {
                 damage *= BattleRules.ExecuteMult;
                 Write(LogKind.Buff, $"처형! 피해가 {damage}로 늘었습니다.");
@@ -301,8 +301,7 @@ namespace NovelDuelist.Core
             }
             if (skill.DrawCards > 0)
             {
-                // 원본 동작: 보스는 카드 효과로 뽑을 때 덱을 다시 섞지 않는다. 턴 시작 드로우에서만 섞는다.
-                int drawn = side.Key == SideKey.Player ? DrawWithReshuffle(side, skill.DrawCards) : Draw(side, skill.DrawCards);
+                int drawn = DrawByEffect(side, skill.DrawCards);
                 if (drawn > 0) Write(LogKind.Buff, $"{side.Name} 카드 {drawn}장 드로우");
             }
             if (skill.DiscardCard)
@@ -494,6 +493,7 @@ namespace NovelDuelist.Core
                     CurrentHp = 10,
                     SummonedTurn = TurnCount,
                     IsToken = true,
+                    Skill = new Skill { IsVanilla = true },
                 });
                 made++;
             }
@@ -515,7 +515,7 @@ namespace NovelDuelist.Core
             {
                 var side = TargetSpec.Read(cast.Skill).Side;
                 bool own = side == TargetSide.Ally || side == TargetSide.Self;
-                ApplyStatusToSide(own ? cast.Side : cast.Foe, status, cast.Skill.BodyStatus, sourceId);
+                ApplyStatusToSide(own ? cast.Side : cast.Foe, spec, status.Duration, status.Value, cast.Skill.BodyStatus, sourceId);
                 return;
             }
 

@@ -20,6 +20,16 @@ namespace NovelDuelist.UI
             return lines.Count > 0 ? string.Join("\n", lines) : "효과 없음";
         }
 
+        /// <summary>카드를 낼 때 함께 터지는 카드군 연계. 함정은 세트할 때도 발동할 때도 연계가 없다.</summary>
+        public static string Combos(Card card, Archetype archetype)
+        {
+            if (archetype == null || card.CardType == CardTypes.Trap) return "";
+            var combos = ComboText.Describe(archetype).ToList();
+            return combos.Count == 0
+                ? ""
+                : $"{archetype.Name} 연계 (연계 대상: {ComboText.Scope(archetype)})\n{string.Join("\n", combos)}";
+        }
+
         public static string Stats(Card card)
         {
             if (card.IsUnit) return $"공 {card.Attack}  방 {card.Defense}  체 {card.Hp}";
@@ -33,10 +43,12 @@ namespace NovelDuelist.UI
             if (entity.Silenced) parts.Add("효과 무효");
             if (entity.Disabled) parts.Add("필드 정지");
             if (entity.IsUnit && entity.SummonedTurn >= turn) parts.Add("다음 턴부터 공격");
+            if (entity.DirectAttackGranted) parts.Add("직접 공격");
+            if (entity.Ephemeral) parts.Add("턴이 끝나면 사라짐");
             return string.Join(" · ", parts);
         }
 
-        public static IEnumerable<string> Tags(BattleSide side)
+        public static IEnumerable<string> Tags(BattleEngine battle, BattleSide side)
         {
             foreach (var status in side.Statuses.Items) yield return $"{status.Spec.Name} {status.Turns}턴";
             var buffs = side.Buffs;
@@ -45,6 +57,11 @@ namespace NovelDuelist.UI
             if (buffs.ThornsTurns > 0) yield return $"가시 {buffs.Thorns * 100:0}% {buffs.ThornsTurns}턴";
             if (buffs.PierceShield) yield return "다음 타격 방어막 관통";
             if (buffs.DoubleCast) yield return "다음 카드 두 번 발동";
+            foreach (var archetype in battle.Archetypes)
+            {
+                int charge = buffs.ChargeOf(archetype.Id);
+                if (charge > 0) yield return $"{archetype.Name} 충전 {charge}";
+            }
         }
 
         private static string TypeName(string cardType)

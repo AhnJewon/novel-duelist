@@ -255,6 +255,13 @@
     color: #6b5d49;
 }
 
+.card__archetype {
+    padding: 0 8px;
+    font-size: 13px;
+    color: #8a2f55;
+    -unity-font-definition: var(--bold);
+}
+
 .card__text {
     flex-grow: 1;
     flex-shrink: 1;
@@ -406,7 +413,7 @@
 
 /* ── 옆 칸 ── */
 .detail {
-    height: 270px;
+    height: 320px;
     padding: 14px;
     border-radius: 8px;
     background-color: var(--ink);
@@ -425,6 +432,13 @@
 }
 
 .detail__text {
+    white-space: normal;
+}
+
+.detail__combo {
+    margin-top: 10px;
+    font-size: 16px;
+    color: #f0b7d0;
     white-space: normal;
 }
 
@@ -480,6 +494,7 @@
 .log__line--heal { color: #9ad7a4; }
 .log__line--shield { color: #a9c9ee; }
 .log__line--status { color: #d5b1ea; }
+.log__line--combo { color: #f0b7d0; }
 .log__line--trap { color: #ffb98f; }
 .log__line--muted { color: var(--text-dim); }
 

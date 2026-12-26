@@ -7,10 +7,6 @@ namespace NovelDuelist.Core
     public sealed partial class BattleEngine
     {
         private const int MaxFusionMaterials = 3;
-        private const int DeckLow = 5;
-        private const int LateGameTurn = 5;
-        private const int EarlyGameTurn = 3;
-        private const double RichHandRatio = 0.7;
 
         /// <summary>
         /// 덱에서 진화형을 찾아 그 자리에 세운다. 찾는 순서: 카드가 지정한 이름, 소환수에 적힌 진화형,
@@ -47,29 +43,8 @@ namespace NovelDuelist.Core
             foreach (var entity in side.Board.ToList())
             {
                 if (!entity.IsAlive || entity.IsStructure || string.IsNullOrEmpty(entity.EvolvesTo)) continue;
-                if (EvolveConditionMet(side, entity.EvolveCondition) && Evolve(side, entity, null, "조건 달성:")) return;
-            }
-        }
-
-        // 카드군을 읽는 조건(같은 카드군 2장, 키워드 종류, 충전)은 진화에서 늘 거짓이다.
-        // 원본도 진화를 판정할 때 카드군을 넘기지 않는다.
-        private bool EvolveConditionMet(BattleSide side, string condition)
-        {
-            var foe = OpponentOf(side);
-            switch (condition)
-            {
-                case "always": return true;
-                case "lowHp": return side.Hp <= side.MaxHp * 0.5;
-                case "bossShielded": return foe.Shield > 0;
-                case "handRich": return side.Hand.Count >= BattleRules.HandCap * RichHandRatio;
-                case "lateGame": return TurnCount >= LateGameTurn;
-                case "earlyGame": return TurnCount <= EarlyGameTurn;
-                case "foeBoardFull": return foe.UnitCount >= BattleRules.SlotCap;
-                case "deckLow": return side.Deck.Count <= DeckLow;
-                case "statusOnBoard": return foe.Board.Any(e => e.Statuses.Items.Count > 0);
-                case "elementVariety":
-                    return side.Board.Where(e => !string.IsNullOrEmpty(e.Element)).Select(e => e.Element).Distinct().Count() >= 2;
-                default: return false;
+                // 카드군을 넘기지 않으므로 카드군을 읽는 조건(키워드, 충전)은 늘 거짓이다. 원본도 그렇다.
+                if (ConditionMet(entity.EvolveCondition, side) && Evolve(side, entity, null, "조건 달성:")) return;
             }
         }
 
@@ -141,6 +116,7 @@ namespace NovelDuelist.Core
                 Attack = 1,
                 Defense = 0,
                 Hp = 5,
+                Skill = new Skill { IsVanilla = true },
             }, TurnCount);
             Write(LogKind.Status, $"[{target.Name}] → [양] 변신! (자리는 그대로 남습니다)");
             return true;
