@@ -318,7 +318,9 @@ namespace NovelDuelist.UI
             while (_logView.childCount > MaxLogLines) _logView.RemoveAt(0);
         }
 
-        private void ScrollLogToEnd() => _logView.verticalScroller.value = _logView.verticalScroller.highValue;
+        // 🐛 수정: 기록이 칸보다 짧으면 highValue가 음수라 그대로 넣으면 줄들이 칸 바닥으로 밀려 내려갔다.
+        private void ScrollLogToEnd() =>
+            _logView.verticalScroller.value = Mathf.Max(0f, _logView.verticalScroller.highValue);
 
         private void RefreshSelection()
         {

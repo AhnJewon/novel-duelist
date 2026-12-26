@@ -350,7 +350,9 @@
     color: var(--blood);
     -unity-text-outline-width: 1px;
     -unity-text-outline-color: #ffffff;
-    -unity-text-align: middle-center;
+    /* 왼쪽에는 공격력과 체력이 적혀 있다. 가운데에 띄우면 그 숫자를 가린다. */
+    padding-right: 10px;
+    -unity-text-align: middle-right;
     -unity-font-definition: var(--bold);
     transition-duration: 0.8s;
 }
@@ -364,8 +366,11 @@
     opacity: 0;
 }
 
+/* 수치와 상태 꼬리표 사이의 빈자리에 띄운다. */
 .side-panel > .popup {
     top: 14px;
+    left: 1020px;
+    right: auto;
 }
 
 /* ── 선택 표시 ── */
@@ -436,6 +441,9 @@
 /* 스크롤바: 기본 테마의 밝은 회색을 잉크색으로 바꾸고 화살표를 뺀다. */
 .log .unity-scroller--vertical {
     width: 10px;
+    min-width: 10px;
+    max-width: 10px;
+    overflow: hidden;
     border-width: 0;
     background-color: var(--ink);
 }
