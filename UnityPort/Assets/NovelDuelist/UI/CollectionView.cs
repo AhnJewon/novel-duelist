@@ -85,7 +85,8 @@ namespace NovelDuelist.UI
             AddFilter("속성", value => _filter.Element = value, WithAll(CardText.ElementNames));
             AddFilter("등급", value => _filter.Rarity = value, WithAll(CardText.RarityNames));
             AddFilter("카드군", value => _filter.ArchetypeId = value, WithAll(
-                new[] { (CollectionFilter.NoArchetype, "소속 없음") }.Concat(_collection.Archetypes.Select(a => (a.Id, a.Name)))));
+                new[] { (CollectionFilter.NoArchetype, "소속 없음") }.Concat(_collection.Archetypes.Select(a => (a.Id, a.Name)))),
+                "filter--archetype");
             AddFilter("덱", value => _filter.InDeck = value,
                 new (bool?, string)[] { (null, "전체"), (true, "넣은 카드"), (false, "안 넣은 카드") });
             AddFilter("정렬", value => _filter.Sort = value, new[]
@@ -98,9 +99,9 @@ namespace NovelDuelist.UI
         private static IReadOnlyList<(string, string)> WithAll(IEnumerable<(string, string)> options) =>
             new[] { ((string)null, "전체") }.Concat(options).ToList();
 
-        private void AddFilter<T>(string label, Action<T> set, IReadOnlyList<(T Value, string Name)> options)
+        private void AddFilter<T>(string label, Action<T> set, IReadOnlyList<(T Value, string Name)> options, string extraClass = null)
         {
-            var field = new DropdownField(label, options.Select(o => o.Name).ToList(), 0).With("filter");
+            var field = new DropdownField(label, options.Select(o => o.Name).ToList(), 0).With("filter", extraClass);
             field.RegisterValueChangedCallback(_ => ApplyFilter(() => set(options[Mathf.Max(0, field.index)].Value)));
             _filterRow.Add(field);
         }

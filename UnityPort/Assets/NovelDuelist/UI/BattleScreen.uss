@@ -256,11 +256,15 @@
     color: #6b5d49;
 }
 
+/* 웹에서 만든 카드군은 이름이 길 수 있다. 전체 이름은 설명 칸에 나온다. */
 .card__archetype {
     padding: 0 8px;
     font-size: 13px;
     color: #8a2f55;
     -unity-font-definition: var(--bold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .card__text {
@@ -465,7 +469,9 @@
 }
 
 /* 스크롤바: 기본 테마의 밝은 회색을 잉크색으로 바꾸고 화살표를 뺀다. */
-.log .unity-scroller--vertical {
+.log .unity-scroller--vertical,
+.card-grid .unity-scroller--vertical,
+.deck__list .unity-scroller--vertical {
     width: 10px;
     min-width: 10px;
     max-width: 10px;
@@ -474,20 +480,28 @@
     background-color: var(--ink);
 }
 
-.log .unity-scroller--vertical > .unity-repeat-button {
+.log .unity-scroller--vertical > .unity-repeat-button,
+.card-grid .unity-scroller--vertical > .unity-repeat-button,
+.deck__list .unity-scroller--vertical > .unity-repeat-button {
     display: none;
 }
 
-.log .unity-scroller--vertical > .unity-slider {
+.log .unity-scroller--vertical > .unity-slider,
+.card-grid .unity-scroller--vertical > .unity-slider,
+.deck__list .unity-scroller--vertical > .unity-slider {
     margin: 0;
 }
 
-.log .unity-base-slider--vertical .unity-base-slider__tracker {
+.log .unity-base-slider--vertical .unity-base-slider__tracker,
+.card-grid .unity-base-slider--vertical .unity-base-slider__tracker,
+.deck__list .unity-base-slider--vertical .unity-base-slider__tracker {
     border-width: 0;
     background-color: var(--ink);
 }
 
-.log .unity-base-slider--vertical .unity-base-slider__dragger {
+.log .unity-base-slider--vertical .unity-base-slider__dragger,
+.card-grid .unity-base-slider--vertical .unity-base-slider__dragger,
+.deck__list .unity-base-slider--vertical .unity-base-slider__dragger {
     left: 1px;
     width: 8px;
     border-width: 0;
@@ -679,6 +693,15 @@
     width: 320px;
 }
 
+/* 펼친 목록은 이 칸의 너비를 따른다. 좁으면 카드군 이름이 잘린다. */
+.filter--archetype {
+    width: 410px;
+}
+
+.filter .unity-base-popup-field__arrow {
+    -unity-background-image-tint-color: var(--text-dim);
+}
+
 .filter > .unity-label {
     min-width: 56px;
     width: 56px;
@@ -718,7 +741,7 @@
 }
 
 .tile {
-    margin: 0 8px 14px 0;
+    margin: 0 7px 14px 0;
 }
 
 .tile--in-deck > .card {

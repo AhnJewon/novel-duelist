@@ -34,7 +34,7 @@
                     <ui:Label name="collectionStatus" class="collection__status" />
                 </ui:VisualElement>
                 <ui:VisualElement name="filters" class="filters" />
-                <ui:ScrollView name="cardGrid" class="card-grid" />
+                <ui:ScrollView name="cardGrid" class="card-grid" mouse-wheel-scroll-size="50" />
             </ui:VisualElement>
             <ui:VisualElement class="sidebar collection__side">
                 <ui:VisualElement name="cardDetail" class="detail detail--tall" />
