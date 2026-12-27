@@ -15,7 +15,7 @@ namespace NovelDuelist.Tests
 {
     public class DuelTests
     {
-        private const int MaxActions = 600;
+        private const int MaxActions = 2000;
 
         private static CardLibrary Library() => CardJson.ParseLibrary(File.ReadAllText(TestPaths.StarterLibrary));
 

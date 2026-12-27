@@ -384,7 +384,7 @@
       "sex": "neuter",
       "skill": {
         "name": "결계 분쇄",
-        "description": "방어막 관통 · 적 1체에게 부식 6 (2턴).",
+        "description": "다음 본체 타격이 방어막을 무시 · 적 1체에게 부식 6 (2턴).",
         "pierceShield": true,
         "statusEffect": {
           "type": "corrosion",

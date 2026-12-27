@@ -13,7 +13,7 @@ namespace NovelDuelist.Core
         private const int MaxTrims = 200;
 
         /// <summary>전장에 남는 카드가 되풀이해 쓰면 판이 무너지는 효과. 기동에는 담지 못한다.</summary>
-        private static readonly HashSet<string> NotActivatable = new HashSet<string>
+        internal static readonly HashSet<string> NotActivatable = new HashSet<string>
         {
             "passiveEffect", "aura", "trapTrigger", "directAttack", "isAoeSpell", "fuseSummon", "evolve", "summonToken",
             "searchDeck", "doubleCastNext", "invulnerableTurns",
@@ -67,8 +67,8 @@ namespace NovelDuelist.Core
                 ShaveStats(_rules.Attack.Min, _rules.Hp.Min, _rules.Defense.Min);
                 if (!Skill.IsVanilla) ShaveStats(1, 4, 0);
             }
-            DropEffects();
-            if (_card.IsUnit || _card.IsStructure) ShaveStats(1, 4, 0);
+            if (DropEffects()) RestoreBody();
+            else if (_card.IsUnit || _card.IsStructure) ShaveStats(1, 4, 0);
             FillEmptyCard();
             RaiseCost();
         }
@@ -87,6 +87,7 @@ namespace NovelDuelist.Core
             if (spec == null || (StatusCycle.IsCycle(spec.Type) && spec.Beneficial && !LivingBody.CanHostCycle(_card)))
             {
                 Skill.StatusEffect = null;
+                Note(spec == null ? "모르는 상태이상이라 뺐습니다." : $"이 카드의 몸은 품을 수 없는 상태이상이라 뺐습니다: {spec.Name}");
                 return;
             }
             if (EffectCatalog.IsBlockedOnBody(spec)) Skill.BodyStatus = false;
@@ -99,12 +100,23 @@ namespace NovelDuelist.Core
             if (activated == null) return;
             activated.Activated = null;
             foreach (var effect in EffectCatalog.ActiveIn(activated).Where(e => NotActivatable.Contains(e.Key)).ToList())
+            {
                 effect.Clear(activated);
+                Note($"{effect.Label} 효과는 기동으로 되풀이할 수 없어 뺐습니다.");
+            }
             ClearIdle(activated);
             if ((!_card.IsUnit && !_card.IsStructure) || !EffectCatalog.ActiveIn(activated).Any())
             {
                 Skill.Activated = null;
+                Note(_card.IsUnit || _card.IsStructure ? "기동 효과에 쓸 수 있는 수치가 없어 뺐습니다." : "기동 효과는 소환수와 건축물만 가질 수 있어 뺐습니다.");
                 return;
+            }
+            // 🐛 수정: 원본은 체력을 낸 만큼만 돌려받는 회복을 그대로 두어서, 눌러도 아무 일이 없는 기동이 나왔다.
+            if (ActivationCost.Read(activated) == ActivationCostKind.PayHp && activated.Heal > 0 && activated.Heal <= BattleRules.PayHpCost
+                && EffectCatalog.AbilitiesIn(activated).Count() == 1)
+            {
+                activated.ActivationCost = null;
+                Note("체력을 내고 그만큼만 회복하는 기동이라 비용을 없앴습니다.");
             }
             if (PowerBudget.EffectPower(activated) > PowerBudget.FreeActivationLimit
                 && ActivationCost.Read(activated) == ActivationCostKind.None)
@@ -212,21 +224,41 @@ namespace NovelDuelist.Core
             }
         }
 
-        private void DropEffects()
+        /// <returns>하나라도 뺐으면 true.</returns>
+        private bool DropEffects()
         {
+            bool dropped = false;
             foreach (var effect in EffectCatalog.ActiveIn(Skill).OrderByDescending(e => e.CostIn(Skill)).ToList())
             {
-                if (!OverBudget()) return;
-                if (!Skill.IsVanilla && EffectCatalog.AbilitiesIn(Skill).Count() <= 1) return;
+                if (!OverBudget() || (!Skill.IsVanilla && EffectCatalog.AbilitiesIn(Skill).Count() <= 1)) break;
                 effect.Clear(Skill);
                 Note($"예산이 모자라 {effect.Label} 효과를 뺐습니다.");
+                dropped = true;
             }
+            return dropped;
         }
 
-        private static void ClearIdle(Skill skill)
+        /// <summary>
+        /// 효과에 내주려고 깎은 몸을, 그 효과가 빠진 자리만큼 되돌린다.
+        /// 🐛 수정: 원본은 효과를 뺀 뒤에도 몸을 1/0/4로 두어서, 예산이 남는데 약한 카드가 나왔다.
+        /// </summary>
+        private void RestoreBody()
+        {
+            if (!_card.IsUnit && !_card.IsStructure) return;
+            ClearIdle(Skill);
+            (_card.Attack, _card.Hp, _card.Defense) = _body;
+            ShaveStats(_rules.Attack.Min, _rules.Hp.Min, _rules.Defense.Min);
+            ShaveStats(1, 4, 0);
+        }
+
+        private void ClearIdle(Skill skill)
         {
             if (skill.Damage > 0) return;
-            foreach (var effect in EffectCatalog.ActiveIn(skill).Where(e => NeedsDamage.Contains(e.Key)).ToList()) effect.Clear(skill);
+            foreach (var effect in EffectCatalog.ActiveIn(skill).Where(e => NeedsDamage.Contains(e.Key)).ToList())
+            {
+                effect.Clear(skill);
+                Note($"피해가 없으면 할 일이 없는 {effect.Label} 효과를 뺐습니다.");
+            }
         }
 
         /// <summary>
@@ -240,14 +272,15 @@ namespace NovelDuelist.Core
 
             Skill.IsAoeSpell = false;
             if (_card.IsStructure) Skill.PassiveEffect = StructurePassives.Default(DeckStyle.Of(null), _card.Rarity);
-            else if (!_card.IsUnit) Skill.Damage = _rules.Damage.Min;
+            else if (!_card.IsUnit)
+            {
+                Skill.Damage = _rules.Damage.Min;
+                Note($"남은 효과가 없어 대신 넣었습니다: 피해 {Skill.Damage}");
+            }
             else if (!Skill.IsVanilla)
             {
                 Skill.IsVanilla = true;
-                // 효과에 내주려고 깎은 몸을 되돌린다.
-                (_card.Attack, _card.Hp, _card.Defense) = _body;
-                ShaveStats(_rules.Attack.Min, _rules.Hp.Min, _rules.Defense.Min);
-                ShaveStats(1, 4, 0);
+                RestoreBody();
             }
         }
     }

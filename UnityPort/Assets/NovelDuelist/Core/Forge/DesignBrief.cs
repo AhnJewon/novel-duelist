@@ -94,7 +94,8 @@ namespace NovelDuelist.Core
         {
             var brief = new DesignBrief { Request = request };
             bool hasConcept = !string.IsNullOrWhiteSpace(request.Concept);
-            bool hasEffectRequest = !string.IsNullOrWhiteSpace(request.EffectRequest);
+            // 🐛 수정: 컨셉에 효과를 적어도 "효과 없는 소환수"가 뽑혀 통째로 무시되곤 했다.
+            bool hasEffectRequest = !string.IsNullOrWhiteSpace(request.EffectRequest) || PlanReview.NamesEffect(request.Concept, request.Flavor);
 
             brief.Rarity = request.Rarity ?? Pick(random, ("common", 60), ("rare", 25), ("epic", 12), ("legendary", 3));
             brief.Cost = RarityRules.Get(brief.Rarity).ClampCost(request.Cost ?? RollCost(brief.Rarity, request.Archetype, random));
