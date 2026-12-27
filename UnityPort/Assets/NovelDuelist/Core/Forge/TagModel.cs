@@ -23,10 +23,13 @@ namespace NovelDuelist.Core
         /// <summary>NovelAI가 강조로 읽는 글자. 소괄호는 태그 이름의 일부라 막지 않는다.</summary>
         private static readonly Regex Weighting = new Regex(@"[{}\[\]<>|]|::");
 
+        private static readonly Regex ColoredThing =
+            new Regex(@"^(?:red|blue|green|yellow|black|white|grey|gray|brown|pink|purple|orange|aqua|gold|silver) ([a-z]+)$");
+
         /// <summary>그림과 무관한 태그</summary>
         private static readonly HashSet<string> Junk = Words("tachi-e, official art, official wallpaper, absurdres, highres, hires, web source, "
             + "non-web source, third-party source, animated, artist request, character request, commentary, commentary request, translated, "
-            + "translation request, copyright name, fake screenshot, gameplay mechanics, health bar, meme, dated, "
+            + "translation request, copyright name, fake screenshot, gameplay mechanics, health bar, meme, parody, 3d, dated, "
             + "logo, border, letterboxed, bad id, bad link, photo, scan, md5 mismatch, revision, variant set");
 
         /// <summary>긍정 프롬프트에 있으면 그림을 망치는 태그. 빼는 데서 그치지 않고 부정 프롬프트로 보낸다.</summary>
@@ -76,6 +79,7 @@ namespace NovelDuelist.Core
             var names = new HashSet<string>(NameLine.Matches(answer).Cast<Match>().SelectMany(m => m.Groups[1].Value.Split(','))
                 .Select(Normalize).Where(n => n.Length > 0));
             string context = (concept + " " + string.Join(" ", scenery)).ToLowerInvariant();
+            string scene = string.Join(", ", scenery).ToLowerInvariant();
             var seen = new HashSet<string>(scenery.Select(Normalize));
             var taken = new HashSet<Regex>(OnlyOne.Where(family => seen.Any(family.IsMatch)));
 
@@ -92,6 +96,7 @@ namespace NovelDuelist.Core
                 }
                 // 막은 이름을 부정 프롬프트로 보내지 않는다. 캐릭터만이 아니라 그 작품의 그림체까지 밀려난다.
                 if ((tag.Contains("(") || names.Contains(tag)) && !Mentions(context, tag)) continue;
+                if (Contradicts(scene, tag)) continue;
                 var family = OnlyOne.FirstOrDefault(f => f.IsMatch(tag));
                 if (family != null && !taken.Add(family)) continue;
                 tags.Add(tag);
@@ -113,7 +118,16 @@ namespace NovelDuelist.Core
             && Regex.Replace(tag, @"\([^)]*\)", "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length <= 4;
 
         private static bool Mentions(string context, string tag) =>
-            Regex.Split(tag, @"[\s()]+").Any(word => word.Length >= 3 && context.Contains(word));
+            // 🐛 수정: 글자로만 견주어서, 장면의 sailors가 sailor로 시작하는 작품의 태그를 들여보냈다.
+            Regex.Split(tag, @"[\s()]+").Any(word => word.Length >= 3 && Regex.IsMatch(context, $@"(^|[^a-z0-9]){Regex.Escape(word)}([^a-z0-9]|$)"));
+
+        /// <summary>장소를 지우는 단색 배경이거나, 장면에 나온 물건을 다른 색으로 말하는 태그인가.</summary>
+        private static bool Contradicts(string context, string tag)
+        {
+            if (tag.EndsWith(" background", StringComparison.Ordinal)) return true;
+            var colored = ColoredThing.Match(tag);
+            return colored.Success && Mentions(context, colored.Groups[1].Value);
+        }
 
         private static string Normalize(string tag) =>
             Regex.Replace(Regex.Replace((tag ?? "").Replace('_', ' '), @"\s+", " ").Trim().ToLowerInvariant(), "[.;:]+$", "");

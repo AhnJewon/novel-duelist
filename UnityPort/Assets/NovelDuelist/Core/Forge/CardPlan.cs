@@ -16,6 +16,12 @@ namespace NovelDuelist.Core
         /// <summary>그림의 구도와 동작. 영어 구절이다.</summary>
         public string ArtPose;
 
+        /// <summary>그림에 나오는 인물이나 괴물의 수. 적지 않았으면 null이다.</summary>
+        public int? Subjects;
+
+        /// <summary>새 카드군과 사실상 같다고 AI가 고른, 이미 있는 카드군의 id.</summary>
+        public string SameAs;
+
         /// <summary>AI가 제안한 새 카드군. 없으면 null이다.</summary>
         public Archetype NewArchetype;
     }

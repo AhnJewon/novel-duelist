@@ -82,7 +82,7 @@ namespace NovelDuelist.Core
                 .AppendLine($"{CardNaming.MaxLength}자 안에서 짓는다. 이번 이름의 모양은 {brief.NameShape.Shape}이다. 예: {brief.NameShape.Example}");
             AppendArt(text, brief);
             AppendAffiliation(text, brief, archetypes, largeModel);
-            AppendSchema(text, brief, largeModel);
+            AppendSchema(text, brief, Rivals(brief, archetypes, largeModel).Count > 0);
             AppendDecisions(text, brief, largeModel);
             string directive = brief.Request.Flavor.Directive;
             if (!string.IsNullOrWhiteSpace(directive)) text.AppendLine().AppendLine(directive.Trim());
@@ -169,15 +169,18 @@ namespace NovelDuelist.Core
                     AppendMembership(text, brief);
                     break;
                 case Affiliation.New:
-                    AppendFounding(text, brief, largeModel);
+                    AppendFounding(text, brief, archetypes, largeModel);
                     break;
                 default:
                     text.AppendLine("컨셉과 잘 맞는 카드군이 있으면 themeId에 그 id를 적는다. 없으면 null이다.");
                     foreach (var a in archetypes.Take(MaxListedArchetypes))
-                        text.AppendLine($"- {a.Id}: {a.Name} [{string.Join("·", ElementsOf(a).Select(Elements.NameOf))}] {Shorten(a.Concept ?? a.Description, 60)}");
+                        text.AppendLine(ListLine(a));
                     break;
             }
         }
+
+        private static string ListLine(Archetype a) =>
+            $"  {a.Id}: {a.Name} [{string.Join("·", ElementsOf(a).Select(Elements.NameOf))}] {Shorten(a.Concept ?? a.Description, 60)}";
 
         private static void AppendMembership(StringBuilder text, DesignBrief brief)
         {
@@ -192,7 +195,7 @@ namespace NovelDuelist.Core
                 text.AppendLine($"다음 낱말 가운데 하나를 이름에 담는다. 자리는 자유다: {string.Join(", ", a.Keywords)}");
         }
 
-        private static void AppendFounding(StringBuilder text, DesignBrief brief, bool largeModel)
+        private static void AppendFounding(StringBuilder text, DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)
         {
             text.AppendLine("새 카드군을 만들고, 이 카드를 그 첫 장으로 만든다. archetype 칸을 채운다.");
             text.AppendLine($"- keywords: 카드 이름에 들어갈 2~4글자 낱말 {brief.NewKeywordCount}개. 이 카드의 이름에도 그 가운데 하나를 담는다.");
@@ -206,9 +209,19 @@ namespace NovelDuelist.Core
             text.AppendLine("  scaling: flat(고정), " + string.Join(", ", ComboText.ScalingKeys));
             text.AppendLine("- statuses: 상태이상을 쓰는 연계일 때만 " + string.Join(", ", StatusCatalog.Castable
                 .Where(s => !s.BlocksTurn && !s.Beneficial).Select(s => $"{s.Type}({brief.Request.Flavor.NameOf(s)})")));
+            var rivals = Rivals(brief, archetypes, largeModel);
+            if (rivals.Count == 0) return;
+            text.AppendLine("- sameAs: 네가 지은 카드군이 아래 가운데 하나와 이름만 다르고 같은 무리일 때만 그 id를 적는다. "
+                + "속성이나 직업 하나가 겹치는 정도면 다른 카드군이니 null이다. sameAs를 적어도 archetype은 채운다.");
+            foreach (var a in rivals) text.AppendLine(ListLine(a));
         }
 
-        private static void AppendSchema(StringBuilder text, DesignBrief brief, bool largeModel)
+        /// <summary>작은 모델에는 묻지 않는다. 있는 것을 고를 수 있으면 늘 그것을 골라, 새 카드군이 나오지 않는다.</summary>
+        private static IReadOnlyList<Archetype> Rivals(DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel) =>
+            brief.Request.Affiliation != Affiliation.New || !largeModel ? new Archetype[0]
+                : archetypes.Where(a => brief.Request.Element == null || ElementsOf(a).Contains(brief.Request.Element)).Take(MaxListedArchetypes).ToArray();
+
+        private static void AppendSchema(StringBuilder text, DesignBrief brief, bool asksSame)
         {
             text.AppendLine().AppendLine("# 출력 형식").AppendLine("{");
             text.AppendLine("  \"name\": \"카드 이름\", \"title\": \"짧은 별칭\",");
@@ -218,11 +231,13 @@ namespace NovelDuelist.Core
                 text.AppendLine($"  \"races\": [\"{string.Join("|", Races.All.Select(r => r.Key))}\"],");
                 text.AppendLine($"  \"sex\": \"{BodySex.Female}|{BodySex.Male}|{BodySex.None}\",");
             }
-            text.AppendLine("  \"visualSeeds\": \"영어 구절 3~6개\", \"place\": \"영어 구절 2~4개\", \"pose\": \"영어 구절 2~3개\",");
+            text.AppendLine("  \"visualSeeds\": \"영어 구절 3~6개\", \"place\": \"영어 구절 2~4개\", \"pose\": \"영어 구절 2~3개\","
+                + (brief.SubjectsAreOpen ? " \"subjects\": 1," : ""));
             if (brief.Request.Affiliation == Affiliation.Auto) text.AppendLine("  \"themeId\": \"카드군 id 또는 null\",");
             if (brief.Request.Affiliation == Affiliation.New)
                 text.AppendLine("  \"archetype\": {\"name\": \"카드군 이름\", \"keywords\": [], \"elements\": [], \"concept\": \"\", "
-                    + "\"combos\": [{\"action\": \"\", \"trigger\": \"\", \"scaling\": \"\"}], \"statuses\": []},");
+                    + "\"combos\": [{\"action\": \"\", \"trigger\": \"\", \"scaling\": \"\"}], \"statuses\": []},"
+                    + (asksSame ? " \"sameAs\": \"카드군 id 또는 null\"," : ""));
             text.AppendLine("  \"attack\": 0, \"defense\": 0, \"hp\": 0,");
             string activated = brief.HasActivated
                 ? ", \"activated\": {\"name\": \"기동 효과 이름\", \"activationCost\": \"none|discardHand|sacrificeMinion|payHp\", \"효과 칸\": 수치}" : "";
@@ -246,7 +261,8 @@ namespace NovelDuelist.Core
             if (brief.Request.Element != null) text.AppendLine($"- 속성: {brief.Request.Element}");
             if (brief.CardType == CardTypes.Unit && !brief.RaceIsOpen)
                 text.AppendLine(brief.Race == null ? "- 종족: 없음. races는 빈 배열이다." : $"- 종족: {brief.Race} ({brief.Request.Flavor.NameOf(Races.Get(brief.Race))})");
-            if (brief.CardType != CardTypes.Structure) text.AppendLine($"- 그림에 나오는 인물이나 괴물: {(brief.Subjects == 0 ? "없음. 현상만 그린다" : brief.Subjects + "명")}");
+            if (brief.SubjectsAreOpen) text.AppendLine("- subjects는 그림에 나오는 인물이나 괴물의 수다. 컨셉에 나오는 만큼 적는다. 현상만 그리면 0이다.");
+            else if (brief.CardType != CardTypes.Structure) text.AppendLine($"- 그림에 나오는 인물이나 괴물: {(brief.Subjects == 0 ? "없음. 현상만 그린다" : brief.Subjects + "명")}");
             if (brief.TrapTrigger != null)
                 text.AppendLine("- 발동조건: " + TrapRules.Describe(new Card
                 {

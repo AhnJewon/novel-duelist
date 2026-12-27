@@ -17,6 +17,9 @@ namespace NovelDuelist.Data
             "pierceShield", "doubleCastNext", "flavorText", "isVanilla", "activated",
         };
 
+        /// <summary>카드군 연계의 이름을 효과 칸에 적는 일이 있다. 뜻이 같으므로 제 칸으로 옮긴다.</summary>
+        private static readonly (string Wrong, string Right)[] ComboNames = { ("draw", "drawCards"), ("manaCharge", "manaGain") };
+
         /// <returns>카드를 읽을 수 없으면 null.</returns>
         public static CardPlan Read(string answer)
         {
@@ -30,6 +33,8 @@ namespace NovelDuelist.Data
                 ArtSeeds = Joined(json["visualSeeds"]),
                 ArtPlace = Joined(json["place"]),
                 ArtPose = Joined(json["pose"]),
+                Subjects = json["subjects"]?.Type == JTokenType.Integer ? (int?)Math.Max(0, Math.Min(9, (long)json["subjects"])) : null,
+                SameAs = json["sameAs"]?.Type == JTokenType.String ? (string)json["sameAs"] : null,
                 NewArchetype = json["archetype"] is JObject theme ? ReadArchetype(theme) : null,
             };
             plan.Card.Skill = ReadSkill(skill);
@@ -53,6 +58,8 @@ namespace NovelDuelist.Data
                 foreach (var inner in (json[wrapper] is JArray list ? list.OfType<JObject>() : new[] { json[wrapper] as JObject }).ToList())
                     foreach (var field in inner?.Properties().ToList() ?? new List<JProperty>())
                         if (json[field.Name] == null) json[field.Name] = field.Value;
+            foreach (var (wrong, right) in ComboNames)
+                if (json[right] == null && json[wrong] != null) json[right] = json[wrong];
             if (json["statusEffect"] is JValue name && name.Type == JTokenType.String) json["statusEffect"] = new JObject { ["type"] = name };
             var activated = json["activated"] as JObject;
             json.Remove("activated");

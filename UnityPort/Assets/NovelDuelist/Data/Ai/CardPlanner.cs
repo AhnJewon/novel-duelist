@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,6 +51,8 @@ namespace NovelDuelist.Data
         {
             if (request.Affiliation != Affiliation.New || plan.NewArchetype == null || ArchetypeFactory.FindSame(plan.NewArchetype, archetypes) != null)
                 return null;
+            var same = archetypes.FirstOrDefault(a => a.Id == plan.SameAs);
+            if (same != null) return same;
             try
             {
                 return await _helpers.FindSimilar(settings.HelperUrl, plan.NewArchetype, request.Element ?? plan.Card.Element, archetypes, cancel);

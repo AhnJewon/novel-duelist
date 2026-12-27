@@ -411,6 +411,31 @@ namespace NovelDuelist.Tests
             CollectionAssert.AreEqual(new[] { "blurry" }, unwanted);
         }
 
+        [Test]
+        public void Tag_answers_do_not_fight_the_scene()
+        {
+            var scenery = new[] { "three terrified sailors", "velvet purple cloak", "night market" };
+            var tags = TagModel.Clean("sailor story (meme), black background, blue cloak, white robe, 3d, mask", scenery, "뱃사람", out _);
+            CollectionAssert.AreEqual(new[] { "white robe", "mask" }, tags);
+        }
+
+        [TestCase("첫 제자", 2, 2)]
+        [TestCase("첫 제자", null, 1)]
+        [TestCase("첫 제자", 0, 1)]
+        public void Concept_decides_how_many_are_drawn(string concept, int? answered, int drawn)
+        {
+            var brief = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Unit, Concept = concept }, true, new Random(1));
+            var plan = new CardPlan { Card = new Card { Name = "서리 제자", Skill = new Skill() }, Subjects = answered };
+            Assert.AreEqual(drawn, CardForge.Assemble(plan, brief, NoArchetypes, "custom-1", new Random(1)).Subjects);
+        }
+
+        [Test]
+        public void Combo_names_are_read_as_the_effects_they_mean()
+        {
+            var skill = PlanReader.Read("{\"name\":\"상인\",\"skill\":{\"draw\":1,\"manaCharge\":2}}").Card.Skill;
+            Assert.AreEqual((1, 2), (skill.DrawCards, skill.ManaGain));
+        }
+
         [TestCase(" some artist (123), other", "some artist")]
         [TestCase("some_artist\ntag: sea", "some artist")]
         [TestCase("<|empty|>", null)]

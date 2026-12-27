@@ -24,7 +24,8 @@ namespace NovelDuelist.Core
             var request = brief.Request;
             var result = new ForgedCard
             {
-                ArtSeeds = plan.ArtSeeds, ArtPlace = plan.ArtPlace, ArtPose = plan.ArtPose, Subjects = brief.Subjects,
+                ArtSeeds = plan.ArtSeeds, ArtPlace = plan.ArtPlace, ArtPose = plan.ArtPose,
+                Subjects = SubjectsOf(plan, brief),
             };
             var card = plan.Card.Clone();
             card.Id = id;
@@ -83,6 +84,9 @@ namespace NovelDuelist.Core
             notes.AddRange(own);
             return settled;
         }
+
+        private static int SubjectsOf(CardPlan plan, DesignBrief brief) =>
+            brief.SubjectsAreOpen && plan.Subjects is int count ? Math.Max(brief.CardType == CardTypes.Unit ? 1 : 0, Math.Min(3, count)) : brief.Subjects;
 
         /// <returns>하나라도 줄였으면 true.</returns>
         private static bool ShrinkCounts(Skill skill)

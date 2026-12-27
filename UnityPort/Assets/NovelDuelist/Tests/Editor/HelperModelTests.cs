@@ -105,6 +105,21 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
+        public void Planner_itself_can_name_the_archetype_that_is_the_same()
+        {
+            _server.AnswerAsOllama("{\"name\":\"한파의 마도사\",\"element\":\"water\",\"attack\":5,\"hp\":9,\"skill\":{\"damage\":5},"
+                + "\"archetype\":{\"name\":\"한파의 마도회\",\"keyword\":\"한파\"},\"sameAs\":\"frost\"}");
+            var settings = new AiSettings();
+            settings.Account.Model = "gemma4:31b";
+            var forged = new CardPlanner(new HttpClient(_server), new Random(1))
+                .Forge(new ForgeRequest { Affiliation = Affiliation.New, CardType = CardTypes.Unit, Element = "water" }, settings,
+                    new[] { Group("frost", "서리 마법결사", "water"), Group("fire", "화염 마도회", "fire") }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+            Assert.AreEqual("frost", forged.Archetype.Id);
+            StringAssert.Contains("frost: 서리 마법결사", _server.Bodies[0]);
+            StringAssert.DoesNotContain("화염 마도회", _server.Bodies[0]);
+        }
+
+        [Test]
         public void New_archetype_joins_the_similar_one_and_says_so()
         {
             _server.AnswerAsOllama("{\"name\":\"한파의 마도사\",\"element\":\"water\",\"attack\":5,\"hp\":9,\"skill\":{\"damage\":5},"
