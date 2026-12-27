@@ -94,7 +94,7 @@ namespace NovelDuelist.Data
                 throw new AiException($"{target.Provider.Label} 키가 없습니다. 설정에서 넣어 주세요.");
         }
 
-        private Task<JObject> Send(LlmTarget target, HttpRequestMessage request, CancellationToken cancel)
+        private async Task<JObject> Send(LlmTarget target, HttpRequestMessage request, CancellationToken cancel)
         {
             switch (target.Provider.Key)
             {
@@ -111,7 +111,16 @@ namespace NovelDuelist.Data
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", target.ApiKey);
                     break;
             }
-            return AiTransport.SendForJson(_http, request, target.Provider.Label, cancel);
+            try
+            {
+                return await AiTransport.SendForJson(_http, request, target.Provider.Label, cancel);
+            }
+            catch (AiException e) when (target.Provider.IsLocal && e.InnerException is HttpRequestException)
+            {
+                // 🐛 수정: 내 컴퓨터에서 도는 AI인데 네트워크를 확인하라고만 해서, 설치하지 않았거나 꺼져 있다는 것을 알 수 없었다.
+                throw new AiException($"{target.Provider.Label}에 연결하지 못했습니다. 프로그램이 설치되어 켜져 있는지 확인하거나, "
+                    + $"AI 설정에서 다른 제공자를 고르세요. 주소: {target.Url}", 0, e);
+            }
         }
 
         private static JArray Chat(string system, string user) => new JArray(

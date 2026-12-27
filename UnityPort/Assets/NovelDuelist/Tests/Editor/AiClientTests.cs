@@ -110,7 +110,9 @@ namespace NovelDuelist.Tests
             var missing = AskFails(Target(LlmProvider.OpenAi));
             StringAssert.Contains("no such model", missing.Message);
             Assert.AreEqual(404, missing.Status);
-            StringAssert.Contains("연결하지 못했습니다", AskFails(Target(LlmProvider.OpenAi)).Message);
+            StringAssert.Contains("네트워크를 확인", AskFails(Target(LlmProvider.OpenAi)).Message);
+            StringAssert.Contains("켜져 있는지", AskFails(Target(LlmProvider.Ollama)).Message);
+            StringAssert.Contains("켜져 있는지", AskFails(Target(LlmProvider.LmStudio, "m")).Message);
             foreach (var provider in LlmProvider.All)
             {
                 _server.Answer("{}", 401);
