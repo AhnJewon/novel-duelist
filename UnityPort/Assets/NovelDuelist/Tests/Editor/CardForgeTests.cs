@@ -168,6 +168,58 @@ namespace NovelDuelist.Tests
             }
         }
 
+        [Test]
+        public void Body_grows_back_when_an_effect_is_dropped()
+        {
+            var plan = new Card
+            {
+                Name = "시계탑 기사", CardType = CardTypes.Unit, Element = "lightning", Rarity = "rare", Cost = 2, Attack = 10, Defense = 4, Hp = 20,
+                Skill = new Skill { DrawCards = 2, PierceShield = true, StatusEffect = new SkillStatus { Type = "stun", Value = 2, Duration = 1 } },
+            };
+            var notes = new List<string>();
+            var card = CardSettlement.Settle(plan, true, notes);
+            Assert.AreEqual(2, card.Cost);
+            Assert.IsTrue(notes.Any(n => n.StartsWith("예산이 모자라")));
+            Assert.Greater(card.Attack, 1);
+            Assert.Greater(card.Hp, 4);
+            StringAssert.Contains($"→ 공격 {card.Attack}, 방어 {card.Defense}, 체력 {card.Hp}", string.Join("\n", notes));
+        }
+
+        [Test]
+        public void Rule_text_tells_how_long_and_what_is_pierced()
+        {
+            string Text(Skill skill) => CardSettlement.Settle(
+                new Card { CardType = CardTypes.Spell, Rarity = "rare", Cost = 5, Skill = skill }, true).Skill.Description;
+            StringAssert.Contains("3턴간 받는 피해 20% 감소", Text(new Skill { DamageReduction = 20, ReductionTurns = 99 }));
+            StringAssert.Contains("2턴간 받는 피해 20% 감소", Text(new Skill { DamageReduction = 20 }));
+            StringAssert.Contains("다음 본체 타격이 방어막을 무시", Text(new Skill { PierceShield = true }));
+            StringAssert.Contains("피해 · 방어막 관통", Text(new Skill { PierceShield = true, Damage = 12 }));
+        }
+
+        [Test]
+        public void Every_removed_effect_is_reported()
+        {
+            for (int seed = 0; seed < 200; seed++)
+            {
+                var brief = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Unit, Affiliation = Affiliation.None }, false, new Random(seed));
+                var plan = new CardPlan
+                {
+                    Card = new Card
+                    {
+                        Name = "서리 기사", Element = "water", Attack = 10, Defense = 4, Hp = 20,
+                        Skill = new Skill { Damage = 12, Shield = 8, DrawCards = 1, Activated = new Skill { Damage = 5 }, StatusEffect = new SkillStatus { Type = "엉뚱" } },
+                    },
+                };
+                var forged = CardForge.Assemble(plan, brief, NoArchetypes, "custom-1", new Random(seed));
+                string notes = string.Join("\n", forged.Notes);
+                StringAssert.Contains("기동", notes);
+                StringAssert.Contains("엉뚱", notes);
+                var kept = EffectCatalog.AbilitiesIn(forged.Card.Skill).Select(e => e.Key).ToList();
+                foreach (string key in new[] { "damage", "shield", "drawCards" }.Except(kept))
+                    StringAssert.Contains(EffectCatalog.All.First(e => e.Key == key).Label, notes, $"{seed}");
+            }
+        }
+
         private static CardPlan RandomPlan(Random random)
         {
             T Any<T>(params T[] options) => options[random.Next(options.Length)];

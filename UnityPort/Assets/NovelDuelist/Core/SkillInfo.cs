@@ -16,6 +16,9 @@ namespace NovelDuelist.Core
             return IsLight(activated) ? MaxActivatedUses : 1;
         }
 
+        /// <summary>피해 경감이 이어지는 턴 수. 카드에 적혀 있지 않으면 2턴이다.</summary>
+        public static int ReductionTurns(Skill skill) => skill.ReductionTurns > 0 ? skill.ReductionTurns : 2;
+
         private static bool IsLight(Skill s)
         {
             if (ActivationCost.Read(s) != ActivationCostKind.None) return false;

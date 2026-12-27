@@ -132,25 +132,34 @@ namespace NovelDuelist.Core
         {
             var skill = card.Skill?.Clone() ?? new Skill();
             if (card.IsStructure) skill.PassiveEffect = PassiveOf(card, skill, result.Archetype);
-            else skill.PassiveEffect = null;
-            if (!brief.HasActivated) skill.Activated = null;
+            else if (skill.PassiveEffect != null)
+            {
+                skill.PassiveEffect = null;
+                result.Notes.Add("지속 효과는 건축물만 가질 수 있어 뺐습니다.");
+            }
+            if (!brief.HasActivated && skill.Activated != null)
+            {
+                skill.Activated = null;
+                result.Notes.Add("이번 카드에는 기동 효과를 주지 않기로 정해져 뺐습니다.");
+            }
             if (card.CardType == CardTypes.Trap)
             {
                 skill.TrapTrigger = brief.TrapTrigger;
                 skill.Condition = brief.TrapCondition;
             }
-            SettleStatus(skill);
-            KeepRole(skill, brief);
+            SettleStatus(skill, result.Notes);
+            KeepRole(skill, brief, result.Notes);
             return skill;
         }
 
         /// <summary>모르는 상태이상은 떼고, 적지 않은 턴과 수치를 채운다. 성장과 결실은 기생과 공생이 자라서 되는 것이라 직접 걸지 않는다.</summary>
-        private static void SettleStatus(Skill skill)
+        private static void SettleStatus(Skill skill, List<string> notes)
         {
             if (!skill.HasStatus) return;
             var spec = StatusCatalog.Get(skill.StatusEffect.Type);
             if (!StatusCatalog.Castable.Contains(spec))
             {
+                notes.Add($"카드로 걸 수 없는 상태이상이라 뺐습니다: {spec?.Name ?? skill.StatusEffect.Type}");
                 skill.StatusEffect = null;
                 return;
             }
@@ -175,9 +184,11 @@ namespace NovelDuelist.Core
         }
 
         /// <summary>뽑힌 성향에서 벗어난 효과를 뺀다. 놓아두면 거의 모든 카드가 적에게 피해를 주는 카드가 된다.</summary>
-        private static void KeepRole(Skill skill, DesignBrief brief)
+        private static void KeepRole(Skill skill, DesignBrief brief, List<string> notes)
         {
-            foreach (var effect in EffectCatalog.AbilitiesIn(skill).Where(e => !brief.Allows(e)).ToList()) effect.Clear(skill);
+            var offRole = EffectCatalog.AbilitiesIn(skill).Where(e => !brief.Allows(e)).ToList();
+            foreach (var effect in offRole) effect.Clear(skill);
+            if (offRole.Count > 0) notes.Add($"{RoleName(brief.Role)}로 정해져 맞지 않는 효과를 뺐습니다: {string.Join(", ", offRole.Select(e => e.Label))}");
             if (brief.Role == EffectRole.Vanilla)
             {
                 skill.Activated = null;
@@ -190,7 +201,12 @@ namespace NovelDuelist.Core
             if (brief.Role == EffectRole.Defensive) skill.Shield = rules.Shield.Min;
             else if (brief.Role == EffectRole.Utility && RarityRules.Rank(brief.Rarity) >= RarityRules.Rank("rare")) skill.DrawCards = 1;
             else if (brief.Role == EffectRole.Utility) skill.Shield = rules.Shield.Min;
+            if (brief.Role != EffectRole.Defensive && brief.Role != EffectRole.Utility) return;
+            notes.Add($"남은 효과가 없어 대신 넣었습니다: {string.Join(", ", EffectCatalog.AbilitiesIn(skill).Select(e => e.Label))}");
         }
+
+        private static string RoleName(EffectRole role) =>
+            role == EffectRole.Vanilla ? "효과 없는 소환수" : role == EffectRole.Defensive ? "지키는 카드" : "돕는 카드";
 
         private static void NameCard(Card card, ForgeRequest request, Archetype archetype, Random random)
         {

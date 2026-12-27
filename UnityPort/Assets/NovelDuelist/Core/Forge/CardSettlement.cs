@@ -36,6 +36,7 @@ namespace NovelDuelist.Core
             ClampSkill(card, rules);
 
             new BudgetFitter(card, rules, notes).Fit(costLocked);
+            if (notes != null) NoteNumbers(plan, card, notes);
 
             var skill = card.Skill;
             // 🐛 수정: 원본은 효과가 남아 있어도 바닐라 표시를 믿어서, 카드에 효과가 적히지 않았다.
@@ -51,6 +52,33 @@ namespace NovelDuelist.Core
             WriteTexts(card);
             return card;
         }
+
+        /// <summary>줄이거나 늘린 수치를 적는다. 적지 않으면 화면이 AI의 기획을 그대로 썼다고 말한다.</summary>
+        private static void NoteNumbers(Card plan, Card card, List<string> notes)
+        {
+            if (plan.Cost != card.Cost) notes.Add($"마나를 맞췄습니다: {plan.Cost} → {card.Cost}");
+            string before = Body(plan), after = Body(card);
+            if (before != after) notes.Add($"능력치를 등급과 마나에 맞췄습니다: {before} → {after}");
+            if (plan.Skill == null) return;
+
+            foreach (var effect in EffectCatalog.AbilitiesIn(card.Skill).Where(e => e.Read != null && e.IsOn(plan.Skill)))
+            {
+                double was = effect.Read(plan.Skill), now = effect.Read(card.Skill);
+                if (Math.Abs(was - now) > 0.001)
+                    notes.Add($"{effect.Label} 수치를 등급과 마나에 맞췄습니다: {Amount(effect, was)} → {Amount(effect, now)}");
+            }
+            if (!plan.Skill.HasStatus || !card.Skill.HasStatus) return;
+            string planned = Status(plan.Skill.StatusEffect), settled = Status(card.Skill.StatusEffect);
+            if (planned != settled) notes.Add($"상태이상을 등급과 마나에 맞췄습니다: {planned} → {settled}");
+        }
+
+        private static string Body(Card card) =>
+            card.IsUnit ? $"공격 {card.Attack}, 방어 {card.Defense}, 체력 {card.Hp}"
+            : card.IsStructure ? $"방어 {card.Defense}, 내구 {card.Hp}" : "";
+
+        private static string Amount(EffectSpec effect, double value) => effect.IsRatio ? $"{Math.Round(value * 100)}%" : $"{value}";
+
+        private static string Status(SkillStatus status) => $"세기 {status.Value}, {status.Duration}턴";
 
         private static void ClampStats(Card card, RarityRules rules)
         {
@@ -80,6 +108,8 @@ namespace NovelDuelist.Core
             s.DisableStructure = ClampIfAny(s.DisableStructure, 1, BattleRules.StructureCap);
             s.SearchDeck = ClampIfAny(s.SearchDeck, 1, 3);
             s.SummonToken = ClampIfAny(s.SummonToken, 1, 3);
+            // 턴 수에는 값을 매기지 않으므로, 막지 않으면 싼 값에 영영 피해를 줄이는 카드가 된다.
+            if (s.DamageReduction > 0) s.ReductionTurns = new IntRange(1, 3).Clamp(SkillInfo.ReductionTurns(s));
             s.ThornsPercent = s.ThornsPercent > 0 ? Math.Min(0.5, Math.Round(s.ThornsPercent, 2)) : 0;
 
             // 조건 없는 함정은 영영 발동하지 않는다. 반대로 함정이 아닌 카드의 조건은 아무도 읽지 않는다.

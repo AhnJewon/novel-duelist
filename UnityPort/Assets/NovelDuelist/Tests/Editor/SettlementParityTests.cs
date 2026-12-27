@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -21,6 +22,7 @@ namespace NovelDuelist.Tests
         /// <summary>
         /// 웹과 다르게 고친 경우만 빼고 모두 같아야 한다.
         /// 🐛 웹은 할 일이 없는 효과(피해 없는 연타나 치명타, 대상만 "전체"인 스킬)에도 값을 매기고 카드에 남긴다.
+        /// 🐛 웹은 예산이 모자라 효과를 뺀 뒤에도 그 효과에 내준 능력치를 돌려주지 않는다.
         /// </summary>
         [Test]
         public void SettlesLikeWebVersion()
@@ -37,9 +39,15 @@ namespace NovelDuelist.Tests
                     continue;
                 }
                 compared++;
-                var card = CardSettlement.Settle(plan, (bool)recorded["costLocked"]);
+                var notes = new List<string>();
+                var card = CardSettlement.Settle(plan, (bool)recorded["costLocked"], notes);
 
                 string context = recorded.ToString(Newtonsoft.Json.Formatting.None);
+                if (LostEffectToBudget(plan, web, notes))
+                {
+                    Assert.GreaterOrEqual(card.Attack + card.Defense + card.Hp, web.Attack + web.Defense + web.Hp, context);
+                    (web.Attack, web.Defense, web.Hp) = (card.Attack, card.Defense, card.Hp);
+                }
                 Assert.AreEqual(Numbers(web), Numbers(card), context);
                 if (!MislabelsVanilla(web)) Assert.AreEqual(WebText(web), Plain(card.Skill.Description), context);
             }
@@ -66,10 +74,17 @@ namespace NovelDuelist.Tests
         {
             string text = card.Skill.Description.Split(new[] { " ⚡ 기동(" }, StringSplitOptions.None)[0];
             foreach (string icon in new[] { "🔥 ", "💧 ", "⚡ ", "✨ ", "🌑 ", "🌿 " }) text = text.Replace(icon, "");
+            // 🐛 웹은 피해 경감의 턴 수를 적지 않고, 피해가 없는 관통도 "방어막 관통"이라고만 적는다.
+            if (card.Skill.DamageReduction > 0)
+                text = text.Replace($"받는 피해 {card.Skill.DamageReduction}% 감소", $"{SkillInfo.ReductionTurns(card.Skill)}턴간 받는 피해 {card.Skill.DamageReduction}% 감소");
+            if (card.Skill.PierceShield && card.Skill.Damage <= 0) text = text.Replace("방어막 관통", "다음 본체 타격이 방어막을 무시");
             return Plain(text);
         }
 
         private static string Plain(string text) => Regex.Replace(text, @"\](\(으\)로|으로|로) ", "]로 ");
+
+        private static bool LostEffectToBudget(Card plan, Card web, List<string> notes) =>
+            notes.Any(n => n.StartsWith("예산이 모자라")) && EffectCatalog.AbilitiesIn(web.Skill).Count() < EffectCatalog.AbilitiesIn(plan.Skill).Count();
 
         private static bool HasIdleEffect(Skill skill, int damage) =>
             skill != null && damage <= 0 && IdleWithoutDamage.Any(e => e.IsOn(skill));

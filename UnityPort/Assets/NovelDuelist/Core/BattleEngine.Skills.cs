@@ -336,8 +336,8 @@ namespace NovelDuelist.Core
             if (skill.DamageReduction > 0)
             {
                 buffs.DamageReduction = skill.DamageReduction;
-                buffs.DamageReductionTurns = skill.ReductionTurns > 0 ? skill.ReductionTurns : 2;
-                Write(LogKind.Buff, $"{who} 받는 피해 {skill.DamageReduction}% 감소");
+                buffs.DamageReductionTurns = SkillInfo.ReductionTurns(skill);
+                Write(LogKind.Buff, $"{who} {buffs.DamageReductionTurns}턴간 받는 피해 {skill.DamageReduction}% 감소");
             }
             if (skill.ThornsPercent > 0)
             {

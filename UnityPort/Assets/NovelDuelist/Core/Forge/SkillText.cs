@@ -38,7 +38,8 @@ namespace NovelDuelist.Core
                 yield return s.MultiHit > 1
                     ? $"{target}에게 {s.Damage}씩 {s.MultiHit}연타(총 {s.Damage * s.MultiHit}) 피해"
                     : $"{target}에게 {s.Damage} 피해";
-            if (s.PierceShield) yield return "방어막 관통";
+            // 🐛 수정: 원본은 피해가 없는 카드에도 "방어막 관통"이라고만 적어서, 무엇이 관통하는지 알 수 없었다.
+            if (s.PierceShield) yield return s.Damage > 0 ? "방어막 관통" : "다음 본체 타격이 방어막을 무시";
             if (s.CritChance > 0) yield return $"{Percent(s.CritChance)}% 확률로 치명타 {Multiplier(s.CritMultiplier)}배";
             if (s.LifestealPercent > 0) yield return $"가한 피해의 {Percent(s.LifestealPercent)}%를 본체 체력으로 흡혈";
             if (s.ThornsPercent > 0) yield return $"{BattleRules.ThornsTurns}턴간 받은 피해의 {Percent(s.ThornsPercent)}%를 공격자에게 반사";
@@ -46,7 +47,8 @@ namespace NovelDuelist.Core
                 yield return $"상대 체력 {Percent(s.ExecuteThreshold)}% 이하면 처형({BattleRules.ExecuteMult}배)";
             if (s.Shield > 0) yield return $"본체 방어막 +{s.Shield}";
             if (s.Heal > 0) yield return $"{HealTarget(s, target)} {s.Heal} 회복";
-            if (s.DamageReduction > 0) yield return $"받는 피해 {s.DamageReduction}% 감소";
+            // 🐛 수정: 원본은 턴 수를 적지 않아 계속 줄어드는 것으로 읽혔다.
+            if (s.DamageReduction > 0) yield return $"{SkillInfo.ReductionTurns(s)}턴간 받는 피해 {s.DamageReduction}% 감소";
             if (s.AttackDown > 0) yield return $"{target}의 공격력 -{s.AttackDown}";
             if (s.Silence) yield return $"{target}의 효과 무효화";
             if (s.MaxHpGain > 0) yield return $"본체 최대 체력 +{s.MaxHpGain}";
