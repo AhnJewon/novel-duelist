@@ -130,7 +130,7 @@
                     <ui:TextField name="novelAiModel" label="모델" class="field" />
                     <ui:VisualElement name="artOptions" class="filters" />
                     <ui:TextField name="artists" label="작가 (쉼표로 구분. 한 장에 한 명만 씁니다)" class="field" />
-                    <ui:TextField name="helperUrl" label="TIPO와 bge-m3 주소" class="field" />
+                    <ui:TextField name="tipoUrl" label="TIPO 주소" class="field" />
                     <ui:Label name="settingsWarning" class="import__text" />
                     <ui:Label name="settingsMessage" class="import__text" />
                     <ui:VisualElement class="deck__actions">

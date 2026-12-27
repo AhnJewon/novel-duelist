@@ -84,7 +84,7 @@ namespace NovelDuelist.Data
             return items.Select(m => (string)m["id"] ?? (string)m["name"]).Where(n => !string.IsNullOrEmpty(n))
                 .Select(n => n.StartsWith("models/", StringComparison.Ordinal) ? n.Substring("models/".Length) : n)
                 // LM Studio는 글을 쓰지 못하는 임베딩 모델도 함께 알려 준다.
-                .Where(n => !n.StartsWith("text-embedding-", StringComparison.Ordinal) && !HelperModels.IsHelper(n))
+                .Where(n => !n.StartsWith("text-embedding-", StringComparison.Ordinal) && !TipoClient.IsHelper(n))
                 .OrderBy(n => n, StringComparer.Ordinal).ToList();
         }
 

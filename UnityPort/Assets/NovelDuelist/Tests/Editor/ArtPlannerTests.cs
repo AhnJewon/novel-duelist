@@ -9,9 +9,9 @@ using NUnit.Framework;
 
 namespace NovelDuelist.Tests
 {
-    public class HelperModelTests
+    public class ArtPlannerTests
     {
-        private const string Models = "{\"data\":[{\"id\":\"gemma\"},{\"id\":\"tipo\"},{\"id\":\"bge-m3\"}]}";
+        private const string Models = "{\"data\":[{\"id\":\"gemma\"},{\"id\":\"tipo\"}]}";
         private FakeAiServer _server;
 
         [SetUp]
@@ -58,7 +58,7 @@ namespace NovelDuelist.Tests
         public void Without_tipo_the_fixed_tags_still_make_a_picture(string models)
         {
             if (models != null) _server.Answer(models);
-            var draft = Write(new AiSettings { HelperUrl = "http://127.0.0.1:9000/v1/" });
+            var draft = Write(new AiSettings { TipoUrl = "http://127.0.0.1:9000/v1/" });
             Assert.IsNotEmpty(draft.Problem);
             StringAssert.Contains("lighthouse", draft.Prompt);
             StringAssert.DoesNotContain("artist:", draft.Prompt);
@@ -81,29 +81,6 @@ namespace NovelDuelist.Tests
         private static Archetype Group(string id, string name, string element) =>
             new Archetype { Id = id, Name = name, Keyword = name.Split(' ')[0], Element = element, Elements = new List<string> { element } };
 
-        private Archetype FindSimilar(params Archetype[] archetypes) => new HelperModels(new HttpClient(_server))
-            .FindSimilar(null, Group(null, "한파의 마도회", "water"), "water", archetypes, CancellationToken.None).GetAwaiter().GetResult();
-
-        // 두 번째 벡터가 첫 벡터와 이루는 코사인이 곧 유사도다.
-        [TestCase(0.75, "frost")]
-        [TestCase(0.70, null)]
-        public void Similar_archetypes_of_the_same_element_are_one(double similarity, string expected)
-        {
-            string near = FormattableString.Invariant($"[{similarity},{Math.Sqrt(1 - similarity * similarity)}]");
-            _server.Answer(Models).Answer("{\"data\":[{\"index\":2,\"embedding\":" + near + "},{\"index\":0,\"embedding\":[1,0]},{\"index\":1,\"embedding\":[0,1]}]}");
-            var found = FindSimilar(Group("fire", "화염 마도회", "fire"), Group("sea", "심해의 수호자", "water"), Group("frost", "서리 마법결사", "water"));
-            Assert.AreEqual(expected, found?.Id);
-            Assert.AreEqual(3, _server.LastBody["input"].Count());
-            StringAssert.DoesNotContain("화염", _server.Bodies.Last());
-        }
-
-        [Test]
-        public void Nothing_is_asked_when_no_archetype_shares_the_element()
-        {
-            Assert.IsNull(FindSimilar(Group("fire", "화염 마도회", "fire")));
-            Assert.IsEmpty(_server.Requests);
-        }
-
         [Test]
         public void Planner_itself_can_name_the_archetype_that_is_the_same()
         {
@@ -115,23 +92,9 @@ namespace NovelDuelist.Tests
                 .Forge(new ForgeRequest { Affiliation = Affiliation.New, CardType = CardTypes.Unit, Element = "water" }, settings,
                     new[] { Group("frost", "서리 마법결사", "water"), Group("fire", "화염 마도회", "fire") }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
             Assert.AreEqual("frost", forged.Archetype.Id);
+            Assert.IsTrue(forged.Notes.Any(n => n.Contains("한파의 마도회") && n.Contains("서리 마법결사")));
             StringAssert.Contains("frost: 서리 마법결사", _server.Bodies[0]);
             StringAssert.DoesNotContain("화염 마도회", _server.Bodies[0]);
-        }
-
-        [Test]
-        public void New_archetype_joins_the_similar_one_and_says_so()
-        {
-            _server.AnswerAsOllama("{\"name\":\"한파의 마도사\",\"element\":\"water\",\"attack\":5,\"hp\":9,\"skill\":{\"damage\":5},"
-                    + "\"archetype\":{\"name\":\"한파의 마도회\",\"keyword\":\"한파\"}}")
-                .Answer(Models).Answer("{\"data\":[{\"index\":0,\"embedding\":[1,0]},{\"index\":1,\"embedding\":[1,0.1]}]}");
-            var request = new ForgeRequest { Affiliation = Affiliation.New, CardType = CardTypes.Unit, Element = "water" };
-            var forged = new CardPlanner(new HttpClient(_server), new Random(1))
-                .Forge(request, new AiSettings(), new[] { Group("frost", "서리 마법결사", "water") }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
-            Assert.AreEqual("frost", forged.Archetype.Id, string.Join(" ", forged.Notes));
-            Assert.IsFalse(forged.IsNewArchetype);
-            Assert.AreEqual("frost", forged.Card.ThemeId);
-            Assert.IsTrue(forged.Notes.Any(n => n.Contains("한파의 마도회") && n.Contains("서리 마법결사")));
         }
     }
 }

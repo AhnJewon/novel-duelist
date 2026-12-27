@@ -12,13 +12,11 @@ namespace NovelDuelist.Data
     public sealed class CardPlanner
     {
         private readonly LlmClient _llm;
-        private readonly HelperModels _helpers;
         private readonly Random _random;
 
         public CardPlanner(HttpClient http, Random random = null)
         {
             _llm = new LlmClient(http);
-            _helpers = new HelperModels(http);
             _random = random ?? new Random();
         }
 
@@ -41,27 +39,8 @@ namespace NovelDuelist.Data
                 plan = await Revise(plan, problems, target, system, user, brief, cancel);
             }
             if (plan == null) throw new AiException("AI의 답에서 카드를 읽지 못했습니다. 다시 해 보거나 더 큰 모델을 써 보세요.");
-            var similar = await FindSimilar(plan, request, settings, archetypes, cancel);
+            var similar = archetypes.FirstOrDefault(a => a.Id == plan.SameAs);
             return CardForge.Assemble(plan, brief, archetypes, $"custom-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}", _random, similar);
-        }
-
-        /// <summary>새 카드군이 이름만 다르고 뜻은 같은 것인지 본다. 비슷한 카드군이 불어나면 연계할 카드가 모이지 않는다.</summary>
-        private async Task<Archetype> FindSimilar(CardPlan plan, ForgeRequest request, AiSettings settings, IReadOnlyList<Archetype> archetypes,
-            CancellationToken cancel)
-        {
-            if (request.Affiliation != Affiliation.New || plan.NewArchetype == null || ArchetypeFactory.FindSame(plan.NewArchetype, archetypes) != null)
-                return null;
-            var same = archetypes.FirstOrDefault(a => a.Id == plan.SameAs);
-            if (same != null) return same;
-            try
-            {
-                return await _helpers.FindSimilar(settings.HelperUrl, plan.NewArchetype, request.Element ?? plan.Card.Element, archetypes, cancel);
-            }
-            catch (AiException)
-            {
-                // bge-m3가 없으면 이름과 키워드만으로 견준다.
-                return null;
-            }
         }
 
         /// <summary>한 번만 다시 묻고 둘 가운데 나은 것을 쓴다. 두 번째 답이 늘 더 좋지는 않다.</summary>

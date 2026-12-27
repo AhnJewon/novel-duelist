@@ -28,7 +28,7 @@ namespace NovelDuelist.UI
         private readonly TextField _novelAiKey;
         private readonly TextField _novelAiModel;
         private readonly TextField _artists;
-        private readonly TextField _helperUrl;
+        private readonly TextField _tipoUrl;
         private readonly Button _listButton;
         private readonly Label _message;
         private Choice<string> _provider;
@@ -55,7 +55,7 @@ namespace NovelDuelist.UI
             _novelAiKey = root.Q<TextField>("novelAiKey");
             _novelAiModel = root.Q<TextField>("novelAiModel");
             _artists = root.Q<TextField>("artists");
-            _helperUrl = root.Q<TextField>("helperUrl");
+            _tipoUrl = root.Q<TextField>("tipoUrl");
             _listButton = root.Q<Button>("listModelsButton");
             _message = root.Q<Label>("settingsMessage");
             _key.isPasswordField = _novelAiKey.isPasswordField = true;
@@ -89,7 +89,7 @@ namespace NovelDuelist.UI
             _artStyle.RegisterValueChangedCallback(_ => ShowArtists());
             _artOptions.Add(_artStyle);
             _artists.value = _draft.Artists ?? "";
-            _helperUrl.value = _draft.HelperUrl ?? HelperModels.DefaultUrl;
+            _tipoUrl.value = _draft.TipoUrl ?? TipoClient.DefaultUrl;
             ShowArtists();
             _novelAiKey.value = _draft.NovelAiKey ?? "";
             _novelAiModel.value = _draft.NovelAiModel ?? "";
@@ -186,8 +186,8 @@ namespace NovelDuelist.UI
             _draft.ArtSize = _artSize.Selected;
             _draft.ArtStyle = _artStyle.Selected;
             _draft.Artists = _artists.value.Trim();
-            string helper = _helperUrl.value.Trim().TrimEnd('/');
-            _draft.HelperUrl = helper.Length == 0 || helper == HelperModels.DefaultUrl ? null : helper;
+            string tipo = _tipoUrl.value.Trim().TrimEnd('/');
+            _draft.TipoUrl = tipo.Length == 0 || tipo == TipoClient.DefaultUrl ? null : tipo;
             Current = _draft;
             try
             {

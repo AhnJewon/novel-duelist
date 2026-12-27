@@ -10,12 +10,12 @@ namespace NovelDuelist.Data
     /// <summary>기획이 끝난 카드의 그림 프롬프트를 짓는다. TIPO가 없으면 정해 둔 태그만으로 짓는다.</summary>
     public sealed class ArtPlanner
     {
-        private readonly HelperModels _helpers;
+        private readonly TipoClient _tipo;
         private readonly Random _random;
 
         public ArtPlanner(HttpClient http, Random random)
         {
-            _helpers = new HelperModels(http);
+            _tipo = new TipoClient(http);
             _random = random;
         }
 
@@ -31,11 +31,11 @@ namespace NovelDuelist.Data
         public async Task<Draft> Write(ForgedCard forged, string concept, AiSettings settings, ForgeFlavor flavor, CancellationToken cancel)
         {
             var scenery = ArtPrompt.Scenery(forged, flavor, _random);
-            var ideas = new HelperModels.TagIdeas { Tags = new List<string>() };
+            var ideas = new TipoClient.TagIdeas { Tags = new List<string>() };
             string problem = null;
             try
             {
-                ideas = await _helpers.SuggestTags(settings.HelperUrl, scenery, concept, flavor.TagRating, settings.ArtStyle == ArtStyle.ByTagModel, cancel);
+                ideas = await _tipo.SuggestTags(settings.TipoUrl, scenery, concept, flavor.TagRating, settings.ArtStyle == ArtStyle.ByTagModel, cancel);
             }
             catch (AiException e)
             {

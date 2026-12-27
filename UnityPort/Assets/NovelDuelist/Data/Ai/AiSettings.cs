@@ -75,8 +75,8 @@ namespace NovelDuelist.Data
         /// <summary>직접 적은 작가. 쉼표로 나눈다.</summary>
         public string Artists;
 
-        /// <summary>TIPO와 bge-m3가 있는 서버. 비어 있으면 기본 주소를 쓴다.</summary>
-        public string HelperUrl;
+        /// <summary>TIPO가 있는 서버. 비어 있으면 기본 주소를 쓴다.</summary>
+        public string TipoUrl;
 
         [JsonIgnore]
         public LlmAccount Account
