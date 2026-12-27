@@ -59,6 +59,7 @@ namespace NovelDuelist.Data
         public async Task<LlmAnswer> Ask(LlmTarget target, string system, string user, CancellationToken cancel)
         {
             RequireKey(target);
+            if (string.IsNullOrEmpty(target.Model)) throw new AiException($"{target.Provider.Label}에서 쓸 모델을 AI 설정에서 골라 주세요.");
             LlmAnswer answer;
             switch (target.Provider.Key)
             {
@@ -67,7 +68,9 @@ namespace NovelDuelist.Data
                 case LlmProvider.Gemini: answer = await AskGemini(target, system, user, cancel); break;
                 default: answer = await AskOpenAi(target, system, user, cancel); break;
             }
-            if (string.IsNullOrWhiteSpace(answer.Text)) throw new AiException($"{target.Provider.Label}가 빈 답을 보냈습니다.");
+            if (string.IsNullOrWhiteSpace(answer.Text))
+                throw new AiException($"{target.Provider.Label}가 빈 답을 보냈습니다."
+                    + (answer.Truncated ? " 답을 쓰기 전에 길이가 다 찼습니다. 컨텍스트 길이를 늘리거나 생각을 끈 모델을 써 보세요." : ""));
             return answer;
         }
 
@@ -80,6 +83,8 @@ namespace NovelDuelist.Data
             var items = (json["models"] ?? json["data"]) as JArray ?? new JArray();
             return items.Select(m => (string)m["id"] ?? (string)m["name"]).Where(n => !string.IsNullOrEmpty(n))
                 .Select(n => n.StartsWith("models/", StringComparison.Ordinal) ? n.Substring("models/".Length) : n)
+                // LM Studio는 글을 쓰지 못하는 임베딩 모델도 함께 알려 준다.
+                .Where(n => !n.StartsWith("text-embedding-", StringComparison.Ordinal))
                 .OrderBy(n => n, StringComparer.Ordinal).ToList();
         }
 
@@ -89,7 +94,7 @@ namespace NovelDuelist.Data
                 throw new AiException($"{target.Provider.Label} 키가 없습니다. 설정에서 넣어 주세요.");
         }
 
-        private Task<JObject> Send(LlmTarget target, HttpRequestMessage request, CancellationToken cancel)
+        private async Task<JObject> Send(LlmTarget target, HttpRequestMessage request, CancellationToken cancel)
         {
             switch (target.Provider.Key)
             {
@@ -101,11 +106,21 @@ namespace NovelDuelist.Data
                     request.Headers.TryAddWithoutValidation("x-api-key", target.ApiKey);
                     request.Headers.Add("anthropic-version", "2026-10-21");
                     break;
+                case string _ when target.Provider.IsLocal && string.IsNullOrEmpty(target.ApiKey): break;
                 default:
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", target.ApiKey);
                     break;
             }
-            return AiTransport.SendForJson(_http, request, target.Provider.Label, cancel);
+            try
+            {
+                return await AiTransport.SendForJson(_http, request, target.Provider.Label, cancel);
+            }
+            catch (AiException e) when (target.Provider.IsLocal && e.InnerException is HttpRequestException)
+            {
+                // 🐛 수정: 내 컴퓨터에서 도는 AI인데 네트워크를 확인하라고만 해서, 설치하지 않았거나 꺼져 있다는 것을 알 수 없었다.
+                throw new AiException($"{target.Provider.Label}에 연결하지 못했습니다. 프로그램이 설치되어 켜져 있는지 확인하거나, "
+                    + $"AI 설정에서 다른 제공자를 고르세요. 주소: {target.Url}", 0, e);
+            }
         }
 
         private static JArray Chat(string system, string user) => new JArray(
@@ -149,8 +164,11 @@ namespace NovelDuelist.Data
             {
                 ["model"] = target.Model,
                 ["messages"] = Chat(system, user),
-                ["response_format"] = new JObject { ["type"] = "json_object" },
             };
+            // LM Studio 문서에는 json_schema만 있고 json_object가 없다. 지시문이 JSON을 요구하므로 형식을 강제하지 않는다.
+            if (target.Provider.Key != LlmProvider.LmStudio) body["response_format"] = new JObject { ["type"] = "json_object" };
+            // Ollama에서처럼 생각을 끈다. 내 컴퓨터에서는 생각이 카드보다 길어지면 그만큼 기다려야 한다.
+            if (target.Provider.Key == LlmProvider.LlamaCpp) body["chat_template_kwargs"] = new JObject { ["enable_thinking"] = false };
             var json = await Send(target, AiTransport.Post(target.Url + "/chat/completions", body), cancel);
             RefuseIf(!string.IsNullOrEmpty((string)json.SelectToken("choices[0].message.refusal")), target);
             string reason = (string)json.SelectToken("choices[0].finish_reason");

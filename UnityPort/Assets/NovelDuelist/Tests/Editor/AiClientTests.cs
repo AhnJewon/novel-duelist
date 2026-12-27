@@ -59,6 +59,39 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
+        public void LmStudio_needs_a_chosen_model_but_no_key()
+        {
+            var settings = new AiSettings { Provider = LlmProvider.LmStudio };
+            StringAssert.Contains("골라 주세요", AskFails(settings.Target()).Message);
+            Assert.IsEmpty(_server.Requests);
+
+            settings.Account.Model = "qwen/qwen3.5-4b";
+            _server.Answer("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\",\"reasoning_content\":\"음\"}}]}");
+            Assert.AreEqual("{}", Ask(settings.Target()).Text);
+            Assert.AreEqual("http://127.0.0.1:1234/v1/chat/completions", _server.LastRequest.RequestUri.ToString());
+            Assert.IsNull(_server.LastRequest.Headers.Authorization);
+            Assert.IsNull(_server.LastBody["response_format"]);
+
+            _server.Answer("{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"\"}}]}");
+            StringAssert.Contains("컨텍스트", AskFails(Target(LlmProvider.LmStudio, "m")).Message);
+            Assert.AreEqual("Bearer " + Key, _server.LastRequest.Headers.Authorization.ToString());
+        }
+
+        [Test]
+        public void LlamaCpp_asks_for_json_without_thinking()
+        {
+            _server.Answer("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\"}}]}");
+            var settings = new AiSettings { Provider = LlmProvider.LlamaCpp };
+            settings.Account.Model = "gemma-4-31B-it-Q4_K_M.gguf";
+            Assert.IsTrue(settings.Target().IsLarge);
+            Assert.AreEqual("{}", Ask(settings.Target()).Text);
+            Assert.AreEqual("http://127.0.0.1:8080/v1/chat/completions", _server.LastRequest.RequestUri.ToString());
+            Assert.IsNull(_server.LastRequest.Headers.Authorization);
+            Assert.AreEqual("json_object", (string)_server.LastBody.SelectToken("response_format.type"));
+            Assert.AreEqual(false, (bool)_server.LastBody.SelectToken("chat_template_kwargs.enable_thinking"));
+        }
+
+        [Test]
         public void Gemini_answers_leave_out_the_thoughts()
         {
             _server.Answer("{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"음\",\"thought\":true},{\"text\":\"{}\"}]}}]}");
@@ -91,11 +124,13 @@ namespace NovelDuelist.Tests
             var missing = AskFails(Target(LlmProvider.OpenAi));
             StringAssert.Contains("no such model", missing.Message);
             Assert.AreEqual(404, missing.Status);
-            StringAssert.Contains("연결하지 못했습니다", AskFails(Target(LlmProvider.OpenAi)).Message);
+            StringAssert.Contains("네트워크를 확인", AskFails(Target(LlmProvider.OpenAi)).Message);
+            StringAssert.Contains("켜져 있는지", AskFails(Target(LlmProvider.Ollama)).Message);
+            StringAssert.Contains("켜져 있는지", AskFails(Target(LlmProvider.LmStudio, "m")).Message);
             foreach (var provider in LlmProvider.All)
             {
                 _server.Answer("{}", 401);
-                StringAssert.DoesNotContain(Key, AskFails(Target(provider.Key)).ToString());
+                StringAssert.DoesNotContain(Key, AskFails(Target(provider.Key, "m")).ToString());
                 StringAssert.DoesNotContain(Key, _server.LastRequest.RequestUri.ToString());
             }
         }
@@ -114,6 +149,14 @@ namespace NovelDuelist.Tests
             _server.Answer("{\"models\":[{\"name\":\"models/b\"},{\"name\":\"models/a\"}]}");
             var models = new LlmClient(new HttpClient(_server)).ListModels(Target(LlmProvider.Gemini), CancellationToken.None).GetAwaiter().GetResult();
             CollectionAssert.AreEqual(new[] { "a", "b" }, models);
+        }
+
+        [Test]
+        public void Model_lists_leave_out_embedding_models()
+        {
+            _server.Answer("{\"data\":[{\"id\":\"text-embedding-nomic\"},{\"id\":\"qwen/qwen3.5-4b\"}]}");
+            var models = new LlmClient(new HttpClient(_server)).ListModels(Target(LlmProvider.LmStudio), CancellationToken.None).GetAwaiter().GetResult();
+            CollectionAssert.AreEqual(new[] { "qwen/qwen3.5-4b" }, models);
         }
 
         [TestCase(LlmProvider.Ollama, "qwen3.5:4b", false)]
