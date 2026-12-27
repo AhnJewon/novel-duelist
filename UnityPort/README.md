@@ -44,11 +44,14 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 - LM Studio는 로컬 서버를 켜고 모델의 컨텍스트 길이를 16384 이상으로 올린 뒤, `AI 설정`에서 모델을 불러와 고른다.
 - 요금이 드는 요청은 버튼을 눌렀을 때만 나간다. 기획은 답이 규칙에 어긋나면 한 번 더 묻는다.
 - 키는 저장 폴더의 `ai-settings.json`에 암호 없이 저장된다. 이 파일을 남에게 주거나 저장소에 올리지 않는다.
+- 새 카드군을 만들 때는 이미 있는 카드군과 사실상 같은지도 AI가 함께 판단한다. 같으면 새로 만들지 않고 거기에 넣는다. 작은 모델에는 묻지 않고 이름과 키워드만 견준다.
 - 규칙에 맞추느라 빼거나 고친 것은 기획 결과 아래에 모두 나온다.
 - AI가 쓴 효과 설명은 쓰지 않는다. 규칙 텍스트는 실제 수치에서 `SkillText`가 만든다.
 
 순서는 `DesignBrief`(추첨) → `ForgePrompt`(지시문) → `LlmClient` → `PlanReader` → `PlanReview`(검토) → `CardForge`(조립과 정산)이고, `CardPlanner`가 이것을 잇는다.
 테스트는 가짜 서버(`FakeAiServer`)만 부른다.
+
+웹의 연성소에 있지만 여기 없는 것: 카드팩, 보스 연성, Vertex 인증, 자연어 태그 사전, 레퍼런스 그림, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 진화와 합체 연결, 미구현 효과 장부.
 
 ### 그림 프롬프트
 
@@ -60,25 +63,16 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 - **작가 직접 적기**: 적은 작가 가운데 한 명을 쓴다.
 - **화풍 무작위**, 또는 유화나 수채화 같은 화풍 하나.
 
-### 작은 도우미 모델
+### TIPO
 
-둘 다 내 컴퓨터에서 돌고, 없어도 게임은 돌아간다.
+TIPO-500M은 그림 태그와 작가를 더하는 작은 모델이다. 내 컴퓨터에서 돌고, 없으면 정해 둔 태그만으로 그린다.
 
-- **TIPO-500M**: 그림 태그와 작가를 더한다. 없으면 정해 둔 태그만으로 그린다.
-- **bge-m3**: AI가 제안한 새 카드군이 이미 있는 것과 뜻이 비슷한지 본다. 없으면 이름과 키워드만 견준다.
-
-llama.cpp의 `models.ini`에 이름을 `tipo`와 `bge-m3`로 적고 `llama-server --models-preset models.ini --models-max 3 --port 8080`으로 켜면 기획 모델과 함께 한 주소에서 답한다. 다른 주소에 두었으면 `AI 설정`의 `TIPO와 bge-m3 주소`를 고친다.
+llama.cpp의 `models.ini`에 이름을 `tipo`로 적고 `llama-server --models-preset models.ini --models-max 2 --port 8080`으로 켜면 기획 모델과 함께 한 주소에서 답한다. 다른 주소에 두었으면 `AI 설정`의 `TIPO 주소`를 고친다.
 
 ```ini
 [tipo]
 model = 모델폴더/TIPO-500M.Q8_0.gguf
-
-[bge-m3]
-model = 모델폴더/bge-m3-q8_0.gguf
-embeddings = true
 ```
-
-웹의 연성소에 있지만 여기 없는 것: 카드팩, 보스 연성, Vertex 인증, 자연어 태그 사전, 레퍼런스 그림, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 진화와 합체 연결, 미구현 효과 장부.
 
 ## 사람과 대전
 
