@@ -10,11 +10,22 @@ namespace NovelDuelist.Core
     /// </summary>
     public static class CardForge
     {
+        /// <summary>마릿수나 장수로 값을 매기는 효과</summary>
+        private static readonly HashSet<string> Counted = new HashSet<string>
+        {
+            "destroy", "transform", "evolve", "elementShift", "destroyStructure", "disableStructure", "searchDeck", "summonToken",
+        };
+
         /// <param name="id">카드의 id. 새 카드군의 id도 여기서 만든다.</param>
-        public static ForgedCard Assemble(CardPlan plan, DesignBrief brief, IReadOnlyList<Archetype> archetypes, string id, Random random)
+        /// <param name="similar">AI가 제안한 새 카드군과 뜻이 거의 같은 카드군. 이름만 견주어서는 찾지 못한다.</param>
+        public static ForgedCard Assemble(CardPlan plan, DesignBrief brief, IReadOnlyList<Archetype> archetypes, string id, Random random,
+            Archetype similar = null)
         {
             var request = brief.Request;
-            var result = new ForgedCard { ArtSeeds = plan.ArtSeeds, Subjects = brief.Subjects };
+            var result = new ForgedCard
+            {
+                ArtSeeds = plan.ArtSeeds, ArtPlace = plan.ArtPlace, ArtPose = plan.ArtPose, Subjects = brief.Subjects,
+            };
             var card = plan.Card.Clone();
             card.Id = id;
             card.CardType = brief.CardType;
@@ -26,7 +37,7 @@ namespace NovelDuelist.Core
             card.HostImmune = false;
             card.Element = request.Element ?? (Elements.IsKnown(card.Element) ? card.Element : Elements.All[random.Next(Elements.All.Length)]);
 
-            Join(result, card, plan, brief, archetypes);
+            Join(result, card, plan, brief, archetypes, similar);
             KeepElementInArchetype(card, result);
             SetRaces(card, brief, result.Archetype);
             card.Skill = ShapeSkill(card, brief, result);
@@ -52,6 +63,11 @@ namespace NovelDuelist.Core
 
             var own = new List<string>();
             var settled = CardSettlement.Settle(plan, costLocked: true, own);
+            // 🐛 수정: 원본은 "3체 파괴"를 1체로 줄여 보지 않고 정해 둔 마나를 올렸다. 정산은 원본과 같아야 하므로 여기서 줄인다.
+            if (!Fits(settled) && ShrinkCounts(plan.Skill)) settled = CardSettlement.Settle(plan, costLocked: true, own = new List<string>
+            {
+                "예산이 모자라 한 번에 고르는 수를 1로 줄였습니다.",
+            });
             if (!Fits(settled) && plan.Skill.Activated != null)
             {
                 plan.Skill.Activated = null;
@@ -68,7 +84,16 @@ namespace NovelDuelist.Core
             return settled;
         }
 
-        private static void Join(ForgedCard result, Card card, CardPlan plan, DesignBrief brief, IReadOnlyList<Archetype> archetypes)
+        /// <returns>하나라도 줄였으면 true.</returns>
+        private static bool ShrinkCounts(Skill skill)
+        {
+            var counted = EffectCatalog.AbilitiesIn(skill).Where(e => Counted.Contains(e.Key) && e.Read(skill) > 1).ToList();
+            foreach (var effect in counted) effect.Write(skill, 1);
+            return counted.Count > 0;
+        }
+
+        private static void Join(ForgedCard result, Card card, CardPlan plan, DesignBrief brief, IReadOnlyList<Archetype> archetypes,
+            Archetype similar)
         {
             var request = brief.Request;
             switch (request.Affiliation)
@@ -80,7 +105,7 @@ namespace NovelDuelist.Core
                     result.Archetype = archetypes.FirstOrDefault(a => a.Id == card.ThemeId);
                     break;
                 case Affiliation.New:
-                    FoundArchetype(result, card, plan.NewArchetype, brief, archetypes);
+                    FoundArchetype(result, card, plan.NewArchetype, brief, archetypes, similar);
                     break;
             }
             card.ThemeId = result.Archetype?.Id;
@@ -88,7 +113,8 @@ namespace NovelDuelist.Core
             card.ThemeKeyword = result.Archetype?.Keyword;
         }
 
-        private static void FoundArchetype(ForgedCard result, Card card, Archetype draft, DesignBrief brief, IReadOnlyList<Archetype> archetypes)
+        private static void FoundArchetype(ForgedCard result, Card card, Archetype draft, DesignBrief brief, IReadOnlyList<Archetype> archetypes,
+            Archetype similar)
         {
             if (draft == null)
             {
@@ -99,6 +125,12 @@ namespace NovelDuelist.Core
             if (result.Archetype != null)
             {
                 result.Notes.Add($"같은 카드군이 이미 있어 거기에 넣었습니다: [{result.Archetype.Name}]");
+                return;
+            }
+            if (similar != null)
+            {
+                result.Archetype = similar;
+                result.Notes.Add($"뜻이 비슷한 카드군이 이미 있어 거기에 넣었습니다: [{draft.Name}] → [{similar.Name}]");
                 return;
             }
             result.Archetype = ArchetypeFactory.Create(draft, $"theme-{card.Id}", card.Element, brief.NewElementCount, result.Notes);

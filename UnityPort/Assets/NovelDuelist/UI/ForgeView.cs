@@ -27,6 +27,7 @@ namespace NovelDuelist.UI
         private readonly CollectionStore _store;
         private readonly HttpClient _http;
         private readonly CardPlanner _planner;
+        private readonly ArtPlanner _artPlanner;
         private readonly NovelAiClient _novelAi;
         private readonly AiSettingsPanel _settingsPanel;
         private readonly System.Random _random = new System.Random();
@@ -44,6 +45,7 @@ namespace NovelDuelist.UI
         private readonly VisualElement _cardSlot;
         private readonly Label _notes;
         private readonly TextField _artPrompt;
+        private readonly Button _rewriteButton;
         private readonly Button _drawButton;
         private readonly Label _drawCost;
         private readonly Toggle _toDeck;
@@ -56,6 +58,8 @@ namespace NovelDuelist.UI
         private Choice<(Affiliation Kind, Archetype Archetype)> _affiliation;
 
         private ForgedCard _forged;
+        private string _forgedConcept;
+        private string _artNegative;
         private byte[] _art;
         private Texture2D _artTexture;
         private CancellationTokenSource _work;
@@ -68,6 +72,7 @@ namespace NovelDuelist.UI
             _http = handler == null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
             _http.Timeout = Timeout;
             _planner = new CardPlanner(_http, _random);
+            _artPlanner = new ArtPlanner(_http, _random);
             _novelAi = new NovelAiClient(_http);
             _settingsPanel = new AiSettingsPanel(root.Q("settingsPanel"), settings, new LlmClient(_http), ShowCosts);
             _detail = new CardDetail(root.Q("forgeDetail"));
@@ -83,6 +88,7 @@ namespace NovelDuelist.UI
             _cardSlot = root.Q("forgeCard");
             _notes = root.Q<Label>("forgeNotes");
             _artPrompt = root.Q<TextField>("artPrompt");
+            _rewriteButton = root.Q<Button>("rewriteArtButton");
             _drawButton = root.Q<Button>("drawButton");
             _drawCost = root.Q<Label>("drawCost");
             _toDeck = root.Q<Toggle>("forgeToDeck");
@@ -90,6 +96,7 @@ namespace NovelDuelist.UI
 
             _name.maxLength = CardNaming.MaxLength;
             _planButton.clicked += () => Run(Plan);
+            _rewriteButton.clicked += () => Run(WriteArtPrompt);
             _drawButton.clicked += () => Run(Draw);
             _stopButton.clicked += Stop;
             _saveButton.clicked += Save;
@@ -210,6 +217,7 @@ namespace NovelDuelist.UI
         private void SetBusy(bool busy)
         {
             _planButton.SetEnabled(!busy);
+            _rewriteButton.SetEnabled(!busy);
             _drawButton.SetEnabled(!busy);
             _saveButton.SetEnabled(!busy);
             _stopButton.EnableInClassList("hidden", !busy);
@@ -217,17 +225,33 @@ namespace NovelDuelist.UI
 
         private async Task Plan(CancellationToken cancel)
         {
+            string concept = _concept.value;
             var forged = await _planner.Forge(ReadRequest(), _settingsPanel.Current, _collection.Archetypes, text => _status.text = text, cancel);
             cancel.ThrowIfCancellationRequested();
             DropArt();
             _forged = forged;
-            _artPrompt.value = ArtPrompt.Compose(forged.Card, forged.ArtSeeds, forged.Subjects, CardText.Flavor.ActiveForge, _random);
+            _forgedConcept = concept;
+            _artPrompt.value = "";
+            _artNegative = null;
             _cardSlot.Clear();
             _cardSlot.Add(new CardView(forged.Card, forged.Archetype));
             _notes.text = Describe(forged);
             _result.RemoveFromClassList("hidden");
-            _status.text = "기획이 끝났습니다. 마음에 들면 저장하고, 아니면 다시 기획하세요.";
             ShowDetail();
+            await WriteArtPrompt(cancel);
+            _status.text = "기획이 끝났습니다. 마음에 들면 저장하고, 아니면 다시 기획하세요. " + _status.text;
+        }
+
+        private async Task WriteArtPrompt(CancellationToken cancel)
+        {
+            _status.text = "그림 프롬프트를 만들고 있습니다…";
+            var draft = await _artPlanner.Write(_forged, _forgedConcept, _settingsPanel.Current, CardText.Flavor.ActiveForge, cancel);
+            cancel.ThrowIfCancellationRequested();
+            _artPrompt.value = draft.Prompt;
+            _artNegative = draft.Negative;
+            _status.text = draft.Problem == null
+                ? "TIPO가 그림 태그를 더했습니다."
+                : $"TIPO 없이 정해 둔 태그로 그림 프롬프트를 만들었습니다. ({draft.Problem})";
         }
 
         private static string Describe(ForgedCard forged)
@@ -249,7 +273,7 @@ namespace NovelDuelist.UI
             // 칸에는 늘 실제로 보낸 글이 남는다.
             _artPrompt.value = prompt;
             _status.text = "NovelAI가 그림을 그리고 있습니다…";
-            byte[] png = await _novelAi.Draw(_settingsPanel.Current, prompt, ArtPrompt.NegativeWith(flavor), _random.Next(), cancel);
+            byte[] png = await _novelAi.Draw(_settingsPanel.Current, prompt, _artNegative ?? ArtPrompt.NegativeWith(flavor), _random.Next(), cancel);
             cancel.ThrowIfCancellationRequested();
             byte[] jpeg = CardArt.Shrink(png) ?? throw new AiException("NovelAI가 보낸 그림을 읽지 못했습니다.");
             DropArt();

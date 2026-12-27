@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using NovelDuelist.Core;
 using NovelDuelist.Data;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -26,10 +27,13 @@ namespace NovelDuelist.UI
         private readonly TextField _url;
         private readonly TextField _novelAiKey;
         private readonly TextField _novelAiModel;
+        private readonly TextField _artists;
+        private readonly TextField _helperUrl;
         private readonly Button _listButton;
         private readonly Label _message;
         private Choice<string> _provider;
         private Choice<string> _artSize;
+        private Choice<string> _artStyle;
         private DropdownField _models;
         private AiSettings _draft;
 
@@ -50,6 +54,8 @@ namespace NovelDuelist.UI
             _url = root.Q<TextField>("llmUrl");
             _novelAiKey = root.Q<TextField>("novelAiKey");
             _novelAiModel = root.Q<TextField>("novelAiModel");
+            _artists = root.Q<TextField>("artists");
+            _helperUrl = root.Q<TextField>("helperUrl");
             _listButton = root.Q<Button>("listModelsButton");
             _message = root.Q<Label>("settingsMessage");
             _key.isPasswordField = _novelAiKey.isPasswordField = true;
@@ -78,6 +84,13 @@ namespace NovelDuelist.UI
             _artSize = new Choice<string>("크기", ArtSizes.All.Select(s => (s.Key, s.Label)).ToList()).With("filter", "filter--archetype");
             _artSize.Select(_draft.ArtSize);
             _artOptions.Add(_artSize);
+            _artStyle = new Choice<string>("그림체", ArtStyle.Choices).With("filter", "filter--archetype");
+            _artStyle.Select(_draft.ArtStyle);
+            _artStyle.RegisterValueChangedCallback(_ => ShowArtists());
+            _artOptions.Add(_artStyle);
+            _artists.value = _draft.Artists ?? "";
+            _helperUrl.value = _draft.HelperUrl ?? HelperModels.DefaultUrl;
+            ShowArtists();
             _novelAiKey.value = _draft.NovelAiKey ?? "";
             _novelAiModel.value = _draft.NovelAiModel ?? "";
             ShowAccount();
@@ -85,6 +98,8 @@ namespace NovelDuelist.UI
         }
 
         public void Close() => _root.AddToClassList("hidden");
+
+        private void ShowArtists() => _artists.EnableInClassList("hidden", _artStyle.Selected != ArtStyle.ByName);
 
         private void ShowAccount()
         {
@@ -169,6 +184,10 @@ namespace NovelDuelist.UI
             _draft.NovelAiKey = _novelAiKey.value.Trim();
             _draft.NovelAiModel = _novelAiModel.value.Trim();
             _draft.ArtSize = _artSize.Selected;
+            _draft.ArtStyle = _artStyle.Selected;
+            _draft.Artists = _artists.value.Trim();
+            string helper = _helperUrl.value.Trim().TrimEnd('/');
+            _draft.HelperUrl = helper.Length == 0 || helper == HelperModels.DefaultUrl ? null : helper;
             Current = _draft;
             try
             {

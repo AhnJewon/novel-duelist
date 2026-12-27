@@ -28,6 +28,8 @@ namespace NovelDuelist.Data
             {
                 Card = LenientJson.Fill(new Card(), json),
                 ArtSeeds = Joined(json["visualSeeds"]),
+                ArtPlace = Joined(json["place"]),
+                ArtPose = Joined(json["pose"]),
                 NewArchetype = json["archetype"] is JObject theme ? ReadArchetype(theme) : null,
             };
             plan.Card.Skill = ReadSkill(skill);

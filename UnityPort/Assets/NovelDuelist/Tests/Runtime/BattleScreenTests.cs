@@ -121,7 +121,9 @@ namespace NovelDuelist.Tests
                 Assert.Less(Time.realtimeSinceStartup, deadline, _root.Q<Label>("forgeStatus").text);
                 yield return null;
             }
+            yield return WaitUntil(() => _root.Q("saveForgedButton").enabledSelf);
             StringAssert.Contains("frost knight", _root.Q<TextField>("artPrompt").value);
+            StringAssert.Contains("TIPO 없이", _root.Q<Label>("forgeStatus").text);
             Click("saveForgedButton");
 
             yield return OpenScene();
@@ -252,7 +254,7 @@ namespace NovelDuelist.Tests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
-            LastRequest = await request.Content.ReadAsStringAsync();
+            LastRequest = request.Content == null ? "" : await request.Content.ReadAsStringAsync();
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("{\"message\":{\"content\":\"" + Card + "\"},\"done_reason\":\"stop\"}"),

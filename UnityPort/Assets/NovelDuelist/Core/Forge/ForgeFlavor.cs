@@ -53,6 +53,9 @@ namespace NovelDuelist.Core
         /// <summary>등급을 올리려면서 걸러 낼 낱말이 하나도 없는 팩. 그대로 그리면 아무것도 걸러지지 않는다.</summary>
         public bool LacksFilter => !IsSafe && !Terms().Any();
 
+        /// <summary>태그 모델에 알릴 등급. 거를 수 없으면 등급을 올리지 않는다.</summary>
+        public string TagRating => IsSafe || LacksFilter ? SafeRating : Rating;
+
         private bool IsSafe => string.IsNullOrEmpty(Rating) || Rating == SafeRating;
 
         /// <summary>

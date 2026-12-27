@@ -158,12 +158,18 @@ namespace NovelDuelist.Tests
                 Assert.IsNotEmpty(card.Name, about);
                 Assert.LessOrEqual(card.Name.Length, CardNaming.MaxLength, about);
                 Assert.IsNotEmpty(card.Skill.Description + card.Skill.Activated?.Description, about);
-                Assert.AreEqual(brief.Cost, card.Cost, about);
+                // 하나 남은 효과가 정해 둔 마나에 담기지 않을 때만 마나를 올리고, 올렸다고 적는다.
+                if (card.Cost != brief.Cost)
+                {
+                    Assert.Greater(card.Cost, brief.Cost, about);
+                    Assert.AreEqual(1, EffectCatalog.AbilitiesIn(card.Skill).Count(), about);
+                    Assert.IsTrue(forged.Notes.Any(n => n.StartsWith("마나를 맞췄습니다", StringComparison.Ordinal)), about);
+                }
                 Assert.IsTrue(Elements.IsKnown(card.Element), about);
                 Assert.AreEqual(card.CardType == CardTypes.Trap, card.Skill.TrapTrigger != null, about);
                 if (!card.IsUnit) Assert.IsTrue(EffectCatalog.AbilitiesIn(card.Skill).Any(), about);
                 if (card.IsStructure) Assert.IsNotNull(card.Skill.PassiveEffect, about);
-                Assert.IsNotEmpty(ArtPrompt.Compose(card, forged.ArtSeeds, forged.Subjects, ForgeFlavor.None, random), about);
+                Assert.IsNotEmpty(ArtPrompt.Scenery(forged, ForgeFlavor.None, random), about);
                 if (forged.IsNewArchetype) CheckCombos(forged.Archetype);
             }
         }
@@ -280,7 +286,7 @@ namespace NovelDuelist.Tests
             string Scaling() => Any(ComboText.ScalingKeys.Append("엉뚱").Append(null).ToArray());
             return new CardPlan
             {
-                ArtSeeds = Any(null, "", "dragon (monster), flying_high"),
+                ArtSeeds = Any(null, "", "dragon (monster), flying_high"), ArtPlace = Any(null, "sea"), ArtPose = Any(null, "wide shot"),
                 Card = new Card
                 {
                     Name = Any(null, " ", "서리 기사", "아주 길고 길고 길고 긴 이름을 가진 불꽃의 첨탑", "[심연]"),
@@ -336,15 +342,83 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
-        public void Art_prompt_starts_with_the_style_and_keeps_the_seeds()
+        public void Art_prompt_keeps_the_whole_scene_and_fills_the_rest_with_ideas()
         {
-            var card = new Card { CardType = CardTypes.Unit, Element = "fire", Sex = BodySex.Male, Races = new List<string> { "dragon" } };
-            var tags = ArtPrompt.Compose(card, "flame_sword (weapon), scarred face", 2, ForgeFlavor.None, new Random(1)).Split(new[] { ", " }, StringSplitOptions.None);
-            Assert.AreEqual("2boys", tags[3]);
-            CollectionAssert.Contains(tags, "flame sword (weapon)");
-            CollectionAssert.DoesNotContain(tags, "solo");
-            Assert.LessOrEqual(tags.Length, 28);
+            var scenery = ArtPrompt.Scenery(Pictured("flame_sword (weapon), scarred face", null, null, 2), ForgeFlavor.None, new Random(1));
+            Assert.AreEqual("2boys", scenery[0]);
+            CollectionAssert.Contains(scenery, "flame sword (weapon)");
+            CollectionAssert.DoesNotContain(scenery, "solo");
+
+            var ideas = Enumerable.Range(0, 60).Select(i => "idea " + i);
+            var tags = ArtPrompt.Compose(new[] { "artist:somebody" }, scenery, ideas, ForgeFlavor.None).Split(new[] { ", " }, StringSplitOptions.None);
+            Assert.AreEqual("artist:somebody", tags[0]);
+            CollectionAssert.IsSubsetOf(scenery, tags);
+            Assert.AreEqual("absurdres", tags.Last());
+            Assert.AreEqual(ArtPrompt.MaxTags, tags.Length);
         }
+
+        [Test]
+        public void Place_and_pose_from_the_concept_replace_the_tables()
+        {
+            for (int seed = 0; seed < 30; seed++)
+            {
+                var asked = ArtPrompt.Scenery(Pictured("old knight", "lighthouse, stormy sea", "cowboy shot, holding lantern"), ForgeFlavor.None, new Random(seed));
+                // 사람, 종족 태그, 적힌 다섯 구절 말고는 속성의 효과와 빛 하나씩뿐이다.
+                CollectionAssert.IsSubsetOf(new[] { "lighthouse", "stormy sea", "cowboy shot", "holding lantern" }, asked);
+                var blank = ArtPrompt.Scenery(Pictured("old knight", null, null), ForgeFlavor.None, new Random(seed));
+                Assert.AreEqual(asked.Count, blank.Count);
+            }
+        }
+
+        private static ForgedCard Pictured(string seeds, string place, string pose, int subjects = 1) => new ForgedCard
+        {
+            Card = new Card { CardType = CardTypes.Unit, Element = "fire", Sex = BodySex.Male, Races = new List<string> { "dragon" } },
+            ArtSeeds = seeds, ArtPlace = place, ArtPose = pose, Subjects = subjects,
+        };
+
+        [Test]
+        public void Look_is_one_artist_or_one_style_but_never_both()
+        {
+            string Tags(string choice, string artists, string suggested, bool prefixed = true) =>
+                string.Join(", ", ArtStyle.TagsFor(choice, artists, suggested, prefixed, new Random(1)));
+            Assert.AreEqual("artist:kim", Tags(ArtStyle.ByTagModel, null, "kim"));
+            Assert.AreEqual("kim", Tags(ArtStyle.ByTagModel, null, "kim", false));
+            Assert.AreEqual("artist:lee", Tags(ArtStyle.ByName, " artist:lee , ", "kim"));
+            StringAssert.StartsWith("oil painting", Tags("oil", "lee", "kim"));
+            foreach (string choice in new[] { ArtStyle.ByTagModel, ArtStyle.AnyStyle, ArtStyle.ByName, "없는 화풍" })
+                StringAssert.DoesNotContain("artist", Tags(choice, "", null));
+        }
+
+        [Test]
+        public void Counted_effects_shrink_before_the_mana_goes_up()
+        {
+            var brief = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Spell, Rarity = "epic", Cost = 3, EffectRequest = "파괴" }, true, new Random(1));
+            var plan = new CardPlan { Card = new Card { Name = "심연의 심판", Element = "dark", Skill = new Skill { Destroy = 3 } } };
+            var card = CardForge.Assemble(plan, brief, NoArchetypes, "custom-1", new Random(1)).Card;
+            Assert.AreEqual(3, card.Cost);
+            Assert.AreEqual(1, card.Skill.Destroy);
+        }
+
+        // ── 태그 모델의 답 ───────────────────────────────────────
+
+        [Test]
+        public void Tag_answers_lose_what_does_not_belong_to_the_card()
+        {
+            var scenery = new[] { "1boy", "red hair", "lighthouse" };
+            var tags = TagModel.Clean("characters: jane doe\n<|sep|>1girl, blue hair, long_hair, short hair, Lighthouse, night, {{sword}}, blurry, highres, "
+                + "jane doe, somebody (famous game), lantern (object), 12, storm<|end|>\nrating: general", scenery, "lantern을 든 기사", out var unwanted);
+            CollectionAssert.AreEqual(new[] { "long hair", "night", "lantern (object)", "storm" }, tags);
+            CollectionAssert.AreEqual(new[] { "blurry" }, unwanted);
+        }
+
+        [TestCase(" some artist (123), other", "some artist")]
+        [TestCase("some_artist\ntag: sea", "some artist")]
+        [TestCase("<|empty|>", null)]
+        [TestCase("banned artist", null)]
+        [TestCase("x y z", null)]
+        [TestCase("작가", null)]
+        [TestCase(null, null)]
+        public void Artist_must_look_like_a_name(string answer, string expected) => Assert.AreEqual(expected, TagModel.CleanArtist(answer));
 
         [TestCase("command post golem", BodySex.None)]
         [TestCase("human archer", BodySex.Female)]

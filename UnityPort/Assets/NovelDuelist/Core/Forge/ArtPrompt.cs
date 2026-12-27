@@ -5,7 +5,7 @@ using System.Linq;
 namespace NovelDuelist.Core
 {
     /// <summary>
-    /// 카드 그림의 프롬프트를 짓는다 (원본 dan-tag-gen.js, tag-slm.js의 화풍 표).
+    /// 카드 그림의 프롬프트를 짓는다 (원본 dan-tag-gen.js).
     /// 앞에 있는 태그일수록 힘이 세다. 화풍이 맨 앞이고, 누가 나오는지와 장면이 그다음이다.
     /// </summary>
     public static class ArtPrompt
@@ -15,16 +15,7 @@ namespace NovelDuelist.Core
             "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, "
             + "normal quality, jpeg artifacts, signature, watermark, username, blurry, artist name";
 
-        private const int MaxTags = 28;
-
-        private static readonly string[] Styles =
-        {
-            "oil painting, painterly, visible brushstrokes", "watercolor, soft edges, bleeding colors", "cel shading, thick outlines, bold colors",
-            "digital painting, detailed rendering, subsurface scattering", "chiaroscuro, dramatic shadows, high contrast",
-            "rim lighting, backlighting, glowing edges", "muted colors, desaturated, gritty texture", "vibrant colors, saturated, glossy highlights",
-            "retro artstyle, film grain, warm tint", "ethereal, soft focus background, bloom", "ink wash painting, flowing lines, splashed ink",
-            "concept art, cinematic lighting, epic scale",
-        };
+        public const int MaxTags = 32;
 
         private sealed class Scene
         {
@@ -84,27 +75,40 @@ namespace NovelDuelist.Core
                 Tags("ancient structure, fortress, tower, fantasy shrine, magical barrier, exterior")),
         };
 
-        public static string Compose(Card card, string seeds, int subjects, ForgeFlavor flavor, Random random)
+        /// <summary>
+        /// 카드가 정한 장면. 장소와 자세는 AI가 컨셉을 보고 쓴 것이 이기고, 비어 있을 때만 표에서 뽑는다.
+        /// 🐛 수정: 표에서 늘 뽑아 섞어서, 등대를 지키는 기사 뒤에 얼음 궁전이 그려졌다.
+        /// </summary>
+        public static List<string> Scenery(ForgedCard forged, ForgeFlavor flavor, Random random)
         {
+            var card = forged.Card;
             var scene = ByElement[Elements.IsKnown(card.Element) ? card.Element : Elements.All[0]];
             var (composition, action) = ByType[card.CardType];
-            string style = Styles[random.Next(Styles.Length)];
-            var tags = People(card, subjects)
+            var place = Phrases(forged.ArtPlace).ToList();
+            var pose = Phrases(forged.ArtPose).ToList();
+            if (place.Count == 0 && !card.IsStructure) place = Some(scene.Places, 1, random).ToList();
+            if (pose.Count == 0) pose = Some(composition, 2, random).Concat(Some(action, 1, random)).ToList();
+            return People(card, forged.Subjects)
                 .Concat((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).SelectMany(flavor.ArtTagsOf))
-                .Concat(Phrases(seeds))
-                .Concat(Some(composition, 2, random))
-                .Concat(Some(action, 1, random))
-                .Concat(Some(scene.Effects, 2, random))
+                .Concat(Phrases(forged.ArtSeeds)).Concat(place).Concat(pose)
+                .Concat(Some(scene.Effects, 1, random))
                 .Concat(Some(scene.Lighting, 1, random))
-                .Concat(card.IsStructure ? new string[0] : Some(scene.Places, 1, random));
-            var quality = Tags("masterpiece, best quality, absurdres");
-            // 팩의 태그가 맨 앞에 오면 화풍이 눌리고, 개수에 넣어 세면 카드의 장면이 잘려 나간다.
-            return string.Join(", ", Tags(style).Concat(flavor.Positive ?? new List<string>())
-                .Concat(tags.Distinct().Take(MaxTags - quality.Length - Tags(style).Length)).Concat(quality).Distinct());
+                .Distinct().ToList();
         }
 
-        public static string NegativeWith(ForgeFlavor flavor) =>
-            string.Join(", ", new[] { Negative }.Concat(flavor.Negative ?? new List<string>()));
+        /// <param name="style">그림체를 정하는 태그. 작가 한 명이거나 화풍 한 묶음이다. 둘을 섞으면 그림이 뭉개진다.</param>
+        /// <param name="details">태그 모델이 더한 것. 남는 자리에만 들어간다.</param>
+        public static string Compose(IReadOnlyList<string> style, IEnumerable<string> scenery, IEnumerable<string> details, ForgeFlavor flavor)
+        {
+            var quality = Tags("masterpiece, best quality, absurdres");
+            // 팩의 태그가 맨 앞에 오면 화풍이 눌리고, 개수에 넣어 세면 카드의 장면이 잘려 나간다.
+            return string.Join(", ", style.Concat(flavor.Positive ?? new List<string>())
+                .Concat(scenery.Concat(details).Distinct().Take(MaxTags - quality.Length - style.Count)).Concat(quality).Distinct());
+        }
+
+        /// <param name="unwanted">태그 모델이 냈지만 그림을 망치는 태그.</param>
+        public static string NegativeWith(ForgeFlavor flavor, IEnumerable<string> unwanted = null) =>
+            string.Join(", ", Tags(Negative).Concat(flavor.Negative ?? new List<string>()).Concat(unwanted ?? new string[0]).Distinct());
 
         /// <summary>인물 수와 성별. 소환수는 저장된 몸을 따르고, 장면은 누가 나오는지 AI의 묘사에 맡긴다.</summary>
         private static IEnumerable<string> People(Card card, int subjects)
@@ -126,6 +130,6 @@ namespace NovelDuelist.Core
         private static IEnumerable<string> Some(string[] options, int count, Random random) =>
             options.OrderBy(_ => random.Next()).Take(count);
 
-        private static string[] Tags(string list) => list.Split(new[] { ", " }, StringSplitOptions.None);
+        internal static string[] Tags(string list) => list.Split(new[] { ", " }, StringSplitOptions.None);
     }
 }

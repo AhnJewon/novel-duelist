@@ -152,9 +152,9 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
-        public void Model_lists_leave_out_embedding_models()
+        public void Model_lists_leave_out_models_that_cannot_plan()
         {
-            _server.Answer("{\"data\":[{\"id\":\"text-embedding-nomic\"},{\"id\":\"qwen/qwen3.5-4b\"}]}");
+            _server.Answer("{\"data\":[{\"id\":\"bge-m3\"},{\"id\":\"text-embedding-nomic\"},{\"id\":\"tipo\"},{\"id\":\"qwen/qwen3.5-4b\"}]}");
             var models = new LlmClient(new HttpClient(_server)).ListModels(Target(LlmProvider.LmStudio), CancellationToken.None).GetAwaiter().GetResult();
             CollectionAssert.AreEqual(new[] { "qwen/qwen3.5-4b" }, models);
         }

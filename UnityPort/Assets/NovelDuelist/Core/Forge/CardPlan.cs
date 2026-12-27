@@ -10,6 +10,12 @@ namespace NovelDuelist.Core
         /// <summary>그림에 무엇이 나오는지 적은 영어 구절.</summary>
         public string ArtSeeds;
 
+        /// <summary>그림의 장소와 배경. 영어 구절이다.</summary>
+        public string ArtPlace;
+
+        /// <summary>그림의 구도와 동작. 영어 구절이다.</summary>
+        public string ArtPose;
+
         /// <summary>AI가 제안한 새 카드군. 없으면 null이다.</summary>
         public Archetype NewArchetype;
     }
@@ -21,6 +27,8 @@ namespace NovelDuelist.Core
         public Archetype Archetype;
         public bool IsNewArchetype;
         public string ArtSeeds;
+        public string ArtPlace;
+        public string ArtPose;
         public int Subjects;
 
         /// <summary>AI의 기획에서 무엇을 바꿨는가.</summary>

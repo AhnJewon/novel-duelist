@@ -15,14 +15,27 @@ namespace NovelDuelist.Core
 
         private static readonly Dictionary<string, string> TypeRules = new Dictionary<string, string>
         {
-            [CardTypes.Unit] = "소환수다. 전장에 남아 매 턴 공격한다. 효과는 낼 때 한 번 일어난다.\n"
-                + "visualSeeds에는 이 개체의 생김새, 옷, 무기, 분위기를 적는다. 예: crimson knight, flaming katana, scarred face, ember sparks",
-            [CardTypes.Spell] = "주문이다. 낼 때 한 번 발동하고 사라진다. 효과 한두 개에 힘을 모은다.\n"
-                + "visualSeeds에는 누가 무엇을 하고 무슨 일이 벌어지는지 장면을 적는다. 예: priestess raises a glowing sigil, demon recoiling, shockwave through the hall",
-            [CardTypes.Trap] = "함정이다. 뒷면으로 세트해 두면 조건이 맞을 때 저절로 발동한다. 조건이 있는 만큼 효과를 두세 개 담을 수 있다.\n"
-                + "visualSeeds에는 함정이 발동하는 순간을 적는다. 걸려드는 쪽과 걸어 둔 쪽이 함께 나온다. 예: knight lunging into chains erupting from the floor, assassin watching from shadow",
-            [CardTypes.Structure] = "건축물이다. 판에 깔리는 장소이고 공격하지 않는다. 가치는 전장에 있는 동안 이어지는 passiveEffect에서 나온다.\n"
-                + "visualSeeds에는 멀리서 본 넓은 풍경을 적는다. 규모, 재질, 날씨, 지형을 담는다. 예: obsidian spire wreathed in storm clouds, cracked stone steps, wide landscape",
+            [CardTypes.Unit] = "소환수다. 전장에 남아 매 턴 공격한다. 효과는 낼 때 한 번 일어난다.",
+            [CardTypes.Spell] = "주문이다. 낼 때 한 번 발동하고 사라진다. 효과 한두 개에 힘을 모은다.",
+            [CardTypes.Trap] = "함정이다. 뒷면으로 세트해 두면 조건이 맞을 때 저절로 발동한다. 조건이 있는 만큼 효과를 두세 개 담을 수 있다.",
+            [CardTypes.Structure] = "건축물이다. 판에 깔리는 장소이고 공격하지 않는다. 가치는 전장에 있는 동안 이어지는 passiveEffect에서 나온다.",
+        };
+
+        /// <summary>그림의 세 칸에 무엇을 적는가. 예시가 곧 모양이라 종류마다 다르게 보여 준다.</summary>
+        private static readonly Dictionary<string, (string Seeds, string Place, string Pose)> ArtRules = new Dictionary<string, (string, string, string)>
+        {
+            [CardTypes.Unit] = ("이 개체의 생김새, 옷, 무기. 예: crimson knight, flaming katana, scarred face",
+                "이 개체가 있는 곳과 그 배경, 날씨, 시간. 예: burning fortress gate, night sky, drifting embers",
+                "구도 하나와 동작 하나. 예: cowboy shot, resting sword on shoulder"),
+            [CardTypes.Spell] = ("누가 무엇을 하고 무슨 일이 벌어지는가. 예: priestess raises a glowing sigil, demon recoiling, shockwave",
+                "그 일이 벌어지는 곳. 예: ruined hall, broken pillars",
+                "구도와 움직임. 예: wide shot, dynamic angle, outstretched arm"),
+            [CardTypes.Trap] = ("함정이 발동하는 순간. 걸려드는 쪽과 걸어 둔 쪽이 함께 나온다. 예: knight caught in chains, assassin watching from shadow",
+                "함정이 놓인 곳. 예: narrow stone corridor, torchlight",
+                "구도와 움직임. 예: dutch angle, lunging forward, falling"),
+            [CardTypes.Structure] = ("건물이나 지형의 모양, 규모, 재질. 예: obsidian spire, cracked stone steps, glowing windows",
+                "둘레의 땅과 하늘, 날씨. 예: storm clouds, barren wasteland, distant mountains",
+                "보는 자리. 예: wide shot, from below"),
         };
 
         /// <summary>효과마다 AI가 채울 칸. 여기 없는 효과(진화, 융합)는 짝이 될 카드가 있어야 해서 권하지 않는다.</summary>
@@ -61,12 +74,13 @@ namespace NovelDuelist.Core
         public static string System(DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)
         {
             var text = new StringBuilder();
-            text.AppendLine("너는 카드게임의 카드 디자이너다. 컨셉을 읽고 카드 한 장을 기획해 JSON 객체 하나로만 답한다. 이름과 글은 한국어, visualSeeds는 영어다. 인물과 세계는 모두 새로 지어낸 것이고, 인물은 모두 성인이다.");
+            text.AppendLine("너는 카드게임의 카드 디자이너다. 컨셉을 읽고 카드 한 장을 기획해 JSON 객체 하나로만 답한다. 이름과 글은 한국어, 그림 묘사는 영어다. 인물과 세계는 모두 새로 지어낸 것이고, 인물은 모두 성인이다.");
             text.AppendLine().AppendLine("# 카드 종류").AppendLine($"이 카드는 {TypeRules[brief.CardType]}");
             AppendStats(text, brief);
             AppendEffects(text, brief);
             text.AppendLine().AppendLine("# 이름").AppendLine(CardNaming.For(brief.CardType).Guide)
                 .AppendLine($"{CardNaming.MaxLength}자 안에서 짓는다. 이번 이름의 모양은 {brief.NameShape.Shape}이다. 예: {brief.NameShape.Example}");
+            AppendArt(text, brief);
             AppendAffiliation(text, brief, archetypes, largeModel);
             AppendSchema(text, brief, largeModel);
             AppendDecisions(text, brief, largeModel);
@@ -116,6 +130,16 @@ namespace NovelDuelist.Core
             if (usable.Any(e => e.Key == "statusEffect"))
                 text.AppendLine("상태이상: " + string.Join(", ", StatusCatalog.Castable
                     .Select(s => $"{s.Type}({brief.Request.Flavor.NameOf(s)}{(s.Beneficial ? ", 아군에게" : "")})")));
+        }
+
+        /// <summary>🐛 수정: 장소와 자세를 묻지 않아, 컨셉에 적은 배경이 그림에 나오지 않았다.</summary>
+        private static void AppendArt(StringBuilder text, DesignBrief brief)
+        {
+            var (seeds, place, pose) = ArtRules[brief.CardType];
+            text.AppendLine().AppendLine("# 그림").AppendLine("컨셉에 적힌 사물과 장소가 그림에 모두 보이게 한다. 단부루 태그처럼 짧은 영어 구절을 쉼표로 나눠 적는다.");
+            text.AppendLine("- visualSeeds: " + seeds);
+            text.AppendLine("- place: " + place);
+            text.AppendLine("- pose: " + pose);
         }
 
         private static IEnumerable<EffectSpec> UsableEffects(DesignBrief brief) =>
@@ -194,7 +218,7 @@ namespace NovelDuelist.Core
                 text.AppendLine($"  \"races\": [\"{string.Join("|", Races.All.Select(r => r.Key))}\"],");
                 text.AppendLine($"  \"sex\": \"{BodySex.Female}|{BodySex.Male}|{BodySex.None}\",");
             }
-            text.AppendLine("  \"visualSeeds\": \"영어 구절 4~8개, 쉼표로 구분\",");
+            text.AppendLine("  \"visualSeeds\": \"영어 구절 3~6개\", \"place\": \"영어 구절 2~4개\", \"pose\": \"영어 구절 2~3개\",");
             if (brief.Request.Affiliation == Affiliation.Auto) text.AppendLine("  \"themeId\": \"카드군 id 또는 null\",");
             if (brief.Request.Affiliation == Affiliation.New)
                 text.AppendLine("  \"archetype\": {\"name\": \"카드군 이름\", \"keywords\": [], \"elements\": [], \"concept\": \"\", "

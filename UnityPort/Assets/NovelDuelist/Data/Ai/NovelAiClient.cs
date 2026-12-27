@@ -27,6 +27,12 @@ namespace NovelDuelist.Data
             _http = http;
         }
 
+        /// <summary>4 이후의 모델은 작가 이름 앞에 artist:를 붙인 태그로 배웠다.</summary>
+        public static bool PrefixesArtists(AiSettings settings) => !ModelOf(settings).StartsWith("nai-diffusion-3", StringComparison.Ordinal);
+
+        private static string ModelOf(AiSettings settings) =>
+            string.IsNullOrWhiteSpace(settings.NovelAiModel) ? DefaultModel : settings.NovelAiModel.Trim();
+
         /// <returns>PNG 파일.</returns>
         public async Task<byte[]> Draw(AiSettings settings, string prompt, string negative, int seed, CancellationToken cancel)
         {
@@ -35,7 +41,7 @@ namespace NovelDuelist.Data
             var request = AiTransport.Post(Endpoint, new JObject
             {
                 ["input"] = prompt,
-                ["model"] = string.IsNullOrWhiteSpace(settings.NovelAiModel) ? DefaultModel : settings.NovelAiModel.Trim(),
+                ["model"] = ModelOf(settings),
                 ["action"] = "generate",
                 ["parameters"] = new JObject
                 {

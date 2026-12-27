@@ -69,6 +69,15 @@ namespace NovelDuelist.Data
         public string NovelAiModel = NovelAiClient.DefaultModel;
         public string ArtSize = ArtSizes.Default;
 
+        /// <summary>그림체를 정하는 방법. ArtStyle.Choices의 키다.</summary>
+        public string ArtStyle = Core.ArtStyle.ByTagModel;
+
+        /// <summary>직접 적은 작가. 쉼표로 나눈다.</summary>
+        public string Artists;
+
+        /// <summary>TIPO와 bge-m3가 있는 서버. 비어 있으면 기본 주소를 쓴다.</summary>
+        public string HelperUrl;
+
         [JsonIgnore]
         public LlmAccount Account
         {
