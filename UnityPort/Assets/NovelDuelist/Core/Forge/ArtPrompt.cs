@@ -90,7 +90,8 @@ namespace NovelDuelist.Core
             if (pose.Count == 0) pose = Some(composition, 2, random).Concat(Some(action, 1, random)).ToList();
             return People(card, forged.Subjects)
                 .Concat((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).SelectMany(flavor.ArtTagsOf))
-                .Concat(Phrases(forged.ArtSeeds)).Concat(place).Concat(pose)
+                // 앞에 적을수록 크게 나온다. 장소를 생김새 뒤에 두면 등대가 점처럼 작아진다.
+                .Concat(place).Concat(pose).Concat(Phrases(forged.ArtSeeds))
                 .Concat(Some(scene.Effects, 1, random))
                 .Concat(Some(scene.Lighting, 1, random))
                 .Distinct().ToList();
@@ -100,7 +101,8 @@ namespace NovelDuelist.Core
         /// <param name="details">태그 모델이 더한 것. 남는 자리에만 들어간다.</param>
         public static string Compose(IReadOnlyList<string> style, IEnumerable<string> scenery, IEnumerable<string> details, ForgeFlavor flavor)
         {
-            var quality = Tags("masterpiece, best quality, absurdres");
+            var quality = Tags("no text, masterpiece, best quality, absurdres");
+            // 작가 태그는 서명과 글씨까지 불러온다. 부정 프롬프트만으로는 막히지 않아 no text를 함께 넣는다.
             // 팩의 태그가 맨 앞에 오면 화풍이 눌리고, 개수에 넣어 세면 카드의 장면이 잘려 나간다.
             return string.Join(", ", style.Concat(flavor.Positive ?? new List<string>())
                 .Concat(scenery.Concat(details).Distinct().Take(MaxTags - quality.Length - style.Count)).Concat(quality).Distinct());

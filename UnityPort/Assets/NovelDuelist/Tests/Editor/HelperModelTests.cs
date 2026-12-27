@@ -35,7 +35,7 @@ namespace NovelDuelist.Tests
             _server.Answer(Models).Answer(Text("lantern, 1girl, sketch")).Answer(Text(" 12")).Answer(Text(" some artist"));
             var draft = Write(new AiSettings());
             Assert.IsNull(draft.Problem);
-            StringAssert.StartsWith("artist:some artist, 1boy, solo, old knight, lighthouse, ", draft.Prompt);
+            StringAssert.StartsWith("artist:some artist, 1boy, solo, lighthouse, ", draft.Prompt);
             StringAssert.Contains(", lantern, ", draft.Prompt);
             StringAssert.DoesNotContain("1girl", draft.Prompt);
             StringAssert.EndsWith(", sketch", draft.Negative);

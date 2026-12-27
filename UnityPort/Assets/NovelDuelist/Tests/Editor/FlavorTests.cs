@@ -185,7 +185,7 @@ namespace NovelDuelist.Tests
             var card = new Card { CardType = CardTypes.Unit, Element = "water", Sex = BodySex.Male, Races = new List<string> { "human" } };
             var flavor = Rules().ActiveForge;
             var scenery = ArtPrompt.Scenery(new ForgedCard { Card = card, ArtSeeds = "old captain", Subjects = 1 }, flavor, new Random(1));
-            StringAssert.StartsWith("artist:somebody, underwater, 1boy, solo, sailor, old captain, ",
+            StringAssert.StartsWith("artist:somebody, underwater, 1boy, solo, sailor, ",
                 ArtPrompt.Compose(new[] { "artist:somebody" }, scenery, new[] { "wave" }, flavor));
             StringAssert.EndsWith(", desert, sketch", ArtPrompt.NegativeWith(flavor, new[] { "sketch" }));
         }

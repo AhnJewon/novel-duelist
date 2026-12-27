@@ -136,7 +136,8 @@ namespace NovelDuelist.Core
         private static void AppendArt(StringBuilder text, DesignBrief brief)
         {
             var (seeds, place, pose) = ArtRules[brief.CardType];
-            text.AppendLine().AppendLine("# 그림").AppendLine("컨셉에 적힌 사물과 장소가 그림에 모두 보이게 한다. 단부루 태그처럼 짧은 영어 구절을 쉼표로 나눠 적는다.");
+            text.AppendLine().AppendLine("# 그림").AppendLine("컨셉에 적힌 사물과 장소가 그림에 모두 보이게 한다. 단부루 태그처럼 짧은 영어 구절을 쉼표로 나눠 적는다. "
+                + "컨셉에 나온 건물이나 지형은 place의 맨 앞에 lighthouse처럼 낱말 하나로 적고, pose는 그것이 화면에 들어오는 구도로 고른다.");
             text.AppendLine("- visualSeeds: " + seeds);
             text.AppendLine("- place: " + place);
             text.AppendLine("- pose: " + pose);
