@@ -39,7 +39,8 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 
 첫 화면의 `카드 연성`에서 만들고 싶은 카드를 적고 기획하게 한 뒤, 그림을 그려 보관함에 넣는다.
 
-- 기획은 Ollama(기본, 내 컴퓨터에서 무료), LM Studio(내 컴퓨터에서 무료), Anthropic, OpenAI, Gemini, Vercel AI Gateway 중에서 고른다. 그림은 NovelAI를 쓴다. 둘 다 연성 화면의 `AI 설정`에서 바꾼다.
+- 기획은 Ollama(기본, 내 컴퓨터에서 무료), llama.cpp와 LM Studio(내 컴퓨터에서 무료), Anthropic, OpenAI, Gemini, Vercel AI Gateway 중에서 고른다. 그림은 NovelAI를 쓴다. 둘 다 연성 화면의 `AI 설정`에서 바꾼다.
+- llama.cpp는 `llama-server --models-dir 모델폴더 --port 8080 -c 16384 -np 1`로 켜고, `AI 설정`에서 모델을 불러와 고른다. 폴더에 있는 GGUF가 모두 목록에 나온다.
 - LM Studio는 로컬 서버를 켜고 모델의 컨텍스트 길이를 16384 이상으로 올린 뒤, `AI 설정`에서 모델을 불러와 고른다.
 - 요금이 드는 요청은 버튼을 눌렀을 때만 나간다. 기획은 답이 규칙에 어긋나면 한 번 더 묻는다.
 - 키는 저장 폴더의 `ai-settings.json`에 암호 없이 저장된다. 이 파일을 남에게 주거나 저장소에 올리지 않는다.
