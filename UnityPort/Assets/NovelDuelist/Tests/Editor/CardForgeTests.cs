@@ -260,6 +260,18 @@ namespace NovelDuelist.Tests
                 DesignBrief.Roll(new ForgeRequest { Concept = "눈보라를 두른 기사" }, false, new Random(seed)).Role == EffectRole.Vanilla));
         }
 
+        [TestCase(6, null)]
+        [TestCase(10, "payHp")]
+        public void Paying_health_for_the_same_health_is_free(int heal, string cost)
+        {
+            var plan = new Card
+            {
+                Name = "가", CardType = CardTypes.Unit, Element = "holy", Rarity = "rare", Cost = 4, Attack = 10, Defense = 4, Hp = 20,
+                Skill = new Skill { Shield = 10, Activated = new Skill { Heal = heal, ActivationCost = "payHp" } },
+            };
+            Assert.AreEqual(cost, CardSettlement.Settle(plan, true).Skill.Activated.ActivationCost);
+        }
+
         private static CardPlan RandomPlan(Random random)
         {
             T Any<T>(params T[] options) => options[random.Next(options.Length)];

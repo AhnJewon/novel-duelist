@@ -210,6 +210,7 @@ namespace NovelDuelist.Core
             // 🐛 수정: "가벼운 효과 하나"라고만 해서, 모델이 "effect" 같은 칸을 지어내 그 안에 적었다.
             var fields = UsableEffects(brief).Where(e => !BudgetFitter.NotActivatable.Contains(e.Key)).Select(e => e.Key);
             text.AppendLine("activated는 전장에 있는 동안 플레이어가 턴마다 눌러 쓰는 가벼운 효과 하나다. 효과 칸은 skill과 똑같이 적고, 다른 칸으로 감싸지 않는다.");
+            text.AppendLine($"activationCost는 쓸 때마다 치르는 대가다. payHp는 내 체력 {BattleRules.PayHpCost}, discardHand는 손패 1장, sacrificeMinion은 내 소환수 1체다. 대가보다 얻는 것이 커야 하고, 작은 효과면 none으로 둔다.");
             text.AppendLine("activated에 쓸 수 있는 칸: " + string.Join(", ", fields));
         }
 
