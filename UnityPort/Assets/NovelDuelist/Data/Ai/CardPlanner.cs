@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,7 +39,8 @@ namespace NovelDuelist.Data
                 plan = await Revise(plan, problems, target, system, user, brief, cancel);
             }
             if (plan == null) throw new AiException("AI의 답에서 카드를 읽지 못했습니다. 다시 해 보거나 더 큰 모델을 써 보세요.");
-            return CardForge.Assemble(plan, brief, archetypes, $"custom-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}", _random);
+            var similar = archetypes.FirstOrDefault(a => a.Id == plan.SameAs);
+            return CardForge.Assemble(plan, brief, archetypes, $"custom-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}", _random, similar);
         }
 
         /// <summary>한 번만 다시 묻고 둘 가운데 나은 것을 쓴다. 두 번째 답이 늘 더 좋지는 않다.</summary>

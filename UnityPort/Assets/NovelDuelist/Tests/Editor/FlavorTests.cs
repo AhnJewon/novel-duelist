@@ -183,9 +183,11 @@ namespace NovelDuelist.Tests
         public void PackTagsComeRightAfterTheStyle()
         {
             var card = new Card { CardType = CardTypes.Unit, Element = "water", Sex = BodySex.Male, Races = new List<string> { "human" } };
-            string prompt = ArtPrompt.Compose(card, "old captain", 1, Rules().ActiveForge, new Random(1));
-            StringAssert.Contains(", underwater, 1boy, solo, sailor, old captain, ", prompt);
-            StringAssert.EndsWith(", desert", ArtPrompt.NegativeWith(Rules().ActiveForge));
+            var flavor = Rules().ActiveForge;
+            var scenery = ArtPrompt.Scenery(new ForgedCard { Card = card, ArtSeeds = "old captain", Subjects = 1 }, flavor, new Random(1));
+            StringAssert.StartsWith("artist:somebody, underwater, 1boy, solo, sailor, ",
+                ArtPrompt.Compose(new[] { "artist:somebody" }, scenery, new[] { "wave" }, flavor));
+            StringAssert.EndsWith(", desert, sketch", ArtPrompt.NegativeWith(flavor, new[] { "sketch" }));
         }
 
         [TestCase("1boy, rusty anchor, sea", "1boy, sea", "rusty anchor")]

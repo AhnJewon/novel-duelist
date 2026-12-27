@@ -111,12 +111,13 @@ namespace NovelDuelist.Core
                 Note(_card.IsUnit || _card.IsStructure ? "기동 효과에 쓸 수 있는 수치가 없어 뺐습니다." : "기동 효과는 소환수와 건축물만 가질 수 있어 뺐습니다.");
                 return;
             }
-            // 🐛 수정: 원본은 체력을 낸 만큼만 돌려받는 회복을 그대로 두어서, 눌러도 아무 일이 없는 기동이 나왔다.
-            if (ActivationCost.Read(activated) == ActivationCostKind.PayHp && activated.Heal > 0 && activated.Heal <= BattleRules.PayHpCost
+            // 🐛 수정: 원본은 체력을 낸 만큼만 돌려받는 회복이나 방어막을 그대로 두어서, 눌러도 얻는 것이 없는 기동이 나왔다.
+            int gained = Math.Max(activated.Heal, activated.Shield);
+            if (ActivationCost.Read(activated) == ActivationCostKind.PayHp && gained > 0 && gained <= BattleRules.PayHpCost
                 && EffectCatalog.AbilitiesIn(activated).Count() == 1)
             {
                 activated.ActivationCost = null;
-                Note("체력을 내고 그만큼만 회복하는 기동이라 비용을 없앴습니다.");
+                Note("체력을 내고 그만큼만 돌려받는 기동이라 비용을 없앴습니다.");
             }
             if (PowerBudget.EffectPower(activated) > PowerBudget.FreeActivationLimit
                 && ActivationCost.Read(activated) == ActivationCostKind.None)

@@ -52,6 +52,9 @@ namespace NovelDuelist.Core
         /// <summary>그림에 나오는 인물의 수.</summary>
         public int Subjects { get; private set; }
 
+        /// <summary>컨셉이 있으면 몇 명을 그릴지도 AI가 컨셉을 보고 정한다.</summary>
+        public bool SubjectsAreOpen { get; private set; }
+
         /// <summary>두 번째 효과로 기동을 갖는가. 작은 모델은 이 칸을 다루지 못해 큰 모델에만 준다.</summary>
         public bool HasActivated { get; private set; }
         public (string Shape, string Example) NameShape { get; private set; }
@@ -102,7 +105,9 @@ namespace NovelDuelist.Core
             brief.Role = hasEffectRequest ? EffectRole.Free : Pick(random, RoleWeights[request.CardType]);
             if (request.CardType == CardTypes.Trap) brief.RollTrap(random);
             if (request.CardType == CardTypes.Unit) brief.RollRace(hasConcept, random);
-            brief.Subjects = RollSubjects(request.CardType, random);
+            // 🐛 수정: 컨셉이 "첫 제자" 한 명인데 두 명이 뽑혀 그대로 그려졌다.
+            brief.SubjectsAreOpen = hasConcept && request.CardType != CardTypes.Structure;
+            brief.Subjects = brief.SubjectsAreOpen && request.CardType == CardTypes.Unit ? 1 : RollSubjects(request.CardType, random);
             brief.HasActivated = largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
                 && (request.CardType == CardTypes.Unit || request.CardType == CardTypes.Structure);
             var shapes = CardNaming.For(request.CardType).Samples;

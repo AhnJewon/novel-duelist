@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using NovelDuelist.Core;
+using NovelDuelist.Data;
+using NUnit.Framework;
+
+namespace NovelDuelist.Tests
+{
+    public class ArtPlannerTests
+    {
+        private const string Models = "{\"data\":[{\"id\":\"gemma\"},{\"id\":\"tipo\"}]}";
+        private FakeAiServer _server;
+
+        [SetUp]
+        public void SetUp() => _server = new FakeAiServer();
+
+        private static string Text(string text) => "{\"choices\":[{\"text\":\"" + text + "\"}]}";
+
+        private ArtPlanner.Draft Write(AiSettings settings, ForgeFlavor flavor = null)
+        {
+            var forged = new ForgedCard
+            {
+                Card = new Card { CardType = CardTypes.Unit, Element = "fire", Sex = BodySex.Male }, ArtSeeds = "old knight", ArtPlace = "lighthouse", Subjects = 1,
+            };
+            return new ArtPlanner(new HttpClient(_server), new Random(1))
+                .Write(forged, "등대지기", settings, flavor ?? ForgeFlavor.None, CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        [Test]
+        public void Tipo_adds_tags_and_one_artist()
+        {
+            _server.Answer(Models).Answer(Text("lantern, 1girl, sketch")).Answer(Text(" 12")).Answer(Text(" some artist"));
+            var draft = Write(new AiSettings());
+            Assert.IsNull(draft.Problem);
+            StringAssert.StartsWith("artist:some artist, 1boy, solo, lighthouse, ", draft.Prompt);
+            StringAssert.Contains(", lantern, ", draft.Prompt);
+            StringAssert.DoesNotContain("1girl", draft.Prompt);
+            StringAssert.EndsWith(", sketch", draft.Negative);
+            Assert.AreEqual("http://127.0.0.1:8080/v1/completions", _server.LastRequest.RequestUri.ToString());
+            Assert.AreEqual("tipo", (string)_server.LastBody["model"]);
+            StringAssert.EndsWith("lantern\nartist:", (string)_server.LastBody["prompt"]);
+            StringAssert.Contains("rating: safe\n", (string)_server.LastBody["prompt"]);
+        }
+
+        [Test]
+        public void A_chosen_style_does_not_ask_for_an_artist()
+        {
+            _server.Answer(Models).Answer(Text("lantern"));
+            StringAssert.StartsWith("oil painting, ", Write(new AiSettings { ArtStyle = "oil" }).Prompt);
+            Assert.AreEqual(2, _server.Requests.Count);
+        }
+
+        [TestCase("{\"data\":[{\"id\":\"gemma\"}]}")]
+        [TestCase(null)]
+        public void Without_tipo_the_fixed_tags_still_make_a_picture(string models)
+        {
+            if (models != null) _server.Answer(models);
+            var draft = Write(new AiSettings { TipoUrl = "http://127.0.0.1:9000/v1/" });
+            Assert.IsNotEmpty(draft.Problem);
+            StringAssert.Contains("lighthouse", draft.Prompt);
+            StringAssert.DoesNotContain("artist:", draft.Prompt);
+            // 다른 모델에게 대신 묻지 않는다.
+            Assert.AreEqual("http://127.0.0.1:9000/v1/models", _server.Requests.Single().RequestUri.ToString());
+        }
+
+        [TestCase("deep", "shark", "deep")]
+        [TestCase("deep", null, "safe")]
+        public void Rating_is_raised_only_for_a_pack_that_can_filter(string rating, string filtered, string sent)
+        {
+            _server.Answer(Models).Answer(Text("lantern"));
+            var flavor = new ForgeFlavor { Rating = rating, UnsafePositive = filtered == null ? null : new List<string> { filtered } };
+            Write(new AiSettings { ArtStyle = "oil" }, flavor);
+            StringAssert.Contains($"rating: {sent}\n", (string)_server.LastBody["prompt"]);
+        }
+
+        // ── 비슷한 카드군 ────────────────────────────────────────
+
+        private static Archetype Group(string id, string name, string element) =>
+            new Archetype { Id = id, Name = name, Keyword = name.Split(' ')[0], Element = element, Elements = new List<string> { element } };
+
+        [Test]
+        public void Planner_itself_can_name_the_archetype_that_is_the_same()
+        {
+            _server.AnswerAsOllama("{\"name\":\"한파의 마도사\",\"element\":\"water\",\"attack\":5,\"hp\":9,\"skill\":{\"damage\":5},"
+                + "\"archetype\":{\"name\":\"한파의 마도회\",\"keyword\":\"한파\"},\"sameAs\":\"frost\"}");
+            var settings = new AiSettings();
+            settings.Account.Model = "gemma4:31b";
+            var forged = new CardPlanner(new HttpClient(_server), new Random(1))
+                .Forge(new ForgeRequest { Affiliation = Affiliation.New, CardType = CardTypes.Unit, Element = "water" }, settings,
+                    new[] { Group("frost", "서리 마법결사", "water"), Group("fire", "화염 마도회", "fire") }, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+            Assert.AreEqual("frost", forged.Archetype.Id);
+            Assert.IsTrue(forged.Notes.Any(n => n.Contains("한파의 마도회") && n.Contains("서리 마법결사")));
+            StringAssert.Contains("frost: 서리 마법결사", _server.Bodies[0]);
+            StringAssert.DoesNotContain("화염 마도회", _server.Bodies[0]);
+        }
+    }
+}
