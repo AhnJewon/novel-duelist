@@ -59,6 +59,25 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
+        public void LmStudio_needs_a_chosen_model_but_no_key()
+        {
+            var settings = new AiSettings { Provider = LlmProvider.LmStudio };
+            StringAssert.Contains("골라 주세요", AskFails(settings.Target()).Message);
+            Assert.IsEmpty(_server.Requests);
+
+            settings.Account.Model = "qwen/qwen3.5-4b";
+            _server.Answer("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\",\"reasoning_content\":\"음\"}}]}");
+            Assert.AreEqual("{}", Ask(settings.Target()).Text);
+            Assert.AreEqual("http://127.0.0.1:1234/v1/chat/completions", _server.LastRequest.RequestUri.ToString());
+            Assert.IsNull(_server.LastRequest.Headers.Authorization);
+            Assert.IsNull(_server.LastBody["response_format"]);
+
+            _server.Answer("{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"\"}}]}");
+            StringAssert.Contains("컨텍스트", AskFails(Target(LlmProvider.LmStudio, "m")).Message);
+            Assert.AreEqual("Bearer " + Key, _server.LastRequest.Headers.Authorization.ToString());
+        }
+
+        [Test]
         public void Gemini_answers_leave_out_the_thoughts()
         {
             _server.Answer("{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"음\",\"thought\":true},{\"text\":\"{}\"}]}}]}");
@@ -95,7 +114,7 @@ namespace NovelDuelist.Tests
             foreach (var provider in LlmProvider.All)
             {
                 _server.Answer("{}", 401);
-                StringAssert.DoesNotContain(Key, AskFails(Target(provider.Key)).ToString());
+                StringAssert.DoesNotContain(Key, AskFails(Target(provider.Key, "m")).ToString());
                 StringAssert.DoesNotContain(Key, _server.LastRequest.RequestUri.ToString());
             }
         }
@@ -114,6 +133,14 @@ namespace NovelDuelist.Tests
             _server.Answer("{\"models\":[{\"name\":\"models/b\"},{\"name\":\"models/a\"}]}");
             var models = new LlmClient(new HttpClient(_server)).ListModels(Target(LlmProvider.Gemini), CancellationToken.None).GetAwaiter().GetResult();
             CollectionAssert.AreEqual(new[] { "a", "b" }, models);
+        }
+
+        [Test]
+        public void Model_lists_leave_out_embedding_models()
+        {
+            _server.Answer("{\"data\":[{\"id\":\"text-embedding-nomic\"},{\"id\":\"qwen/qwen3.5-4b\"}]}");
+            var models = new LlmClient(new HttpClient(_server)).ListModels(Target(LlmProvider.LmStudio), CancellationToken.None).GetAwaiter().GetResult();
+            CollectionAssert.AreEqual(new[] { "qwen/qwen3.5-4b" }, models);
         }
 
         [TestCase(LlmProvider.Ollama, "qwen3.5:4b", false)]

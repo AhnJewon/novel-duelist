@@ -59,6 +59,7 @@ namespace NovelDuelist.Data
         public async Task<LlmAnswer> Ask(LlmTarget target, string system, string user, CancellationToken cancel)
         {
             RequireKey(target);
+            if (string.IsNullOrEmpty(target.Model)) throw new AiException($"{target.Provider.Label}에서 쓸 모델을 AI 설정에서 골라 주세요.");
             LlmAnswer answer;
             switch (target.Provider.Key)
             {
@@ -67,7 +68,9 @@ namespace NovelDuelist.Data
                 case LlmProvider.Gemini: answer = await AskGemini(target, system, user, cancel); break;
                 default: answer = await AskOpenAi(target, system, user, cancel); break;
             }
-            if (string.IsNullOrWhiteSpace(answer.Text)) throw new AiException($"{target.Provider.Label}가 빈 답을 보냈습니다.");
+            if (string.IsNullOrWhiteSpace(answer.Text))
+                throw new AiException($"{target.Provider.Label}가 빈 답을 보냈습니다."
+                    + (answer.Truncated ? " 답을 쓰기 전에 길이가 다 찼습니다. 컨텍스트 길이를 늘리거나 생각을 끈 모델을 써 보세요." : ""));
             return answer;
         }
 
@@ -80,6 +83,8 @@ namespace NovelDuelist.Data
             var items = (json["models"] ?? json["data"]) as JArray ?? new JArray();
             return items.Select(m => (string)m["id"] ?? (string)m["name"]).Where(n => !string.IsNullOrEmpty(n))
                 .Select(n => n.StartsWith("models/", StringComparison.Ordinal) ? n.Substring("models/".Length) : n)
+                // LM Studio는 글을 쓰지 못하는 임베딩 모델도 함께 알려 준다.
+                .Where(n => !n.StartsWith("text-embedding-", StringComparison.Ordinal))
                 .OrderBy(n => n, StringComparer.Ordinal).ToList();
         }
 
@@ -101,6 +106,7 @@ namespace NovelDuelist.Data
                     request.Headers.TryAddWithoutValidation("x-api-key", target.ApiKey);
                     request.Headers.Add("anthropic-version", "2026-10-21");
                     break;
+                case LlmProvider.LmStudio when string.IsNullOrEmpty(target.ApiKey): break;
                 default:
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", target.ApiKey);
                     break;
@@ -149,8 +155,9 @@ namespace NovelDuelist.Data
             {
                 ["model"] = target.Model,
                 ["messages"] = Chat(system, user),
-                ["response_format"] = new JObject { ["type"] = "json_object" },
             };
+            // LM Studio 문서에는 json_schema만 있고 json_object가 없다. 지시문이 JSON을 요구하므로 형식을 강제하지 않는다.
+            if (target.Provider.Key != LlmProvider.LmStudio) body["response_format"] = new JObject { ["type"] = "json_object" };
             var json = await Send(target, AiTransport.Post(target.Url + "/chat/completions", body), cancel);
             RefuseIf(!string.IsNullOrEmpty((string)json.SelectToken("choices[0].message.refusal")), target);
             string reason = (string)json.SelectToken("choices[0].finish_reason");

@@ -161,7 +161,9 @@ namespace NovelDuelist.UI
         private void ShowCosts()
         {
             var target = _settingsPanel.Current.Target();
-            _planCost.text = target.Provider.IsLocal
+            _planCost.text = target.Model.Length == 0
+                ? $"{target.Provider.Label}에서 쓸 모델을 AI 설정에서 골라 주세요."
+                : target.Provider.IsLocal
                 ? $"{target.Provider.Label}의 {target.Model} 모델을 씁니다. 요금은 들지 않습니다."
                 : $"{target.Provider.Label}의 {target.Model} 모델을 씁니다. 누를 때마다 그 계정에 요금이 청구되고, 어긋난 답이 오면 한 번 더 묻습니다.";
             _drawCost.text = string.IsNullOrWhiteSpace(_settingsPanel.Current.NovelAiKey)

@@ -90,10 +90,11 @@ namespace NovelDuelist.UI
         {
             var target = _draft.Target();
             _key.value = target.ApiKey ?? "";
-            _key.label = target.Provider.IsLocal ? "API 키" : $"API 키 ({target.Provider.KeyHint})";
-            _key.EnableInClassList("hidden", target.Provider.IsLocal);
+            _key.label = target.Provider.KeyHint == null ? "API 키" : $"API 키 ({target.Provider.KeyHint})";
+            _key.EnableInClassList("hidden", target.Provider.KeyHint == null);
             _model.value = target.Model;
             _url.value = target.Url;
+            ShowMessage(target.Provider.Setup ?? "");
             ShowModels(null);
         }
 
@@ -154,6 +155,7 @@ namespace NovelDuelist.UI
             _models?.RemoveFromHierarchy();
             _models = null;
             if (models == null || models.Count == 0) return;
+            if (_model.value.Length == 0) _model.value = models[0];
             // 지금 쓰는 모델이 목록에 없어도 말없이 바꾸지 않는다.
             if (!models.Contains(_model.value)) models.Insert(0, _model.value);
             _models = new DropdownField("모델", models, models.IndexOf(_model.value)).With("filter", "filter--model");
