@@ -29,7 +29,7 @@ namespace NovelDuelist.Core
         /// <summary>그림과 무관한 태그</summary>
         private static readonly HashSet<string> Junk = Words("tachi-e, official art, official wallpaper, absurdres, highres, hires, web source, "
             + "non-web source, third-party source, animated, artist request, character request, commentary, commentary request, translated, "
-            + "translation request, copyright name, fake screenshot, gameplay mechanics, health bar, meme, parody, 3d, dated, "
+            + "translation request, copyright name, fake screenshot, gameplay mechanics, health bar, meme, parody, 3d, no eyes, dated, "
             + "logo, border, letterboxed, bad id, bad link, photo, scan, md5 mismatch, revision, variant set");
 
         /// <summary>긍정 프롬프트에 있으면 그림을 망치는 태그. 빼는 데서 그치지 않고 부정 프롬프트로 보낸다.</summary>

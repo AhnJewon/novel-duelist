@@ -276,6 +276,8 @@ namespace NovelDuelist.Tests
                 Skill = new Skill { Shield = 10, Activated = new Skill { Heal = heal, ActivationCost = "payHp" } },
             };
             Assert.AreEqual(cost, CardSettlement.Settle(plan, true).Skill.Activated.ActivationCost);
+            (plan.Skill.Activated.Shield, plan.Skill.Activated.Heal) = (heal, 0);
+            Assert.AreEqual(cost, CardSettlement.Settle(plan, true).Skill.Activated.ActivationCost);
         }
 
         private static CardPlan RandomPlan(Random random)
