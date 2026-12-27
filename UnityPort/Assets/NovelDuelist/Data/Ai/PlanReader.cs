@@ -46,6 +46,11 @@ namespace NovelDuelist.Data
 
         private static Skill ReadSkill(JObject json)
         {
+            // 효과를 "effect"나 "effects" 안에 한 겹 더 감싸 적는 일이 있다. 제자리에 적은 것이 이긴다.
+            foreach (string wrapper in new[] { "effect", "effects" })
+                foreach (var inner in (json[wrapper] is JArray list ? list.OfType<JObject>() : new[] { json[wrapper] as JObject }).ToList())
+                    foreach (var field in inner?.Properties().ToList() ?? new List<JProperty>())
+                        if (json[field.Name] == null) json[field.Name] = field.Value;
             if (json["statusEffect"] is JValue name && name.Type == JTokenType.String) json["statusEffect"] = new JObject { ["type"] = name };
             var activated = json["activated"] as JObject;
             json.Remove("activated");

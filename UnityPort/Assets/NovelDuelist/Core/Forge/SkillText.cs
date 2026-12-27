@@ -82,6 +82,8 @@ namespace NovelDuelist.Core
             }
         }
 
+        internal static string Passive(PassiveEffect passive) => string.Join(" · ", Lasting(new Skill { PassiveEffect = passive }));
+
         private static IEnumerable<string> Lasting(Skill s)
         {
             var p = s.PassiveEffect;

@@ -107,8 +107,7 @@ namespace NovelDuelist.Core
             var rules = RarityRules.Get(brief.Rarity);
             int rank = RarityRules.Rank(brief.Rarity);
             bool isStructure = brief.CardType == CardTypes.Structure;
-            var usable = EffectCatalog.All.Where(e => brief.Allows(e) && RarityRules.Rank(e.MinRarity) <= rank && EffectFields.ContainsKey(e.Key)
-                && (e.Key != "directAttack" || brief.CardType == CardTypes.Unit)).ToList();
+            var usable = UsableEffects(brief).ToList();
 
             text.AppendLine().AppendLine("# skill에 쓸 수 있는 효과");
             if (isStructure) AppendPassives(text, rules, rank);
@@ -118,6 +117,10 @@ namespace NovelDuelist.Core
                 text.AppendLine("상태이상: " + string.Join(", ", StatusCatalog.Castable
                     .Select(s => $"{s.Type}({brief.Request.Flavor.NameOf(s)}{(s.Beneficial ? ", 아군에게" : "")})")));
         }
+
+        private static IEnumerable<EffectSpec> UsableEffects(DesignBrief brief) =>
+            EffectCatalog.All.Where(e => brief.Allows(e) && RarityRules.Rank(e.MinRarity) <= RarityRules.Rank(brief.Rarity)
+                && EffectFields.ContainsKey(e.Key) && (e.Key != "directAttack" || brief.CardType == CardTypes.Unit));
 
         private static void AppendPassives(StringBuilder text, RarityRules rules, int rank)
         {
@@ -198,12 +201,16 @@ namespace NovelDuelist.Core
                     + "\"combos\": [{\"action\": \"\", \"trigger\": \"\", \"scaling\": \"\"}], \"statuses\": []},");
             text.AppendLine("  \"attack\": 0, \"defense\": 0, \"hp\": 0,");
             string activated = brief.HasActivated
-                ? ", \"activated\": {\"name\": \"기동 효과 이름\", \"activationCost\": \"none|discardHand|sacrificeMinion|payHp\", 가벼운 효과 하나}" : "";
+                ? ", \"activated\": {\"name\": \"기동 효과 이름\", \"activationCost\": \"none|discardHand|sacrificeMinion|payHp\", \"효과 칸\": 수치}" : "";
             text.AppendLine(brief.Role == EffectRole.Vanilla
                 ? "  \"skill\": {\"isVanilla\": true, \"flavorText\": \"세계관 한 줄, 40자 이내\"}"
                 : $"  \"skill\": {{\"name\": \"효과 이름\", 고른 효과의 칸과 수치, \"description\": \"효과 설명\", \"flavorText\": \"세계관 한 줄, 40자 이내\"{activated}}}");
             text.AppendLine("}");
-            if (brief.HasActivated) text.AppendLine("activated는 전장에 있는 동안 플레이어가 턴마다 눌러 쓰는 효과다.");
+            if (!brief.HasActivated) return;
+            // 🐛 수정: "가벼운 효과 하나"라고만 해서, 모델이 "effect" 같은 칸을 지어내 그 안에 적었다.
+            var fields = UsableEffects(brief).Where(e => !BudgetFitter.NotActivatable.Contains(e.Key)).Select(e => e.Key);
+            text.AppendLine("activated는 전장에 있는 동안 플레이어가 턴마다 눌러 쓰는 가벼운 효과 하나다. 효과 칸은 skill과 똑같이 적고, 다른 칸으로 감싸지 않는다.");
+            text.AppendLine("activated에 쓸 수 있는 칸: " + string.Join(", ", fields));
         }
 
         /// <summary>정해진 것은 맨 끝에 둔다. 작은 모델은 마지막에 읽은 것을 가장 잘 지킨다.</summary>

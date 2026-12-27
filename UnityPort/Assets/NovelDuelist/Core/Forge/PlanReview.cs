@@ -22,9 +22,13 @@ namespace NovelDuelist.Core
 
         private static readonly (string Pattern, string Field)[] RequestWords =
         {
-            ("피해|데미지|타격|공격해", "damage"), ("방어막|실드|보호막", "shield"), ("회복|치유|힐", "heal"), ("드로우|뽑", "drawCards"),
+            ("피해|데미지|타격|공격해", "damage"),
+            // 🐛 수정: "방어막을 관통"을 방어막을 달라는 말로 읽어, AI에게 한 번 더 묻고 원하지 않은 방어막까지 붙었다.
+            (@"(?:방어막|실드|보호막)(?!\s*[을를]?\s*(?:모두|전부)?\s*(?:관통|무시|뚫|부수|부숴|파괴|제거|없애))", "shield"),
+            ("회복|치유|힐", "heal"), ("드로우|뽑", "drawCards"),
             ("마나", "manaGain"), (@"연타|연속\s*(?:타격|공격)|번\s*공격", "multiHit"), ("서치|찾아", "searchDeck"), ("파괴|제거", "destroy"),
-            (@"토큰|특수\s*소환", "summonToken"), ("관통", "pierceShield"), ("무적", "invulnerableTurns"), ("흡혈", "lifestealPercent"),
+            (@"토큰|특수\s*소환", "summonToken"), (@"관통|(?:방어막|실드|보호막)\s*[을를]?\s*(?:무시|뚫)", "pierceShield"),
+            ("무적", "invulnerableTurns"), ("흡혈", "lifestealPercent"),
         };
 
         private static readonly (string Pattern, string Status)[] RequestStatuses =
@@ -76,14 +80,23 @@ namespace NovelDuelist.Core
             if (string.IsNullOrWhiteSpace(request)) yield break;
             var active = new HashSet<string>(EffectCatalog.ActiveIn(skill).Select(e => e.Key));
             if (skill.Activated != null) active.UnionWith(EffectCatalog.ActiveIn(skill.Activated).Select(e => e.Key));
-            var missing = RequestWords.Where(w => Regex.IsMatch(request, w.Pattern) && !active.Contains(w.Field)).Select(w => w.Field)
-                .Concat(RequestStatuses.Where(w => Regex.IsMatch(request, w.Pattern)).Select(w => w.Status)
-                    // 플레이버 팩을 켠 사람은 화면에 보이는 새 이름으로 적는다.
-                    .Union(StatusCatalog.Castable.Where(s => request.Contains(order.Flavor.NameOf(s))).Select(s => s.Type))
-                    .Where(status => !Inflicts(skill, status)).Select(status => $"statusEffect.type = {status}"))
+            var missing = FieldsIn(request).Where(field => !active.Contains(field))
+                .Concat(StatusesIn(request, order.Flavor).Where(status => !Inflicts(skill, status)).Select(status => $"statusEffect.type = {status}"))
                 .ToList();
             if (missing.Count > 0) yield return $"요청한 효과가 빠졌다: {string.Join(", ", missing)}. 설명문에만 적지 말고 그 칸에 수치를 넣어라.";
         }
+
+        /// <summary>글에 구체적인 효과가 적혀 있는가.</summary>
+        internal static bool NamesEffect(string text, ForgeFlavor flavor) =>
+            !string.IsNullOrWhiteSpace(text) && (FieldsIn(text).Any() || StatusesIn(text, flavor).Any());
+
+        private static IEnumerable<string> FieldsIn(string text) =>
+            RequestWords.Where(w => Regex.IsMatch(text, w.Pattern)).Select(w => w.Field);
+
+        /// <summary>플레이버 팩을 켠 사람은 화면에 보이는 새 이름으로 적는다.</summary>
+        private static IEnumerable<string> StatusesIn(string text, ForgeFlavor flavor) =>
+            RequestStatuses.Where(w => Regex.IsMatch(text, w.Pattern)).Select(w => w.Status)
+                .Union(StatusCatalog.Castable.Where(s => text.Contains(flavor.NameOf(s))).Select(s => s.Type));
 
         private static bool Inflicts(Skill skill, string status) =>
             skill.StatusEffect?.Type == status || skill.Activated?.StatusEffect?.Type == status;

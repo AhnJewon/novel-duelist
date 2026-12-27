@@ -13,7 +13,7 @@ namespace NovelDuelist.Core
         private const int MaxTrims = 200;
 
         /// <summary>전장에 남는 카드가 되풀이해 쓰면 판이 무너지는 효과. 기동에는 담지 못한다.</summary>
-        private static readonly HashSet<string> NotActivatable = new HashSet<string>
+        internal static readonly HashSet<string> NotActivatable = new HashSet<string>
         {
             "passiveEffect", "aura", "trapTrigger", "directAttack", "isAoeSpell", "fuseSummon", "evolve", "summonToken",
             "searchDeck", "doubleCastNext", "invulnerableTurns",
@@ -108,6 +108,7 @@ namespace NovelDuelist.Core
             if ((!_card.IsUnit && !_card.IsStructure) || !EffectCatalog.ActiveIn(activated).Any())
             {
                 Skill.Activated = null;
+                Note(_card.IsUnit || _card.IsStructure ? "기동 효과에 쓸 수 있는 수치가 없어 뺐습니다." : "기동 효과는 소환수와 건축물만 가질 수 있어 뺐습니다.");
                 return;
             }
             if (PowerBudget.EffectPower(activated) > PowerBudget.FreeActivationLimit

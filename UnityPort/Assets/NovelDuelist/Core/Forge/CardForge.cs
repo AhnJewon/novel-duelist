@@ -131,7 +131,7 @@ namespace NovelDuelist.Core
         private static Skill ShapeSkill(Card card, DesignBrief brief, ForgedCard result)
         {
             var skill = card.Skill?.Clone() ?? new Skill();
-            if (card.IsStructure) skill.PassiveEffect = PassiveOf(card, skill, result.Archetype);
+            if (card.IsStructure) skill.PassiveEffect = PassiveOf(card, skill, result);
             else if (skill.PassiveEffect != null)
             {
                 skill.PassiveEffect = null;
@@ -167,10 +167,17 @@ namespace NovelDuelist.Core
             if (skill.StatusEffect.Value <= 0) skill.StatusEffect.Value = spec.DefaultValue;
         }
 
-        private static PassiveEffect PassiveOf(Card card, Skill skill, Archetype archetype)
+        private static PassiveEffect PassiveOf(Card card, Skill skill, ForgedCard result)
         {
-            var passive = StructurePassives.Normalize(skill.PassiveEffect, card.Rarity)
-                ?? StructurePassives.Default(DeckStyle.Of(archetype), card.Rarity);
+            var archetype = result.Archetype;
+            var passive = StructurePassives.Normalize(skill.PassiveEffect, card.Rarity);
+            if (passive == null)
+            {
+                passive = StructurePassives.Default(DeckStyle.Of(archetype), card.Rarity);
+                result.Notes.Add("쓸 수 있는 지속 효과가 없어 기본 효과를 넣었습니다.");
+            }
+            else if (SkillText.Passive(skill.PassiveEffect) != SkillText.Passive(passive))
+                result.Notes.Add($"지속 효과를 등급에 맞췄습니다: {SkillText.Passive(skill.PassiveEffect)} → {SkillText.Passive(passive)}");
             var aura = passive.Aura;
             if (aura == null) return passive;
             if (aura.Scope == "element") aura.ScopeValue = card.Element;

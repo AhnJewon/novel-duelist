@@ -57,8 +57,8 @@ namespace NovelDuelist.Core
         private static void NoteNumbers(Card plan, Card card, List<string> notes)
         {
             if (plan.Cost != card.Cost) notes.Add($"마나를 맞췄습니다: {plan.Cost} → {card.Cost}");
-            string before = Body(plan), after = Body(card);
-            if (before != after) notes.Add($"능력치를 등급과 마나에 맞췄습니다: {before} → {after}");
+            string plannedBody = Body(plan), body = Body(card);
+            if (plannedBody != body) notes.Add($"능력치를 등급과 마나에 맞췄습니다: {plannedBody} → {body}");
             if (plan.Skill == null) return;
 
             foreach (var effect in EffectCatalog.AbilitiesIn(card.Skill).Where(e => e.Read != null && e.IsOn(plan.Skill)))
@@ -67,9 +67,14 @@ namespace NovelDuelist.Core
                 if (Math.Abs(was - now) > 0.001)
                     notes.Add($"{effect.Label} 수치를 등급과 마나에 맞췄습니다: {Amount(effect, was)} → {Amount(effect, now)}");
             }
+            if (plan.Skill.PassiveEffect != null && card.Skill.PassiveEffect != null)
+            {
+                string planned = SkillText.Passive(plan.Skill.PassiveEffect), settled = SkillText.Passive(card.Skill.PassiveEffect);
+                if (planned != settled) notes.Add($"지속 효과를 등급과 마나에 맞췄습니다: {planned} → {settled}");
+            }
             if (!plan.Skill.HasStatus || !card.Skill.HasStatus) return;
-            string planned = Status(plan.Skill.StatusEffect), settled = Status(card.Skill.StatusEffect);
-            if (planned != settled) notes.Add($"상태이상을 등급과 마나에 맞췄습니다: {planned} → {settled}");
+            string plannedStatus = Status(plan.Skill.StatusEffect), status = Status(card.Skill.StatusEffect);
+            if (plannedStatus != status) notes.Add($"상태이상을 등급과 마나에 맞췄습니다: {plannedStatus} → {status}");
         }
 
         private static string Body(Card card) =>
