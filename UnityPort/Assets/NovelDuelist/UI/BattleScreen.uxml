@@ -117,21 +117,23 @@
                 <ui:Button name="closeForgeButton" text="보스 선택으로" class="button button--primary" />
             </ui:VisualElement>
             <ui:VisualElement name="settingsPanel" class="result hidden">
-                <ui:VisualElement class="result__panel import__panel">
+                <ui:VisualElement class="result__panel import__panel settings__panel">
                     <ui:Label text="AI 설정" class="import__title" />
-                    <ui:Label text="카드 기획" class="settings__heading" />
-                    <ui:VisualElement name="llmOptions" class="filters" />
-                    <ui:TextField name="llmKey" label="API 키" class="field" />
-                    <ui:TextField name="llmModel" label="모델" class="field" />
-                    <ui:TextField name="llmUrl" label="주소" class="field" />
-                    <ui:Button name="listModelsButton" text="쓸 수 있는 모델 불러오기" class="button" />
-                    <ui:Label text="그림 (NovelAI)" class="settings__heading" />
-                    <ui:TextField name="novelAiKey" label="API 키" class="field" />
-                    <ui:TextField name="novelAiModel" label="모델" class="field" />
-                    <ui:VisualElement name="artOptions" class="filters" />
-                    <ui:TextField name="artists" label="작가 (쉼표로 구분. 한 장에 한 명만 씁니다)" class="field" />
-                    <ui:TextField name="tipoUrl" label="TIPO 주소" class="field" />
-                    <ui:Label name="settingsWarning" class="import__text" />
+                    <ui:ScrollView class="settings__body" horizontal-scroller-visibility="Hidden">
+                        <ui:Label text="카드 기획" class="settings__heading" />
+                        <ui:VisualElement name="llmOptions" class="filters" />
+                        <ui:TextField name="llmKey" label="API 키" class="field" />
+                        <ui:TextField name="llmModel" label="모델" class="field" />
+                        <ui:TextField name="llmUrl" label="주소" class="field" />
+                        <ui:Button name="listModelsButton" text="쓸 수 있는 모델 불러오기" class="button" />
+                        <ui:Label text="그림 (NovelAI)" class="settings__heading" />
+                        <ui:TextField name="novelAiKey" label="API 키" class="field" />
+                        <ui:TextField name="novelAiModel" label="모델" class="field" />
+                        <ui:VisualElement name="artOptions" class="filters" />
+                        <ui:TextField name="artists" label="작가 (쉼표로 구분. 한 장에 한 명만 씁니다)" class="field" />
+                        <ui:TextField name="tipoUrl" label="TIPO 주소" class="field" />
+                        <ui:Label name="settingsWarning" class="import__text" />
+                    </ui:ScrollView>
                     <ui:Label name="settingsMessage" class="import__text" />
                     <ui:VisualElement class="deck__actions">
                         <ui:Button name="saveSettingsButton" text="저장" class="button button--primary" />

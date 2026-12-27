@@ -117,7 +117,8 @@ namespace NovelDuelist.Core
         {
             if (card.IsStructure) return new[] { "scenery", "no humans" };
             if (subjects <= 0) return new[] { "no humans" };
-            if (!card.IsUnit) return subjects == 1 ? new[] { "solo" } : new[] { "multiple characters" };
+            // 주문과 함정은 한 명을 적어도 그 상대가 함께 나오는 일이 많아 solo라고 못 박지 않는다.
+            if (!card.IsUnit) return subjects == 1 ? new string[0] : new[] { "multiple characters" };
             if (card.Sex == BodySex.None) return subjects == 1 ? new[] { "no humans", "solo" } : new[] { "no humans" };
             string person = card.Sex == BodySex.Male ? "boy" : "girl";
             return subjects == 1 ? new[] { "1" + person, "solo" } : new[] { $"{subjects}{person}s" };
