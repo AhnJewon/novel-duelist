@@ -106,7 +106,7 @@ namespace NovelDuelist.Data
                     request.Headers.TryAddWithoutValidation("x-api-key", target.ApiKey);
                     request.Headers.Add("anthropic-version", "2026-10-21");
                     break;
-                case LlmProvider.LmStudio when string.IsNullOrEmpty(target.ApiKey): break;
+                case string _ when target.Provider.IsLocal && string.IsNullOrEmpty(target.ApiKey): break;
                 default:
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", target.ApiKey);
                     break;
@@ -167,6 +167,8 @@ namespace NovelDuelist.Data
             };
             // LM Studio 문서에는 json_schema만 있고 json_object가 없다. 지시문이 JSON을 요구하므로 형식을 강제하지 않는다.
             if (target.Provider.Key != LlmProvider.LmStudio) body["response_format"] = new JObject { ["type"] = "json_object" };
+            // Ollama에서처럼 생각을 끈다. 내 컴퓨터에서는 생각이 카드보다 길어지면 그만큼 기다려야 한다.
+            if (target.Provider.Key == LlmProvider.LlamaCpp) body["chat_template_kwargs"] = new JObject { ["enable_thinking"] = false };
             var json = await Send(target, AiTransport.Post(target.Url + "/chat/completions", body), cancel);
             RefuseIf(!string.IsNullOrEmpty((string)json.SelectToken("choices[0].message.refusal")), target);
             string reason = (string)json.SelectToken("choices[0].finish_reason");

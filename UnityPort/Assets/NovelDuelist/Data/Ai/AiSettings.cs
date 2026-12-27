@@ -10,6 +10,7 @@ namespace NovelDuelist.Data
     public sealed class LlmProvider
     {
         public const string Ollama = "ollama";
+        public const string LlamaCpp = "llamacpp";
         public const string LmStudio = "lmstudio";
         public const string OpenAi = "openai";
         public const string Gemini = "gemini";
@@ -27,12 +28,17 @@ namespace NovelDuelist.Data
         public string Setup;
 
         /// <summary>내 컴퓨터에서 돌아 키 없이도 되고 요금도 없는가.</summary>
-        public bool IsLocal => Key == Ollama || Key == LmStudio;
+        public bool IsLocal => Key == Ollama || Key == LlamaCpp || Key == LmStudio;
 
         public static readonly IReadOnlyList<LlmProvider> All = new[]
         {
             new LlmProvider { Key = Ollama, Label = "Ollama (내 컴퓨터)", Url = "http://127.0.0.1:11434", Model = "hf.co/bartowski/Qwen_Qwen3.5-4B-GGUF:Q4_K_M" },
-            // 기본 모델이 없다. 무엇을 내려받아 두었는지는 사람마다 다르다.
+            // 아래 둘은 기본 모델이 없다. 무엇을 내려받아 두었는지는 사람마다 다르다.
+            new LlmProvider
+            {
+                Key = LlamaCpp, Label = "llama.cpp (내 컴퓨터)", Url = "http://127.0.0.1:8080/v1", Model = "", KeyHint = "--api-key를 썼을 때만",
+                Setup = "llama-server --models-dir 모델폴더 --port 8080 -c 16384 -np 1 로 서버를 켜 주세요. 그다음 모델을 불러와 고르세요.",
+            },
             new LlmProvider
             {
                 Key = LmStudio, Label = "LM Studio (내 컴퓨터)", Url = "http://127.0.0.1:1234/v1", Model = "", KeyHint = "서버 인증을 켰을 때만",

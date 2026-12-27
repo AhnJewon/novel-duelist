@@ -78,6 +78,20 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
+        public void LlamaCpp_asks_for_json_without_thinking()
+        {
+            _server.Answer("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\"}}]}");
+            var settings = new AiSettings { Provider = LlmProvider.LlamaCpp };
+            settings.Account.Model = "gemma-4-31B-it-Q4_K_M.gguf";
+            Assert.IsTrue(settings.Target().IsLarge);
+            Assert.AreEqual("{}", Ask(settings.Target()).Text);
+            Assert.AreEqual("http://127.0.0.1:8080/v1/chat/completions", _server.LastRequest.RequestUri.ToString());
+            Assert.IsNull(_server.LastRequest.Headers.Authorization);
+            Assert.AreEqual("json_object", (string)_server.LastBody.SelectToken("response_format.type"));
+            Assert.AreEqual(false, (bool)_server.LastBody.SelectToken("chat_template_kwargs.enable_thinking"));
+        }
+
+        [Test]
         public void Gemini_answers_leave_out_the_thoughts()
         {
             _server.Answer("{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"음\",\"thought\":true},{\"text\":\"{}\"}]}}]}");
