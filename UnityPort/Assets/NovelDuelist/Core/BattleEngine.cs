@@ -439,7 +439,7 @@ namespace NovelDuelist.Core
             {
                 Write(LogKind.Play, $"{side.Name} 주문 [{card.Name}]");
                 RunArchetypeCombos(side, card);
-                CastSkill(side, card, picked, "주문", allowAoe: true);
+                CastSkill(side, card, picked, "주문");
                 return true;
             }
 
@@ -450,14 +450,14 @@ namespace NovelDuelist.Core
                 ? $"{side.Name} 건축물 [{card.Name}] (내구 {entity.MaxHp}, 방어막 {entity.MaxShield})"
                 : $"{side.Name} 소환 [{card.Name}] ({entity.Attack}/{entity.Defense}/{entity.MaxHp})");
             RunArchetypeCombos(side, card);
-            CastSkill(side, card, picked, "전투의 함성", allowAoe: false);
+            CastSkill(side, card, picked, "전투의 함성");
             return true;
         }
 
-        private void CastSkill(BattleSide side, Card card, IReadOnlyList<string> picked, string label, bool allowAoe)
+        private void CastSkill(BattleSide side, Card card, IReadOnlyList<string> picked, string label)
         {
             if (card.Skill == null) return;
-            var cast = new SkillCast(card, card.Skill, side, OpponentOf(side)) { Picked = picked, Label = label, AllowAoe = allowAoe };
+            var cast = new SkillCast(card, card.Skill, side, OpponentOf(side)) { Picked = picked, Label = label, AllowAoe = true };
             ApplySkill(cast);
             if (!side.Buffs.DoubleCast) return;
             side.Buffs.DoubleCast = false;

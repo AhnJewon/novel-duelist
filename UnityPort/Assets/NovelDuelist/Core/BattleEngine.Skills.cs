@@ -18,6 +18,7 @@ namespace NovelDuelist.Core
             public readonly BattleSide Foe;
             public IReadOnlyList<string> Picked;
             public string Label = "효과";
+            /// <summary>"전체" 대상이 정말 전체에 닿는가. 턴마다 쓰는 기동만 false다.</summary>
             public bool AllowAoe;
 
             public SkillCast(Card card, Skill skill, BattleSide side, BattleSide foe)

@@ -139,6 +139,7 @@ namespace NovelDuelist.Core
             {
                 Label = label,
                 Picked = DefaultEntryTargets(side, entity.Skill),
+                AllowAoe = true,
             });
             _entryDepth--;
         }
