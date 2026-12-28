@@ -707,6 +707,8 @@ namespace NovelDuelist.Tests
         [TestCase("1boy, solo, human, clockwork atelier, mechanical parts", "태엽 인형을 고치는 장인", "mechanical arms, mechanical hands, gloves", "gloves")]
         [TestCase("1girl, solo, mechanical parts, joints", "태엽 인형", "mechanical arms", "mechanical arms")]
         [TestCase("library, floating islands", "", "starry sky, tree", "starry sky, tree")]
+        [TestCase("crystal cave, holy knight, spear of light", "빛의 창", "dragon, claws, animal focus, armor", "armor")]
+        [TestCase("1girl, solo, flowing navy robes, starry night", "점성술사", "white robe, star (sky), staff", "star (sky), staff")]
         public void Tag_answers_fit_who_and_what_the_scene_holds(string scenery, string concept, string answer, string kept) =>
             Assert.AreEqual(kept, string.Join(", ", TagModel.Clean(answer, ArtPrompt.Tags(scenery), concept, out _)));
 
@@ -746,7 +748,7 @@ namespace NovelDuelist.Tests
                 StringAssert.Contains("full body shot 대신", prompt);
                 if (brief.NameShape.Shape != "소유격")
                 {
-                    StringAssert.Contains("조사 \"의\"만 피하고", prompt);
+                    StringAssert.Contains("조사 \"의\"는 쓰지 않는다", prompt);
                     StringAssert.DoesNotContain("이름의 모양과 인물 수는 권장이다", prompt);
                 }
             }

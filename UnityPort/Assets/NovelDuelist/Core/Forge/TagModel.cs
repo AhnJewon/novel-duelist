@@ -126,7 +126,7 @@ namespace NovelDuelist.Core
         private static readonly HashSet<string> AnimalEarTags = Words("animal ears, cat ears, fox ears, wolf ears, rabbit ears, dog ears");
         private static readonly HashSet<string> GoreTags = Words("hanged, blood, blood stain, blood trail, blood on weapon");
         private static readonly HashSet<string> BodyAnomalyTags = Words("monster boy, monster girl, monsterification, no arms, no legs, extra arms");
-        private static readonly HashSet<string> CreatureTags = Words("monster, giant monster, creature, animal, giant animal");
+        private static readonly HashSet<string> CreatureTags = Words("monster, giant monster, creature, animal, giant animal, animal focus, dragon, dragon claw, claws, cat, dog");
         private static readonly Regex FaceTag = new Regex(@"\b(?:eyes?|mouth|teeth|fangs?|tongue|face)$");
         private static readonly HashSet<string> DeepWaterContradictTags = Words("sunlight, sunbeam");
         private static readonly HashSet<string> DayTags = Words("day, blue sky, clear sky, sunlight, sunbeam, sun, sunrise, morning, noon");
@@ -168,7 +168,7 @@ namespace NovelDuelist.Core
         private static readonly Regex AnimalEarContext = WordHint("ear|ears|beast|furry|cat|fox|wolf|rabbit|dog");
         // 컨셉은 한국어로 적힌다. 한국어에는 조사가 붙으므로 낱말 경계를 보지 않는다.
         private static readonly Regex CreatureContext = new Regex(
-            @"\b(?:monsters?|beasts?|creatures?|animals?|dragons?|demons?|mimic|slime|undead|wol(?:f|ves)|birds?|snakes?|serpents?|kraken|whales?|golems?)\b|괴물|괴수|몬스터|짐승|동물|마물|드래곤|미믹", Loose);
+            @"\b(?:monsters?|beasts?|creatures?|animals?|dragons?|demons?|mimic|slime|cats?|dogs?|rodents?|undead|wol(?:f|ves)|birds?|snakes?|serpents?|kraken|whales?|golems?)\b|괴물|괴수|몬스터|짐승|동물|마물|드래곤|미믹", Loose);
         private static readonly Regex MachineContext = new Regex(
             @"\b(?:mechanical|clockwork|machines?|robots?|androids?|cyborg|mecha|golems?|automatons?|prosthetic|construct)\b|기계|태엽|로봇|골렘|의수", Loose);
         private static readonly Regex MachineBody = new Regex(@"\b(?:cyborg|prosthetics?|mechanical (?:arms?|hands?|legs?|limbs?))\b|의수|의족", Loose);
@@ -197,7 +197,8 @@ namespace NovelDuelist.Core
 
         private static bool Mentions(string context, string tag) =>
             // 🐛 수정: 글자로만 견주어서, 장면의 sailors가 sailor로 시작하는 작품의 태그를 들여보냈다.
-            Regex.Split(tag, @"[\s()]+").Any(word => word.Length >= 3 && Regex.IsMatch(context, $@"(^|[^a-z0-9]){Regex.Escape(word)}([^a-z0-9]|$)"));
+            // robes와 robe, starry와 star는 같은 것이다. 이 두 꼬리만 받아 준다.
+            Regex.Split(tag, @"[\s()]+").Any(word => word.Length >= 3 && Regex.IsMatch(context, $@"(^|[^a-z0-9]){Regex.Escape(word)}(?:s|ry)?([^a-z0-9]|$)"));
 
         /// <summary>장소를 지우는 단색 배경이거나, 장면에 나온 물건·인물·시간대·환경과 모순되는 태그인가.</summary>
         private static bool Contradicts(string scene, string context, string tag)
