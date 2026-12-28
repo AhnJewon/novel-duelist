@@ -16,16 +16,19 @@ namespace NovelDuelist.Data
     /// </summary>
     internal static class LenientJson
     {
+        /// <param name="looksWhole">찾는 것이 온전히 적힌 객체인가. 비워 두면 카드를 찾는다.</param>
         /// <returns>객체를 찾지 못하면 null.</returns>
-        public static JObject Find(string text)
+        public static JObject Find(string text, Func<JObject, bool> looksWhole = null)
         {
             text = Regex.Replace(text ?? "", @"<(think|thought)>.*?(</\1>|$)", "", RegexOptions.Singleline | RegexOptions.IgnoreCase);
             var found = Objects(text).Select(TryParse).Where(o => o != null).ToList();
-            // 끊긴 답에서는 안쪽 조각만 온전하다. 카드처럼 보이는 것이 없으면 끊긴 바깥 객체를 닫아서 읽는다.
-            return found.FirstOrDefault(o => o["name"] != null && (o["skill"] != null || o["attack"] != null))
+            // 끊긴 답에서는 안쪽 조각만 온전하다. 찾는 것처럼 보이는 것이 없으면 끊긴 바깥 객체를 닫아서 읽는다.
+            return found.FirstOrDefault(looksWhole ?? LooksLikeCard)
                 ?? CloseTruncated(text)
                 ?? found.LastOrDefault();
         }
+
+        private static bool LooksLikeCard(JObject o) => o["name"] != null && (o["skill"] != null || o["attack"] != null);
 
         /// <summary>글 속에서 짝이 맞는 가장 바깥 객체들.</summary>
         private static IEnumerable<string> Objects(string text)

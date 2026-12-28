@@ -376,6 +376,171 @@ namespace NovelDuelist.Tests
             Assert.IsTrue(texts.Any(t => t.Contains("절반 이하") && t.Contains("[강철 거인]으로 진화")));
         }
 
+        [UnityTest]
+        public IEnumerator ForgedBossIsEditedSavedShownFirstWithArtAndDeleted()
+        {
+            var server = new FakeBossServer();
+            BattleScreen.AiHandler = server;
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key" });
+            yield return OpenScene();
+
+            Click("bossForgeButton");
+            Assert.IsFalse(_root.Q("bossForge").ClassListContains("hidden"));
+
+            var styleChoice = _root.Q<DropdownField>("bossStyleChoice");
+            styleChoice.index = 2;
+            StringAssert.Contains(BossStyle.All[1].Description, _root.Q<Label>("bossStyleDesc").text);
+
+            _root.Q<TextField>("bossConcept").value = "어두운 동굴의 골렘";
+            Click("bossPlanButton");
+            yield return WaitUntil(() => !_root.Q("bossForgeResult").ClassListContains("hidden") && _root.Q("bossSaveButton").enabledSelf);
+
+            Assert.AreEqual(1, server.PlanCalls);
+            Assert.AreEqual("심연의 수호자", _root.Q<TextField>("bossEditName").value);
+            Assert.AreEqual("여기까지 잘 왔다.", _root.Q<TextField>("bossEditDialogueStart").value);
+            Assert.AreEqual("더 이상 봐주지 않겠다!", _root.Q<TextField>("bossEditDialogueLowHp").value);
+            StringAssert.Contains("shadow golem", _root.Q<TextField>("bossArtPrompt").value);
+            StringAssert.Contains("TIPO 없이", _root.Q<Label>("bossForgeStatus").text);
+
+            _root.Q<TextField>("bossEditName").value = "수정된 보스";
+            _root.Q<IntegerField>("bossEditHp").value = 999;
+            _root.Q<TextField>("bossEditDialogueStart").value = "새로운 시작 대사";
+            _root.Q<TextField>("bossEditDialogueLowHp").value = "새로운 격노 대사";
+            StringAssert.Contains("400", _root.Q<Label>("bossEditHpNote").text);
+
+            Click("bossDrawButton");
+            yield return WaitUntil(() => _root.Q("bossDrawButton").enabledSelf);
+            Assert.AreEqual(1, server.ArtCalls);
+            Assert.AreEqual("수정된 보스", _root.Q<TextField>("bossEditName").value);
+            Assert.AreEqual(999, _root.Q<IntegerField>("bossEditHp").value);
+            Assert.AreEqual("새로운 시작 대사", _root.Q<TextField>("bossEditDialogueStart").value);
+            Assert.AreEqual("새로운 격노 대사", _root.Q<TextField>("bossEditDialogueLowHp").value);
+            Assert.AreEqual("그림만 다시", _root.Q<Button>("bossDrawButton").text);
+            Assert.IsNotNull(_root.Q("bossForgeDetail").Q(className: "detail__art").style.backgroundImage.value.texture);
+
+            Click("bossSaveButton");
+            yield return OpenScene();
+
+            var bossList = _root.Q("bossList");
+            Assert.AreEqual(7, bossList.childCount);
+            var first = bossList[0];
+            Assert.AreEqual("수정된 보스", first.Q<Label>(className: "boss-card__name").text);
+            StringAssert.Contains("체력 400", first.Q<Label>(className: "boss-card__stats").text);
+            Assert.AreEqual("새로운 시작 대사", first.Q<Label>(className: "boss-card__quote").text);
+            Assert.IsNotNull(first.Q(className: "boss-card__art")?.style.backgroundImage.value.texture);
+            Assert.IsNotNull(first.Q<Button>(className: "boss-card__delete"));
+            Assert.IsNull(bossList[1].Q<Button>(className: "boss-card__delete"));
+
+            // StartBattle(int, seed)는 계속 기본 보스 번호를 쓴다.
+            _screen.StartBattle(0, 7);
+            Assert.AreNotEqual("수정된 보스", _screen.Battle.Boss.Name);
+            Click("leaveButton");
+
+            var savedBoss = new CardCollection(
+                CardJson.ParseLibrary(File.ReadAllText(Path.Combine(Application.dataPath, "NovelDuelist/Data/card-library.json"))),
+                new CollectionStore(_saveFolder).Load(out _)).ForgedBosses.Single();
+            Click($"boss_{savedBoss.Id}");
+            yield return null;
+            Assert.AreEqual("수정된 보스", _root.Q("bossPanel").Q<Label>(className: "side-panel__name").text);
+            Assert.AreEqual("400 / 400", _root.Q("bossPanel").Q<Label>(className: "side-panel__hp-text").text);
+            Assert.IsNotNull(_root.Q("bossPanel").Q(className: "side-panel__art")?.style.backgroundImage.value.texture);
+            Click("leaveButton");
+
+            // 지우기 전에 한 번 더 묻는다.
+            string deleteName = $"deleteBoss_{savedBoss.Id}";
+            Click(deleteName);
+            Assert.AreEqual("한 번 더 누르면 삭제", _root.Q<Button>(deleteName).text);
+            Assert.AreEqual(7, _root.Q("bossList").childCount);
+            Click(deleteName);
+            Assert.AreEqual(6, _root.Q("bossList").childCount);
+            Assert.IsNull(new CollectionStore(_saveFolder).LoadArt(savedBoss.Id));
+
+            yield return OpenScene();
+            Assert.AreEqual(6, _root.Q("bossList").childCount);
+        }
+
+        [UnityTest]
+        public IEnumerator ForgedBossWithoutAiStopRemakeAndFightWork()
+        {
+            var server = new FakeBossServer { PlanDelayMs = 1500 };
+            BattleScreen.AiHandler = server;
+            yield return OpenScene();
+
+            Click("bossForgeButton");
+            Click("bossPlanButton");
+            yield return WaitUntil(() => !_root.Q("bossStopButton").ClassListContains("hidden"));
+            Click("bossStopButton");
+            yield return WaitUntil(() => _root.Q("bossPlanButton").enabledSelf);
+            StringAssert.Contains("멈췄습니다", _root.Q<Label>("bossForgeStatus").text);
+
+            int planCallsAfterStop = server.PlanCalls;
+            Click("bossWithoutAiButton");
+            Assert.IsFalse(_root.Q("bossForgeResult").ClassListContains("hidden"));
+            Assert.AreEqual(planCallsAfterStop, server.PlanCalls);
+            Assert.IsNotEmpty(_root.Q<TextField>("bossArtPrompt").value);
+
+            _root.Q<TextField>("bossEditName").value = "   ";
+            Click("bossSaveButton");
+            Assert.IsFalse(_root.Q("bossForgeResult").ClassListContains("hidden"));
+            StringAssert.Contains("이름", _root.Q<Label>("bossForgeStatus").text);
+
+            _root.Q<TextField>("bossEditName").value = "연습 보스";
+            Click("bossRemakeButton");
+            Assert.AreEqual(planCallsAfterStop, server.PlanCalls);
+            Assert.IsNotEmpty(_root.Q<TextField>("bossEditName").value);
+
+            _root.Q<TextField>("bossEditName").value = "연습 보스";
+            Click("bossSaveAndFightButton");
+            yield return null;
+            Assert.IsNotNull(_screen.Battle);
+            Assert.AreEqual("연습 보스", _screen.Battle.Boss.Name);
+            Assert.IsNull(_root.Q("bossPanel").Q(className: "side-panel__art"));
+        }
+
+        [UnityTest]
+        public IEnumerator FlavorPackSkipsForgedBossRenameAndBlocksUnfilteredBossArt()
+        {
+            var server = new FakeBossServer();
+            BattleScreen.AiHandler = server;
+            var library = CardJson.ParseLibrary(File.ReadAllText(Path.Combine(Application.dataPath, "NovelDuelist/Data/card-library.json")));
+            string baseBossId = library.Bosses[0].Id;
+            new CollectionStore(_saveFolder).Save(new CollectionSave
+            {
+                Bosses = new List<BossDefinition>
+                {
+                    new BossDefinition
+                    {
+                        Id = "custom-boss-flavor-test", Name = "내 커스텀 보스", Element = "fire", MaxHp = 150, Shield = 20,
+                        DialogueOnStart = "내 대사", DialogueLowHp = "내 격노",
+                    },
+                },
+            });
+            new FlavorStore(_saveFolder).Save(new FlavorPack
+            {
+                Label = "시험 팩",
+                Bosses = new Dictionary<string, FlavorPack.Names>
+                {
+                    [baseBossId] = new FlavorPack.Names { Name = "바뀐 기본 보스" },
+                    ["custom-boss-flavor-test"] = new FlavorPack.Names { Name = "바뀌면 안 되는 보스" },
+                },
+                Forge = new ForgeFlavor { Rating = "deep" },
+            });
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key" });
+            yield return OpenScene();
+
+            var bossList = _root.Q("bossList");
+            Assert.AreEqual("내 커스텀 보스", bossList[0].Q<Label>(className: "boss-card__name").text);
+            Assert.AreEqual("내 대사", bossList[0].Q<Label>(className: "boss-card__quote").text);
+            Assert.AreEqual("바뀐 기본 보스", bossList[1].Q<Label>(className: "boss-card__name").text);
+
+            Click("bossForgeButton");
+            Click("bossWithoutAiButton");
+            Click("bossDrawButton");
+            yield return WaitUntil(() => _root.Q("bossDrawButton").enabledSelf);
+            StringAssert.Contains("걸러 낼 낱말 목록", _root.Q<Label>("bossForgeStatus").text);
+            Assert.AreEqual(0, server.ArtCalls);
+        }
+
         private static IEnumerator WaitUntil(Func<bool> done)
         {
             float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
@@ -460,6 +625,54 @@ namespace NovelDuelist.Tests
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(response, Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    /// <summary>보스 기획과 그림 요청에만 답하는 가짜 서버. TIPO는 거절해 정해 둔 태그로 바로 넘어가게 한다.</summary>
+    internal sealed class FakeBossServer : HttpMessageHandler
+    {
+        private const string Boss = "{\\\"name\\\":\\\"심연의 수호자\\\",\\\"title\\\":\\\"Abyssal Guardian\\\",\\\"element\\\":\\\"dark\\\",\\\"sex\\\":\\\"none\\\","
+            + "\\\"dialogueOnStart\\\":\\\"여기까지 잘 왔다.\\\",\\\"dialogueLowHp\\\":\\\"더 이상 봐주지 않겠다!\\\","
+            + "\\\"visualSeeds\\\":[\\\"giant shadow golem\\\",\\\"glowing purple eyes\\\"],\\\"place\\\":\\\"dark cavern\\\",\\\"pose\\\":\\\"from below\\\"}";
+
+        private readonly byte[] _artZip;
+
+        public int PlanDelayMs { get; set; }
+        public int PlanCalls { get; private set; }
+        public int ArtCalls { get; private set; }
+
+        public FakeBossServer()
+        {
+            var texture = new Texture2D(2, 2);
+            byte[] png = texture.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(texture);
+            using (var memory = new MemoryStream())
+            {
+                using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, true))
+                using (var entry = archive.CreateEntry("image_0.png").Open())
+                    entry.Write(png, 0, png.Length);
+                _artZip = memory.ToArray();
+            }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            string url = request.RequestUri.ToString();
+            if (url.Contains("novelai"))
+            {
+                ArtCalls++;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_artZip) };
+            }
+            if (!url.Contains("11434"))
+                throw new HttpRequestException("연결 거부");
+
+            PlanCalls++;
+            int delay = PlanDelayMs;
+            if (delay > 0) await Task.Delay(delay, cancel);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"message\":{\"content\":\"" + Boss + "\"},\"done_reason\":\"stop\"}", Encoding.UTF8, "application/json"),
             };
         }
     }

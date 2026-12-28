@@ -135,7 +135,7 @@ namespace NovelDuelist.Core
         }
 
         /// <summary>긴 이름은 앞 어절부터 버린다. 한국어 이름은 뒤쪽이 정체를 담는다.</summary>
-        private static string Shorten(string name)
+        internal static string Shorten(string name)
         {
             if (name.Length <= MaxLength) return name;
             string kept = "";

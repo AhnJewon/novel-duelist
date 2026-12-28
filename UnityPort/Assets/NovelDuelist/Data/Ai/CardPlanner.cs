@@ -43,16 +43,16 @@ namespace NovelDuelist.Data
             }
             if (plan == null) throw new AiException("AI의 답에서 카드를 읽지 못했습니다. 다시 해 보거나 더 큰 모델을 써 보세요.");
             var similar = archetypes.FirstOrDefault(a => a.Id == plan.SameAs);
-            return CardForge.Assemble(plan, brief, archetypes, NextId(), _random, similar);
+            return CardForge.Assemble(plan, brief, archetypes, NextId("custom"), _random, similar);
         }
 
-        /// <summary>시각으로 만들되, 같은 순간에 만든 두 장이 같은 id를 갖지 않게 한다.</summary>
-        private static string NextId()
+        /// <summary>시각으로 만들되, 같은 순간에 만든 둘이 같은 id를 갖지 않게 한다.</summary>
+        internal static string NextId(string prefix)
         {
             lock (IdLock)
             {
                 _lastId = Math.Max(_lastId + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                return $"custom-{_lastId}";
+                return $"{prefix}-{_lastId}";
             }
         }
 

@@ -12,7 +12,7 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 | 폴더 | 하는 일 |
 |---|---|
 | `Assets/NovelDuelist/Core` | 전투 규칙 전체. 순수 C#이라 Unity 없이도 컴파일된다 |
-| `Assets/NovelDuelist/Core/Forge` | 카드 연성 규칙. 추첨, 지시문, 예산 정산, 이름 교정, 새 카드군 |
+| `Assets/NovelDuelist/Core/Forge` | 카드와 보스 연성 규칙. 추첨, 지시문, 예산 정산, 이름 교정, 새 카드군 |
 | `Assets/NovelDuelist/Data` | 웹에서 내보낸 카드·보스 JSON, 보관함 저장과 가져오기 |
 | `Assets/NovelDuelist/Data/Ai` | LLM과 NovelAI에 요청을 보내고 답을 읽는 부분 |
 | `Assets/NovelDuelist/Data/Duel` | 사람과의 대전. 두 게임을 잇는 TCP 연결과 행동 주고받기 |
@@ -55,7 +55,7 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 순서는 `DesignBrief`(추첨) → `ForgePrompt`(지시문) → `LlmClient` → `PlanReader` → `PlanReview`(검토) → `CardForge`(조립과 정산)이고, `CardPlanner`가 이것을 잇는다.
 테스트는 가짜 서버(`FakeAiServer`)만 부른다.
 
-웹의 연성소에 있지만 여기 없는 것: 보스 연성, Vertex 인증, 자연어 태그 사전, 레퍼런스 그림, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 진화와 합체 연결, 미구현 효과 장부.
+웹의 연성소에 있지만 여기 없는 것: Vertex 인증, 자연어 태그 사전, 레퍼런스 그림, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 진화와 합체 연결, 미구현 효과 장부.
 
 ### 카드팩
 
@@ -69,6 +69,17 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 - 그림을 그릴 등급을 골라 둘 수 있고, 이 선택은 `AI 설정`과 같은 파일에 저장된다.
 
 팩의 이름과 소재는 `PackTheme`, 추첨은 `CardPack`, 여는 순서와 저장은 `PackSession`, 화면과 공개 연출은 `PackView`에 있다. 웹과 다르게 둔 것은 `docs/DECISIONS.md` #276에 적었다.
+
+### 보스 연성
+
+첫 화면의 `보스 연성`에서 보스를 만들어 저장하거나 바로 싸운다. 연성한 보스는 보스 목록의 앞에 나오고 거기서 지운다.
+
+- AI는 이름, 대사, 생김새를 짓는다. 속성은 고르지 않았을 때만 AI가 정한다. 체력과 방어막은 성향 다섯 가지 가운데 고르거나 뽑힌 것을 따른다.
+- 카드군을 고르면 보스가 그 카드군의 카드로 싸운다. 카드가 모자라면 소속이 없는 같은 속성의 카드로 채운다.
+- 이름, 체력(80~400), 대사는 저장하기 전에 고칠 수 있다.
+- AI 없이도 만들 수 있다. 이때는 고른 것과 기본 대사로 만든다.
+
+추첨과 조립은 `BossForge`, 지시문은 `BossPrompt`, AI와의 주고받기는 `BossPlanner`, 화면은 `BossForgeView`에 있다. 웹과 다르게 둔 것은 `docs/DECISIONS.md` #278에 적었다.
 
 ### 그림 프롬프트
 
@@ -166,6 +177,7 @@ dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 2400 200        # 카�
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 900 200 trap    # 한 종류만
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll pairs 1500            # 진화하면 약해지는 짝
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll boss 0 300            # 보스전
+dotnet Tools/Balance/bin/Release/net8.0/Balance.dll styles 0 300          # 연성한 보스의 성향별 난이도
 ```
 
 추첨과 정산은 게임의 코드를 그대로 쓰고, AI의 기획만 지시문이 권하는 범위에서 무작위로 고른다. 두 편 모두 단순하게 두므로 승률은 카드끼리 견주는 데에만 쓴다. 카드군 연계는 재지 않는다.

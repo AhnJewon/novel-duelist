@@ -221,7 +221,7 @@ namespace NovelDuelist.UI
 
         public VisualElement Root { get; }
 
-        public SidePanel(VisualElement root, BattleEngine battle, BattleSide side)
+        public SidePanel(VisualElement root, BattleEngine battle, BattleSide side, Texture2D portrait = null)
         {
             Root = root.With("side-panel");
             Root.Clear();
@@ -229,7 +229,14 @@ namespace NovelDuelist.UI
             _side = side;
             _shownHp = side.Hp;
 
+            if (portrait != null)
+            {
+                var art = new VisualElement().With("side-panel__art");
+                art.style.backgroundImage = portrait;
+                Root.Add(art);
+            }
             var hp = new VisualElement().With("side-panel__hp");
+            hp.EnableInClassList("side-panel__hp--beside-art", portrait != null);
             hp.Add(_hpFill);
             hp.Add(_hpText);
             Root.Add(new Label(side.Name).With("side-panel__name"));

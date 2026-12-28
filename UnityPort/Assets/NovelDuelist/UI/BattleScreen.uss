@@ -145,6 +145,19 @@
     background-color: var(--ink-raised);
 }
 
+.side-panel__art {
+    width: 64px;
+    height: 64px;
+    margin-right: 12px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    background-color: var(--ink);
+    /* 세로 그림을 다 넣으면 얼굴을 알아볼 수 없어 위쪽만 채워 보인다. */
+    background-size: cover;
+    background-position-y: top;
+    background-repeat: no-repeat;
+}
+
 .side-panel__name {
     width: 260px;
     font-size: 22px;
@@ -158,6 +171,11 @@
     border-radius: 6px;
     overflow: hidden;
     background-color: #3a1c22;
+}
+
+/* 그림이 차지한 만큼 줄여, 뒤의 수치와 상태 표시가 그림이 없을 때와 같은 자리에 오게 한다. */
+.side-panel__hp--beside-art {
+    width: 264px;
 }
 
 .side-panel__hp-fill {
@@ -444,6 +462,7 @@
 }
 
 .detail__kind {
+    white-space: normal;
     margin: 4px 0 10px 0;
     font-size: 15px;
     color: var(--gold);
@@ -475,6 +494,8 @@
 .card-grid .unity-scroller--vertical,
 .deck__list .unity-scroller--vertical,
 .forge__form .unity-scroller--vertical,
+.forge__result .unity-scroller--vertical,
+.boss-list-scroll .unity-scroller--vertical,
 .settings__body .unity-scroller--vertical,
 .field--tall .unity-scroller--vertical,
 .booster-concept .unity-scroller--vertical {
@@ -490,6 +511,8 @@
 .card-grid .unity-scroller--vertical > .unity-repeat-button,
 .deck__list .unity-scroller--vertical > .unity-repeat-button,
 .forge__form .unity-scroller--vertical > .unity-repeat-button,
+.forge__result .unity-scroller--vertical > .unity-repeat-button,
+.boss-list-scroll .unity-scroller--vertical > .unity-repeat-button,
 .settings__body .unity-scroller--vertical > .unity-repeat-button,
 .field--tall .unity-scroller--vertical > .unity-repeat-button,
 .booster-concept .unity-scroller--vertical > .unity-repeat-button {
@@ -500,6 +523,8 @@
 .card-grid .unity-scroller--vertical > .unity-slider,
 .deck__list .unity-scroller--vertical > .unity-slider,
 .forge__form .unity-scroller--vertical > .unity-slider,
+.forge__result .unity-scroller--vertical > .unity-slider,
+.boss-list-scroll .unity-scroller--vertical > .unity-slider,
 .settings__body .unity-scroller--vertical > .unity-slider,
 .field--tall .unity-scroller--vertical > .unity-slider,
 .booster-concept .unity-scroller--vertical > .unity-slider {
@@ -510,6 +535,8 @@
 .card-grid .unity-base-slider--vertical .unity-base-slider__tracker,
 .deck__list .unity-base-slider--vertical .unity-base-slider__tracker,
 .forge__form .unity-base-slider--vertical .unity-base-slider__tracker,
+.forge__result .unity-base-slider--vertical .unity-base-slider__tracker,
+.boss-list-scroll .unity-base-slider--vertical .unity-base-slider__tracker,
 .settings__body .unity-base-slider--vertical .unity-base-slider__tracker,
 .field--tall .unity-base-slider--vertical .unity-base-slider__tracker,
 .booster-concept .unity-base-slider--vertical .unity-base-slider__tracker {
@@ -521,6 +548,8 @@
 .card-grid .unity-base-slider--vertical .unity-base-slider__dragger,
 .deck__list .unity-base-slider--vertical .unity-base-slider__dragger,
 .forge__form .unity-base-slider--vertical .unity-base-slider__dragger,
+.forge__result .unity-base-slider--vertical .unity-base-slider__dragger,
+.boss-list-scroll .unity-base-slider--vertical .unity-base-slider__dragger,
 .settings__body .unity-base-slider--vertical .unity-base-slider__dragger,
 .field--tall .unity-base-slider--vertical .unity-base-slider__dragger,
 .booster-concept .unity-base-slider--vertical .unity-base-slider__dragger {
@@ -578,8 +607,20 @@
 }
 
 .boss-select__actions > .button {
-    width: 280px;
-    margin: 0 10px 8px 10px;
+    width: 236px;
+    margin: 0 7px 8px 7px;
+    padding: 0 10px;
+    font-size: 22px;
+}
+
+.boss-list-scroll {
+    width: 1290px;
+    max-height: 520px;
+    flex-shrink: 1;
+}
+
+.boss-list-scroll .unity-scroll-view__content-container {
+    align-items: center;
 }
 
 .boss-list {
@@ -589,12 +630,20 @@
     justify-content: center;
 }
 
+.boss-card-wrap {
+    width: 390px;
+    height: 220px;
+    margin: 12px;
+}
+
 .boss-card {
     overflow: hidden;
     width: 390px;
-    height: 190px;
+    height: 220px;
     margin: 12px;
     padding: 0;
+    align-items: stretch;
+    justify-content: flex-start;
     border-width: 3px;
     border-color: var(--paper-dim);
     border-radius: 8px;
@@ -603,24 +652,103 @@
     transition-duration: 0.12s;
 }
 
+.boss-card-wrap > .boss-card {
+    margin: 0;
+}
+
+.boss-card--preview {
+    height: 190px;
+    margin: 0;
+    flex-shrink: 0;
+}
+
 .boss-card:hover {
     border-color: var(--gold);
     translate: 0 -6px;
 }
 
+.boss-card--preview:hover {
+    border-color: var(--paper-dim);
+    translate: 0 0;
+}
+
 /* 둥근 테두리 안쪽에 종이색 틈이 비치지 않도록 제목줄을 테두리 밑까지 넓힌다. */
-.boss-card__name {
+.boss-card__head {
+    flex-direction: row;
+    align-items: center;
     margin: -1px -1px 0 -1px;
-    padding: 12px 14px;
+    padding: 10px 14px;
+    color: #ffffff;
+}
+
+.boss-card__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
     font-size: 22px;
     color: #ffffff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     -unity-text-align: middle-left;
     -unity-font-definition: var(--bold);
+}
+
+.boss-card__head > .boss-card__name {
+    margin: 0;
+    padding: 0;
+}
+
+/* 미리보기 카드의 이름 라벨은 제목줄 색상을 직접 쓴다. */
+.boss-card > .boss-card__name {
+    flex-grow: 0;
+    flex-shrink: 0;
+    flex-basis: auto;
+    margin: -1px -1px 0 -1px;
+    padding: 12px 14px;
+}
+
+/* 제목줄에 두면 긴 이름이 잘려서 삭제 버튼과 같은 아랫줄에 둔다. */
+.boss-card__badge {
+    position: absolute;
+    left: 10px;
+    bottom: 8px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--paper-ink);
+    background-color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.boss-card__body {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    flex-direction: row;
+    overflow: hidden;
+}
+
+.boss-card__art {
+    width: 84px;
+    margin: 8px 0 0 10px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    background-color: var(--ink);
+    -unity-background-scale-mode: scale-to-fit;
+}
+
+.boss-card__info {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    overflow: hidden;
 }
 
 .boss-card__stats {
     padding: 10px 14px 0 14px;
     font-size: 16px;
+    white-space: normal;
     -unity-text-align: middle-left;
     -unity-font-definition: var(--bold);
 }
@@ -630,6 +758,56 @@
     font-size: 16px;
     white-space: normal;
     -unity-text-align: upper-left;
+}
+
+/* 아랫줄의 표시와 삭제 버튼이 대사와 그림을 가리지 않게 비워 둔다. */
+.boss-card--forged .boss-card__body {
+    margin-bottom: 36px;
+}
+
+.boss-card--forged .boss-card__quote {
+    padding-bottom: 0;
+}
+
+.boss-card__delete {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    height: 26px;
+    margin: 0;
+    padding: 0 10px;
+    border-width: 1px;
+    border-color: #8c4c4f;
+    border-radius: 4px;
+    font-size: 13px;
+    color: #f2e4e4;
+    background-color: #3a1f24;
+}
+
+.boss-card__delete:hover {
+    background-color: #6b282e;
+}
+
+.boss-card__delete.is-armed {
+    border-color: #f2a09a;
+    background-color: #a8343c;
+}
+
+.boss-hp-note {
+    margin: -8px 0 10px 0;
+    font-size: 14px;
+    color: #f2a09a;
+    white-space: normal;
+}
+
+.boss-art-actions > .button,
+.boss-save-actions > .button {
+    margin-right: 8px;
+}
+
+.boss-art-actions > #bossDrawButton,
+.boss-save-actions > #bossSaveAndFightButton {
+    margin-right: 0;
 }
 
 .result {
