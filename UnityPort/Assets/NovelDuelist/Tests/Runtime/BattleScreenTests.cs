@@ -2,9 +2,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using NovelDuelist.Core;
@@ -245,6 +247,132 @@ namespace NovelDuelist.Tests
             StringAssert.Contains("물고기", _root.Q<Label>("deckStats").text);
         }
 
+        [UnityTest]
+        public IEnumerator BoosterPackRevealsFiveCardsAndKeepsOnlyPicked()
+        {
+            var server = new FakePackServer();
+            BattleScreen.AiHandler = server;
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key" });
+            yield return OpenScene();
+
+            Click("boosterButton");
+            Assert.IsFalse(_root.Q("booster").ClassListContains("hidden"));
+            Assert.AreEqual(5, _root.Q("boosterThemes").childCount);
+            Assert.IsTrue(_root.Q("boosterFocusRow").ClassListContains("hidden"));
+
+            Click("theme_archetype_focus");
+            Assert.IsFalse(_root.Q("boosterFocusRow").ClassListContains("hidden"));
+            Click("theme_fire_dark");
+            Assert.IsTrue(_root.Q("boosterFocusRow").ClassListContains("hidden"));
+
+            Click("boosterOpenButton");
+            yield return WaitUntil(() => _root.Q<Button>("boosterOpenButton").text == "개봉 완료");
+
+            for (int i = 0; i < CardPack.Size; i++)
+            {
+                var slot = _root.Q($"packSlot_{i}");
+                Assert.IsTrue(slot.Q(className: "pack-slot__back").ClassListContains("hidden"));
+                Assert.IsFalse(slot.Q(className: "pack-slot__face").ClassListContains("hidden"));
+            }
+            Assert.AreEqual("개봉 완료", _root.Q<Label>("boosterProgressText").text);
+            Assert.AreEqual("고른 5장 보관함에 저장", _root.Q<Button>("boosterKeepButton").text);
+            Assert.Greater(server.ArtCalls, 0);
+
+            int pickIndex = Enumerable.Range(0, CardPack.Size)
+                .First(i => _root.Q($"packSlot_{i}").Q(className: "pack-badge--dup") == null);
+            for (int i = 0; i < CardPack.Size; i++)
+                if (i != pickIndex) Click($"packPick_{i}");
+            Assert.AreEqual("고른 1장 보관함에 저장", _root.Q<Button>("boosterKeepButton").text);
+            Click("boosterKeepButton");
+            StringAssert.Contains("새 카드 1장", _root.Q<Label>("boosterStatus").text);
+            Assert.AreEqual("저장 완료", _root.Q<Button>("boosterKeepButton").text);
+
+            yield return OpenScene();
+            Click("collectionButton");
+            Assert.AreEqual(19, _root.Q<ScrollView>("cardGrid").contentContainer.childCount);
+        }
+
+        [UnityTest]
+        public IEnumerator BoosterPackStopAndResumeKeepsOpenedCards()
+        {
+            var server = new FakePackServer { PlanDelayMs = 250 };
+            BattleScreen.AiHandler = server;
+            yield return OpenScene();
+
+            Click("boosterButton");
+            Click("boosterOpenButton");
+            yield return WaitUntil(() => _root.Q("packSlot_0").Q(className: "pack-slot__back").ClassListContains("hidden"));
+
+            Click("boosterStopButton");
+            yield return WaitUntil(() => _root.Q<Button>("boosterOpenButton").enabledSelf);
+            StringAssert.Contains("이어 열기", _root.Q<Button>("boosterOpenButton").text);
+            Assert.IsFalse(_root.Q("packSlot_0").Q(className: "pack-slot__face").ClassListContains("hidden"));
+            Assert.IsTrue(_root.Q("packSlot_4").Q(className: "pack-slot__face").ClassListContains("hidden"));
+
+            server.PlanDelayMs = 0;
+            Click("boosterOpenButton");
+            yield return WaitUntil(() => _root.Q<Button>("boosterOpenButton").text == "개봉 완료");
+            for (int i = 0; i < CardPack.Size; i++)
+                Assert.IsFalse(_root.Q($"packSlot_{i}").Q(className: "pack-slot__face").ClassListContains("hidden"));
+        }
+
+        [UnityTest]
+        public IEnumerator BoosterArtRarityFilterPersistsInSettings()
+        {
+            yield return OpenScene();
+            Click("boosterButton");
+            var commonToggle = _root.Q<Toggle>("boosterArt_common");
+            Assert.IsTrue(commonToggle.value);
+            commonToggle.value = false;
+
+            var saved = new AiSettingsStore(_saveFolder).Load();
+            CollectionAssert.DoesNotContain(saved.PackArtRarities, "common");
+            CollectionAssert.Contains(saved.PackArtRarities, "rare");
+            CollectionAssert.Contains(saved.PackArtRarities, "legendary");
+
+            Click("openBoosterSettingsButton");
+            Assert.IsFalse(_root.Q("settingsPanel").ClassListContains("hidden"));
+            Click("saveSettingsButton");
+            var afterSettingsSave = new AiSettingsStore(_saveFolder).Load();
+            CollectionAssert.DoesNotContain(afterSettingsSave.PackArtRarities, "common");
+        }
+
+        [UnityTest]
+        public IEnumerator EvolutionTextShowsConditionAndTargetName()
+        {
+            var store = new CollectionStore(_saveFolder);
+            store.Save(new CollectionSave
+            {
+                Cards = new List<Card>
+                {
+                    new Card
+                    {
+                        Id = "evo-late", Name = "어린 불씨", CardType = CardTypes.Unit, Element = "fire", Rarity = "common",
+                        Cost = 2, Attack = 5, Hp = 12, Copies = 1, EvolvesTo = "큰 기사", EvolveCondition = "lateGame",
+                        Skill = new Skill { Description = "테스트 효과" },
+                    },
+                    new Card
+                    {
+                        Id = "evo-always", Name = "작은 파도", CardType = CardTypes.Unit, Element = "water", Rarity = "common",
+                        Cost = 1, Attack = 4, Hp = 10, Copies = 1, EvolvesTo = "거센 해일", EvolveCondition = "always",
+                        Skill = new Skill(),
+                    },
+                    new Card
+                    {
+                        Id = "evo-cons", Name = "철의 병사", CardType = CardTypes.Unit, Element = "holy", Rarity = "common",
+                        Cost = 2, Attack = 4, Hp = 14, Copies = 1, EvolvesTo = "강철 거인", EvolveCondition = "lowHp",
+                        Skill = new Skill(),
+                    },
+                },
+            });
+            yield return OpenScene();
+            Click("collectionButton");
+            var texts = _root.Q("cardGrid").Query<Label>(className: "card__text").ToList().Select(l => l.text).ToList();
+            Assert.IsTrue(texts.Any(t => t.Contains($"{BattleRules.LateGameTurn}턴부터") && t.Contains("[큰 기사]로 진화")));
+            Assert.IsTrue(texts.Any(t => t.Contains("턴이 시작될 때") && t.Contains("[거센 해일]로 진화")));
+            Assert.IsTrue(texts.Any(t => t.Contains("절반 이하") && t.Contains("[강철 거인]으로 진화")));
+        }
+
         private static IEnumerator WaitUntil(Func<bool> done)
         {
             float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
@@ -280,6 +408,55 @@ namespace NovelDuelist.Tests
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("{\"message\":{\"content\":\"" + Card + "\"},\"done_reason\":\"stop\"}"),
+            };
+        }
+    }
+
+    /// <summary>기획과 그림 요청을 주소로 가려 서로 다른 카드를 돌려주는 가짜 서버.</summary>
+    internal sealed class FakePackServer : HttpMessageHandler
+    {
+        private static readonly string[] Names = { "잿빛 검사", "유성의 심판", "흑요석 제단", "불씨의 덫", "화염 용기사", "밤안개 술사", "재의 성소" };
+        private int _planIndex;
+        private readonly byte[] _artZip;
+
+        public int PlanDelayMs { get; set; }
+        public int ArtCalls { get; private set; }
+
+        public FakePackServer()
+        {
+            var texture = new Texture2D(2, 2);
+            byte[] png = texture.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(texture);
+            using (var memory = new MemoryStream())
+            {
+                using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, true))
+                using (var entry = archive.CreateEntry("image_0.png").Open())
+                    entry.Write(png, 0, png.Length);
+                _artZip = memory.ToArray();
+            }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            string url = request.RequestUri.ToString();
+            if (url.Contains("novelai"))
+            {
+                ArtCalls++;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_artZip) };
+            }
+            if (!url.Contains("11434"))
+                throw new HttpRequestException("연결 거부");
+
+            int delay = PlanDelayMs;
+            if (delay > 0) await Task.Delay(delay, cancel);
+            int call = Interlocked.Increment(ref _planIndex);
+            string name = Names[(call - 1) % Names.Length];
+            string card = "{\\\"name\\\":\\\"" + name + "\\\",\\\"element\\\":\\\"fire\\\",\\\"visualSeeds\\\":\\\"crimson knight\\\","
+                + "\\\"attack\\\":8,\\\"hp\\\":18,\\\"skill\\\":{\\\"damage\\\":8}}";
+            string response = "{\"message\":{\"content\":\"" + card + "\"},\"done_reason\":\"stop\"}";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(response, Encoding.UTF8, "application/json"),
             };
         }
     }
