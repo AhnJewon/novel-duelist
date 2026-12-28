@@ -21,6 +21,7 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 | `Assets/NovelDuelist/Tests` | 코어 테스트(EditMode)와 화면 테스트(PlayMode) |
 | `Tools/CoreTests` | Unity 없이 `dotnet test`로 코어 테스트를 돌리는 프로젝트 |
 | `Tools/parity` | 웹 엔진을 node에서 돌려 카드 데이터와 대조용 판을 만드는 스크립트 |
+| `Tools/Balance` | 게임이 만드는 카드를 대량으로 만들어 서로 싸우게 하는 밸런스 실측기 |
 
 플레이어와 보스는 같은 규칙 함수를 쓴다. 전투 무작위는 모두 `SeededRng`를 지난다. 웹의 `CLAUDE.md`에 적힌 금지 사항은 여기서도 그대로다.
 
@@ -154,6 +155,21 @@ node --experimental-default-type=module Tools/parity/record-settlements.mjs 200 
 연계는 `Core/ComboAction.cs`의 표가 시작점이다. 새 연계는 표에 한 줄, `BattleEngine.ComboActions.cs`에 함수 하나를 더한다.
 화면의 연계 설명은 카드군 소개글이 아니라 `ComboText`가 만든다. 소개글은 실제 규칙보다 많은 것을 약속하는 경우가 있다.
 
+## 밸런스 재기
+
+수치를 바꾸기 전과 후에 잰다. 유니티도 AI도 필요 없다.
+
+```bash
+cd UnityPort
+dotnet build -c Release Tools/Balance
+dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 2400 200        # 카드마다 그 카드를 넣은 덱의 승률
+dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 900 200 trap    # 한 종류만
+dotnet Tools/Balance/bin/Release/net8.0/Balance.dll pairs 1500            # 진화하면 약해지는 짝
+dotnet Tools/Balance/bin/Release/net8.0/Balance.dll boss 0 300            # 보스전
+```
+
+추첨과 정산은 게임의 코드를 그대로 쓰고, AI의 기획만 지시문이 권하는 범위에서 무작위로 고른다. 두 편 모두 단순하게 두므로 승률은 카드끼리 견주는 데에만 쓴다. 카드군 연계는 재지 않는다.
+
 ## 웹 버전과 일부러 다르게 둔 것
 
 기록 스크립트는 웹 엔진을 돌릴 때 앞의 넷을 유니티 쪽 규칙에 맞춘다. 웹 코드는 고치지 않는다.
@@ -165,6 +181,7 @@ node --experimental-default-type=module Tools/parity/record-settlements.mjs 200 
 - **함정 연쇄**: 함정 한 장은 한 번만 발동한다. 웹은 함정끼리 연쇄할 때 이미 발동한 함정이 한 번 더 발동하는 드문 경우가 있다. 이것은 맞출 방법이 없어 무작위 판 수천 개에 하나꼴로 대조가 어긋난다.
 - **쓰러진 몸**: 반격의 감전 연쇄로 쓰러진 몸은 다음 정리 때까지 전장에 남는다. 웹은 그 몸을 공격 대상으로 받고, 유니티는 산 몸으로 돌린다. 이것도 드물게 대조가 어긋나는 까닭이다.
 - **카드 정산**: 효과가 있는데 바닐라 표시가 붙은 카드도 효과를 적는다. 피해가 빠지고 연타나 치명타만 남은 카드는 효과가 없는 것으로 본다. 웹은 둘 다 반대로 해서 카드의 글과 실제가 어긋난다. 예산이 모자라 효과를 빼면 그 효과에 내준 능력치를 돌려준다. 피해 경감은 1~3턴으로 막고 턴 수를 글에 적는다.
+- **카드 연성의 수치**: 진화형의 몸, 연타의 합계, 함정의 대상, 건축물의 공격력 오라를 정산 앞뒤에서 따로 맞춘다. 새로 만드는 카드에만 적용되고, 전투 규칙과 정산은 그대로다(DECISIONS #277).
 
 ## 글꼴
 
