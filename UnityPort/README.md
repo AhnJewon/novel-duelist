@@ -166,6 +166,7 @@ dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 2400 200        # 카�
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 900 200 trap    # 한 종류만
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll pairs 1500            # 진화하면 약해지는 짝
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll boss 0 300            # 보스전
+dotnet Tools/Balance/bin/Release/net8.0/Balance.dll styles 0 300          # 연성한 보스의 성향별 난이도
 ```
 
 추첨과 정산은 게임의 코드를 그대로 쓰고, AI의 기획만 지시문이 권하는 범위에서 무작위로 고른다. 두 편 모두 단순하게 두므로 승률은 카드끼리 견주는 데에만 쓴다. 카드군 연계는 재지 않는다.

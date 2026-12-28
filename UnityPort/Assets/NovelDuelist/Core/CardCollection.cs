@@ -15,6 +15,9 @@ namespace NovelDuelist.Core
         public List<Card> Cards = new List<Card>();
         public List<Archetype> Archetypes = new List<Archetype>();
 
+        /// <summary>연성한 보스. 기본 보스는 넣지 않는다.</summary>
+        public List<BossDefinition> Bosses = new List<BossDefinition>();
+
         /// <summary>출전 덱의 카드 id. null이면 아직 손대지 않은 것이라 시작 덱을 쓴다.</summary>
         public List<string> Deck;
     }
@@ -50,6 +53,7 @@ namespace NovelDuelist.Core
         private List<Card> _imported;
         private List<Archetype> _importedArchetypes;
         private List<string> _deck;
+        private readonly List<BossDefinition> _forgedBosses;
 
         /// <summary>최근에 얻은 카드가 앞이고 기본 카드가 뒤다.</summary>
         public IReadOnlyList<Card> Cards { get; private set; }
@@ -58,11 +62,15 @@ namespace NovelDuelist.Core
         /// <summary>출전 덱의 카드 id. 같은 카드를 여러 장 넣으면 id도 그만큼 들어 있다.</summary>
         public IReadOnlyList<string> Deck => _deck;
 
+        /// <summary>연성한 보스. 최근에 만든 것이 앞이다. 기본 보스는 들어 있지 않다.</summary>
+        public IReadOnlyList<BossDefinition> ForgedBosses => _forgedBosses;
+
         public CardCollection(CardLibrary shipped, CollectionSave save = null)
         {
             _shipped = shipped;
             _imported = save?.Cards ?? new List<Card>();
             _importedArchetypes = save?.Archetypes ?? new List<Archetype>();
+            _forgedBosses = (save?.Bosses ?? new List<BossDefinition>()).Select(BossForge.Admit).Where(b => b != null).ToList();
             Merge();
             _starterDeck = Playable(shipped.StarterDeck);
             _deck = save?.Deck != null ? Playable(save.Deck) : _starterDeck.ToList();
@@ -85,6 +93,7 @@ namespace NovelDuelist.Core
         {
             Cards = _imported,
             Archetypes = _importedArchetypes,
+            Bosses = _forgedBosses,
             Deck = _deck.SequenceEqual(_starterDeck) ? null : _deck,
         };
 
@@ -154,6 +163,21 @@ namespace NovelDuelist.Core
             }
             return kept;
         }
+
+        // ── 연성한 보스 ──────────────────────────────────────────
+
+        /// <summary>보스를 더한다. 같은 id면 새것으로 바꾼다. 사람이 고친 값은 여기서 범위에 맞춘다.</summary>
+        /// <returns>이름이나 속성이 없어 더할 수 없으면 false.</returns>
+        public bool AddBoss(BossDefinition boss)
+        {
+            if (BossForge.Admit(boss) == null) return false;
+            _forgedBosses.RemoveAll(b => b.Id == boss.Id);
+            _forgedBosses.Insert(0, boss);
+            return true;
+        }
+
+        /// <summary>연성한 보스를 지운다. 기본 보스는 지울 수 없다.</summary>
+        public bool DeleteBoss(BossDefinition boss) => _forgedBosses.Remove(boss);
 
         // ── 가져오기와 삭제 ──────────────────────────────────────
 

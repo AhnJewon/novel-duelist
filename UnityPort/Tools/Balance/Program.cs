@@ -27,7 +27,8 @@ namespace NovelDuelist.Balance
                 case "cards": Cards(cards, games, args.Length > 3 ? args[3] : null); break;
                 case "pairs": Pairs(cards); break;
                 case "boss": Bosses(args.Length > 3 ? args[3] : "Assets/NovelDuelist/Data/card-library.json", games); break;
-                default: Console.WriteLine("cards [장수] [판수] [종류] | pairs [짝수] | boss 0 [판수] [카드 자료]"); break;
+                case "styles": Styles(args.Length > 3 ? args[3] : "Assets/NovelDuelist/Data/card-library.json", games); break;
+                default: Console.WriteLine("cards [장수] [판수] [종류] | pairs [짝수] | boss 0 [판수] [카드 자료] | styles 0 [판수] [카드 자료]"); break;
             }
         }
 
@@ -152,19 +153,31 @@ namespace NovelDuelist.Balance
         private static void Bosses(string file, int games)
         {
             var library = CardJson.ParseLibrary(File.ReadAllText(file));
+            foreach (var boss in library.Bosses) Versus(library, boss.Name, games, _ => boss);
+        }
+
+        /// <summary>연성한 보스의 성향별 난이도. 체력의 아래 끝과 위 끝을 따로 잰다.</summary>
+        private static void Styles(string file, int games)
+        {
+            var library = CardJson.ParseLibrary(File.ReadAllText(file));
+            foreach (var style in BossStyle.All)
+                foreach (int hp in new[] { style.Hp.Min, style.Hp.Max })
+                    Versus(library, style.Name, games, i =>
+                        new BossDefinition { Id = "boss", Name = style.Name, Element = Elements.All[i % Elements.All.Length], MaxHp = hp, Shield = style.Shield });
+        }
+
+        private static void Versus(CardLibrary library, string name, int games, Func<int, BossDefinition> boss)
+        {
             var starter = library.StarterDeck.Select(id => library.Cards.First(c => c.Id == id)).ToList();
-            foreach (var boss in library.Bosses)
+            (double Rate, double Turns) Run(Func<Random, List<Card>> deck)
             {
-                (double Rate, double Turns) Run(Func<Random, List<Card>> deck)
-                {
-                    var results = new Duels.Outcome[games];
-                    Parallel.For(0, games, i => results[i] = Duels.PlayBoss(library, deck(new Random(i)), boss, (uint)i + 1));
-                    return (results.Average(r => r.Score) * 100, results.Average(r => r.Turns));
-                }
-                var (own, ownTurns) = Run(_ => starter);
-                var (packs, packTurns) = Run(random => Deck(random));
-                Console.WriteLine($"{boss.Name} (체력 {boss.MaxHp}): 시작 덱 {own:0.0}% {ownTurns:0.0}턴, 팩 카드 덱 {packs:0.0}% {packTurns:0.0}턴");
+                var results = new Duels.Outcome[games];
+                Parallel.For(0, games, i => results[i] = Duels.PlayBoss(library, deck(new Random(i)), boss(i), (uint)i + 1));
+                return (results.Average(r => r.Score) * 100, results.Average(r => r.Turns));
             }
+            var (own, ownTurns) = Run(_ => starter);
+            var (packs, packTurns) = Run(random => Deck(random));
+            Console.WriteLine($"{name} (체력 {boss(0).MaxHp}): 시작 덱 {own:0.0}% {ownTurns:0.0}턴, 팩 카드 덱 {packs:0.0}% {packTurns:0.0}턴");
         }
     }
 }

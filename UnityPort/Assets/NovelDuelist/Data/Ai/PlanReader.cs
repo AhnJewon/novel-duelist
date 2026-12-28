@@ -102,6 +102,6 @@ namespace NovelDuelist.Data
             token is JArray array ? array.Where(t => t.Type == JTokenType.String).Select(t => t.ToString()).ToList()
             : token?.Type == JTokenType.String ? new List<string> { token.ToString() } : new List<string>();
 
-        private static string Joined(JToken token) => string.Join(", ", Strings(token));
+        internal static string Joined(JToken token) => string.Join(", ", Strings(token));
     }
 }
