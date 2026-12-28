@@ -121,7 +121,10 @@ namespace NovelDuelist.Core
             }
             if (PowerBudget.EffectPower(activated) > PowerBudget.FreeActivationLimit
                 && ActivationCost.Read(activated) == ActivationCostKind.None)
+            {
                 activated.ActivationCost = "payHp";
+                Note($"공짜로 쓰기에는 강한 기동이라 비용을 붙였습니다: 내 체력 {BattleRules.PayHpCost}");
+            }
             if (string.IsNullOrEmpty(activated.Name)) activated.Name = "기동";
         }
 

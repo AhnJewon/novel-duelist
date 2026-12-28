@@ -96,7 +96,8 @@ namespace NovelDuelist.Core
                     continue;
                 }
                 // 막은 이름을 부정 프롬프트로 보내지 않는다. 캐릭터만이 아니라 그 작품의 그림체까지 밀려난다.
-                if ((tag.Contains("(") || names.Contains(tag)) && !Mentions(context, tag)) continue;
+                // (sky)는 작품이 아니라 별의 뜻을 가르는 말이다.
+                if (((tag.Contains("(") && !tag.EndsWith("(sky)", StringComparison.Ordinal)) || names.Contains(tag)) && !Mentions(context, tag)) continue;
                 if (Contradicts(scene, context, tag)) continue;
                 var family = OnlyOne.FirstOrDefault(f => f.IsMatch(tag));
                 if (family != null && !taken.Add(family)) continue;
@@ -126,6 +127,9 @@ namespace NovelDuelist.Core
         private static readonly HashSet<string> AnimalEarTags = Words("animal ears, cat ears, fox ears, wolf ears, rabbit ears, dog ears");
         private static readonly HashSet<string> GoreTags = Words("hanged, blood, blood stain, blood trail, blood on weapon");
         private static readonly HashSet<string> BodyAnomalyTags = Words("monster boy, monster girl, monsterification, no arms, no legs, extra arms");
+        private static readonly HashSet<string> CreatureTags = Words("monster, giant monster, creature, animal, giant animal, animal focus, dragon, dragon claw, claws, cat, dog");
+        private static readonly Regex FaceTag = new Regex(@"\b(?:eyes?|mouth|teeth|fangs?|tongue|face)$");
+        private static readonly HashSet<string> DeepWaterContradictTags = Words("sunlight, sunbeam");
         private static readonly HashSet<string> DayTags = Words("day, blue sky, clear sky, sunlight, sunbeam, sun, sunrise, morning, noon");
         private static readonly HashSet<string> StormContradictTags = Words("blue sky, clear sky, sunlight, sunbeam, sun, rainbow");
         private static readonly HashSet<string> NightTags = Words(
@@ -149,10 +153,11 @@ namespace NovelDuelist.Core
         private static readonly Regex StormScene = WordHint("storm|stormy|thunderstorm|thundercloud|dark clouds|storm clouds|overcast|rain|blizzard");
         private static readonly Regex ClearDayScene = WordHint("clear azure sky|azure sky|blue sky|cloudless|morning|noon|sunlight|day");
         private static readonly Regex CloudlessScene = WordHint("cloudless|clear azure sky|clear sky");
-        private static readonly Regex UnderwaterScene = WordHint("underwater|submerged|sunken|ocean floor|deep sea|coral reef|seabed");
+        private static readonly Regex UnderwaterScene = WordHint("underwater|submerged|sunken|ocean floor|deep sea|coral reef|seabed|seafloor");
+        private static readonly Regex DeepWaterScene = WordHint("ocean floor|deep sea|deep ocean|abyssal|seabed|seafloor");
         private static readonly Regex IndoorScene = WordHint(
             "indoors|interior|theater|theatre|stage|workshop|library|dungeon|forge|hall|corridor|room|vault|chamber|cathedral|temple|tavern|laboratory|study|crypt");
-        private static readonly Regex OutdoorScene = WordHint("outdoors|exterior");
+        private static readonly Regex OutdoorScene = WordHint("outdoors|exterior|sky|floating islands?|open air|rooftop|roofless");
         private static readonly Regex DesertScene = WordHint("desert|sand dune|sandstone|wasteland");
         private static readonly Regex DesertExclude = WordHint("beach|ocean|volcano|snow|snowy|ice|frozen|tundra|glacier");
         private static readonly Regex SciFiContext = WordHint("sci-fi|science fiction|cyber|space|hologram|futuristic|modern|neon|laser|spaceship|spacecraft|robot|android|mecha");
@@ -162,6 +167,24 @@ namespace NovelDuelist.Core
         private static readonly Regex TailContext = WordHint("tail|beast|dragon|demon|furry|mermaid|ghost");
         private static readonly Regex TentacleContext = WordHint("tentacle|tentacles|octopus|squid|kraken|aberration");
         private static readonly Regex AnimalEarContext = WordHint("ear|ears|beast|furry|cat|fox|wolf|rabbit|dog");
+        // 컨셉은 한국어로 적힌다. 한국어에는 조사가 붙으므로 낱말 경계를 보지 않는다.
+        private static readonly Regex CreatureContext = new Regex(
+            @"\b(?:monsters?|beasts?|creatures?|animals?|dragons?|demons?|mimic|slime|cats?|dogs?|rodents?|undead|wol(?:f|ves)|birds?|snakes?|serpents?|kraken|whales?|golems?)\b|괴물|괴수|몬스터|짐승|동물|마물|드래곤|미믹", Loose);
+        private static readonly Regex MachineContext = new Regex(
+            @"\b(?:mechanical|clockwork|machines?|robots?|androids?|cyborg|mecha|golems?|automatons?|prosthetic|construct)\b|기계|태엽|로봇|골렘|의수", Loose);
+        private static readonly Regex MachineBody = new Regex(@"\b(?:cyborg|prosthetics?|mechanical (?:arms?|hands?|legs?|limbs?))\b|의수|의족", Loose);
+        private static readonly Regex RobeScene = WordHint("robes?|robed");
+        private static readonly Regex ArmorContext = WordHint("armou?r|armou?red|knights?|plate");
+        /// <summary>장면에 무기가 적혀 있으면 다른 갈래의 무기를 막는다. 녹슨 장검을 든 기사에게 창까지 쥐여 주었다.</summary>
+        private static readonly Regex[] Weapons = new[]
+        {
+            "swords?|longswords?|greatswords?|shortswords?|broadswords?|katanas?|rapiers?|sabers?|claymores?",
+            "spears?|polearms?|lances?|halberds?|tridents?|naginatas?|javelins?|pikes?",
+            "axes?|battle axes?|hatchets?",
+            @"bow \(weapon\)|longbows?|crossbows?|quivers?|arrows?|bow and arrow",
+            "guns?|rifles?|pistols?|handguns?",
+            "scythes?",
+        }.Select(p => new Regex($@"(?<![a-z0-9])(?:{p})(?![a-z0-9])", Loose)).ToArray();
         private static readonly Regex GoreContext = WordHint("blood|gore|hanged");
         private static readonly Regex MultipleScene = WordHint("multiple characters|[2-6]girls|[2-6]boys");
         private static readonly Regex SingleBoyScene = WordHint("1boy");
@@ -182,10 +205,13 @@ namespace NovelDuelist.Core
         {
             if (tag == "no humans" || tag.EndsWith(" background", StringComparison.Ordinal)) return true;
             var colored = ColoredThing.Match(tag);
-            if (colored.Success && Mentions(scene, colored.Groups[1].Value)) return true;
+            // 옷은 robes로도 robe로도 적는다. 작품 이름을 막는 쪽에서는 이렇게 느슨하게 보면 안 된다.
+            if (colored.Success && (Mentions(scene, colored.Groups[1].Value) || Mentions(scene, colored.Groups[1].Value + "s"))) return true;
 
             if (ContradictsPeople(scene, tag)) return true;
             if (ContradictsAnatomy(context, tag)) return true;
+            if (ContradictsCast(scene, context, tag)) return true;
+            if (ContradictsGear(scene, context, tag)) return true;
             if (ContradictsTimeOrWeather(scene, tag)) return true;
             if (ContradictsPlace(scene, tag)) return true;
             return SciFiTags.Contains(tag) && !SciFiContext.IsMatch(context);
@@ -222,6 +248,27 @@ namespace NovelDuelist.Core
             return false;
         }
 
+        /// <summary>🐛 수정: 사람도 짐승도 없는 해시계에 눈과 입이 달리고, 대장간에 괴물이 나왔다.</summary>
+        private static bool ContradictsCast(string scene, string context, string tag)
+        {
+            // 인물 태그가 없는 몸(골렘, 정령)은 no humans와 solo를 함께 달고 나온다. 이쪽은 얼굴이 있어도 된다.
+            bool isBeing = HasPhrase(scene, "no humans") && HasPhrase(scene, "solo");
+            if (isBeing || CreatureContext.IsMatch(context)) return false;
+            return CreatureTags.Contains(tag) || (HasPhrase(scene, "no humans") && FaceTag.IsMatch(tag));
+        }
+
+        private static bool ContradictsGear(string scene, string context, string tag)
+        {
+            // 태엽 인형을 고치는 사람의 장면에는 기계가 나온다. 그렇다고 그 사람의 팔이 기계인 것은 아니다.
+            var machine = HasPhrase(scene, "human") ? MachineBody : MachineContext;
+            if (tag.StartsWith("mechanical ", StringComparison.Ordinal) && !machine.IsMatch(context)) return true;
+            // 여럿이 나오는 장면은 저마다 다른 것을 입고 들 수 있다.
+            if (MultipleScene.IsMatch(scene)) return false;
+            if ((tag == "armor" || tag.EndsWith(" armor", StringComparison.Ordinal)) && RobeScene.IsMatch(scene) && !ArmorContext.IsMatch(context))
+                return true;
+            return Weapons.Any(w => w.IsMatch(scene)) && Weapons.Any(w => w.IsMatch(tag) && !w.IsMatch(scene));
+        }
+
         private static bool ContradictsTimeOrWeather(string scene, string tag)
         {
             if (NightScene.IsMatch(scene) && DayTags.Contains(tag)) return true;
@@ -234,7 +281,10 @@ namespace NovelDuelist.Core
         private static bool ContradictsPlace(string scene, string tag)
         {
             if (UnderwaterScene.IsMatch(scene) && UnderwaterContradictTags.Contains(tag)) return true;
-            if (IndoorScene.IsMatch(scene) && !OutdoorScene.IsMatch(scene) && IndoorContradictTags.Contains(tag)) return true;
+            if (DeepWaterScene.IsMatch(scene) && DeepWaterContradictTags.Contains(tag)) return true;
+            // 🐛 수정: 물에 잠긴 성당을 여느 실내로 보아, 바다 밑인데 ocean을 버렸다.
+            bool isIndoor = IndoorScene.IsMatch(scene) && !OutdoorScene.IsMatch(scene) && !UnderwaterScene.IsMatch(scene);
+            if (isIndoor && IndoorContradictTags.Contains(tag)) return true;
             if (DesertScene.IsMatch(scene) && !DesertExclude.IsMatch(scene) && DesertContradictTags.Contains(tag)) return true;
             return false;
         }
