@@ -113,18 +113,18 @@ namespace NovelDuelist.Tests
         [Test]
         public void Bad_plan_is_sent_back_once_with_the_reasons()
         {
-            var server = new FakeAiServer().AnswerAsOllama("{\"name\":\"가\",\"skill\":{\"description\":\"상대가 공격할 때 방어막을 얻는다\"}}")
+            var server = new FakeAiServer().AnswerAsOllama("{\"name\":\"가\",\"skill\":{\"shield\":8}}")
                 .AnswerAsOllama(FrostKnight);
             var forged = Forge(server, new ForgeRequest { EffectRequest = "피해" });
             Assert.AreEqual(2, server.Requests.Count);
-            StringAssert.Contains("상대 행동에 반응", (string)server.LastBody.SelectToken("messages[1].content"));
+            StringAssert.Contains("요청한 효과가 빠졌다: damage", (string)server.LastBody.SelectToken("messages[1].content"));
             Assert.AreEqual("서리 기사", forged.Card.Name);
         }
 
         [Test]
         public void First_plan_is_kept_when_the_second_question_fails()
         {
-            var server = new FakeAiServer().AnswerAsOllama(FrostKnight.Replace("에 14", "에 99"));
+            var server = new FakeAiServer().AnswerAsOllama("{\"name\":\"서리 기사\",\"element\":\"water\",\"skill\":{}}");
             Assert.AreEqual("서리 기사", Forge(server, new ForgeRequest()).Card.Name);
         }
 
@@ -262,9 +262,95 @@ namespace NovelDuelist.Tests
         {
             for (int seed = 0; seed < 50; seed++)
                 Assert.AreEqual(EffectRole.Free, DesignBrief.Roll(new ForgeRequest { Concept = "적을 기절시키는 태엽 기사" }, false, new Random(seed)).Role);
-            Assert.IsTrue(Enumerable.Range(0, 50).Any(seed =>
-                DesignBrief.Roll(new ForgeRequest { Concept = "눈보라를 두른 기사" }, false, new Random(seed)).Role == EffectRole.Vanilla));
         }
+
+        /// <summary>컨셉이 있으면 효과 없는 카드가 되지 않고, 큰 모델은 효과를 컨셉에서 고른다.</summary>
+        [Test]
+        public void Concept_decides_what_the_card_does()
+        {
+            EffectRole Role(string concept, bool large, int seed) => DesignBrief.Roll(new ForgeRequest { Concept = concept }, large, new Random(seed)).Role;
+            for (int seed = 0; seed < 50; seed++)
+            {
+                Assert.AreEqual(EffectRole.Free, Role("눈보라를 두른 기사", true, seed));
+                Assert.AreNotEqual(EffectRole.Vanilla, Role("눈보라를 두른 기사", false, seed));
+            }
+            Assert.IsTrue(Enumerable.Range(0, 50).Any(seed => Role(null, true, seed) == EffectRole.Vanilla));
+        }
+
+        [Test]
+        public void Effect_written_by_the_player_outlives_the_ones_the_ai_added()
+        {
+            var request = new ForgeRequest { CardType = CardTypes.Spell, Rarity = "rare", Cost = 3, Concept = "적의 방어막을 관통하는 빛의 창" };
+            var plan = new CardPlan { Card = new Card { Name = "빛의 창", Element = "holy", Skill = new Skill { Damage = 18, PierceShield = true, CritChance = 0.3 } } };
+            var forged = Assembled(plan, request);
+            Assert.IsTrue(forged.Card.Skill.PierceShield);
+            Assert.Greater(forged.Card.Skill.Damage, 0);
+            Assert.AreEqual((0, 3), (forged.Card.Skill.CritChance, forged.Card.Cost));
+            StringAssert.Contains("치명타", string.Join("\n", forged.Notes));
+        }
+
+        [TestCase(null, 1)]
+        [TestCase(1, 0)]
+        public void Mana_goes_up_for_a_written_effect_unless_the_player_chose_it(int? cost, int raises)
+        {
+            var request = new ForgeRequest { CardType = CardTypes.Spell, Rarity = "epic", Cost = cost, Concept = "적 전체를 태우는 불길" };
+            for (int seed = 0; seed < 30; seed++)
+            {
+                var brief = DesignBrief.Roll(request, true, new Random(seed));
+                var plan = new CardPlan { Card = new Card { Name = "불길", Element = "fire", Skill = new Skill { Damage = 16, TargetScope = "all" } } };
+                var card = CardForge.Assemble(plan, brief, NoArchetypes, "custom-1", new Random(seed)).Card;
+                if (raises == 0) Assert.AreEqual(1, card.Cost);
+                else Assert.AreEqual("all", card.Skill.TargetScope, $"{seed}: {card.Cost}");
+            }
+        }
+
+        [Test]
+        public void Written_effect_lifts_the_rarity_that_allows_it()
+        {
+            for (int seed = 0; seed < 50; seed++)
+            {
+                string Rarity(string concept, string effect) =>
+                    DesignBrief.Roll(new ForgeRequest { Concept = concept, EffectRequest = effect }, true, new Random(seed)).Rarity;
+                Assert.GreaterOrEqual(RarityRules.Rank(Rarity("방어막을 관통하는 창", null)), RarityRules.Rank("rare"));
+                Assert.AreEqual("legendary", Rarity(null, "1턴 무적"));
+            }
+            Assert.IsTrue(Enumerable.Range(0, 50).Any(seed =>
+                DesignBrief.Roll(new ForgeRequest { Concept = "무적함대의 선장" }, true, new Random(seed)).Rarity == "rare"));
+        }
+
+        /// <summary>지시문이 권한 수치대로 적은 몸은 정산이 고치지 않아야 한다.</summary>
+        [Test]
+        public void Body_offered_to_the_ai_fits_the_mana()
+        {
+            foreach (var rarity in RarityRules.All)
+                for (int cost = 2; cost <= rarity.MaxCost; cost++)
+                {
+                    var brief = DesignBrief.Roll(new ForgeRequest { Concept = "기사", Rarity = rarity.Key, Cost = cost }, true, new Random(1));
+                    var (attack, defense, hp) = brief.Body;
+                    var card = new Card { CardType = CardTypes.Unit, Attack = attack.Max, Defense = defense.Max, Hp = hp.Max };
+                    Assert.LessOrEqual(PowerBudget.StatPower(card), PowerBudget.Allowed(rarity.Key, cost, CardTypes.Unit), $"{rarity.Key} {cost}");
+                    if (cost == rarity.MaxCost) Assert.Greater(attack.Max, attack.Min, rarity.Key);
+                }
+        }
+
+        [Test]
+        public void Stun_has_no_strength()
+        {
+            var plan = new CardPlan
+            {
+                Card = new Card { Name = "덫", Element = "dark", Skill = new Skill { StatusEffect = new SkillStatus { Type = "stun", Duration = 1, Value = 8 } } },
+            };
+            StringAssert.Contains("기절 (1턴)", Assembled(plan, new ForgeRequest { CardType = CardTypes.Spell, Rarity = "rare", Cost = 3, Concept = "덫" }).Card.Skill.Description);
+        }
+
+        [Test]
+        public void Trap_names_the_effect_it_waits_for() => Assert.AreEqual("상대가 실드 관통 효과를 가진 카드를 낼 때", TrapRules.Describe(new Card
+        {
+            CardType = CardTypes.Trap, Skill = new Skill { TrapTrigger = "foePlaysKeyword", Condition = new TrapCondition { Keyword = "pierceShield" } },
+        }));
+
+        private static ForgedCard Assembled(CardPlan plan, ForgeRequest request) =>
+            CardForge.Assemble(plan, DesignBrief.Roll(request, true, new Random(1)), NoArchetypes, "custom-1", new Random(1));
 
         [TestCase(6, null)]
         [TestCase(10, "payHp")]
@@ -341,6 +427,10 @@ namespace NovelDuelist.Tests
             foreach (string type in Types.Where(t => t != CardTypes.Structure)) StringAssert.DoesNotContain("passiveEffect", Prompt(type));
             StringAssert.Contains("발동조건", Prompt(CardTypes.Trap));
             StringAssert.DoesNotContain("발동조건", Prompt(CardTypes.Spell));
+            // 공생은 산 몸이 품으므로 소환수에게만 권한다.
+            string Free(string type) => ForgePrompt.System(DesignBrief.Roll(new ForgeRequest { CardType = type, Rarity = "epic", Concept = "숲" }, true, new Random(3)), NoArchetypes, true);
+            StringAssert.Contains("symbiosis", Free(CardTypes.Unit));
+            StringAssert.DoesNotContain("symbiosis", Free(CardTypes.Spell));
         }
 
         [Test]

@@ -20,7 +20,7 @@ namespace NovelDuelist.Core
         };
 
         /// <summary>피해를 거드는 효과. 피해가 없으면 아무 일도 하지 않는다.</summary>
-        private static readonly HashSet<string> NeedsDamage =
+        internal static readonly HashSet<string> NeedsDamage =
             new HashSet<string> { "multiHit", "critChance", "executeThreshold", "lifestealPercent" };
 
         private readonly Card _card;

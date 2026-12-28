@@ -12,6 +12,9 @@ namespace NovelDuelist.Core
     {
         private const int MaxFlavorLength = 40;
 
+        internal static readonly IntRange StructureDefense = new IntRange(4, 18);
+        internal static readonly IntRange StructureHp = new IntRange(16, 42);
+
         private static readonly string[] UnitFlavors =
         {
             "이름 없는 자들이 전장을 채운다.", "말은 없다. 그저 앞으로 나아갈 뿐.", "기교는 없다. 그래서 무너지지 않는다.",
@@ -92,8 +95,8 @@ namespace NovelDuelist.Core
             card.Defense = hasBody ? rules.Defense.Clamp(card.Defense) : 0;
             card.Hp = hasBody ? rules.Hp.Clamp(card.Hp) : 0;
             if (!card.IsStructure) return;
-            card.Defense = new IntRange(4, 18).Clamp(card.Defense);
-            card.Hp = new IntRange(16, 42).Clamp(card.Hp);
+            card.Defense = StructureDefense.Clamp(card.Defense);
+            card.Hp = StructureHp.Clamp(card.Hp);
         }
 
         private static void ClampSkill(Card card, RarityRules rules)

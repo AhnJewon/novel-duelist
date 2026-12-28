@@ -14,7 +14,10 @@ namespace NovelDuelist.Core
             Max = max;
         }
 
-        public override string ToString() => $"{Min}~{Max}";
+        public override string ToString() => Min == Max ? $"{Min}" : $"{Min}~{Max}";
+
+        /// <summary>아래쪽 끝은 두고 위쪽 끝만 낮춘다. 1이면 그대로, 0이면 아래쪽 끝 하나만 남는다.</summary>
+        public IntRange Upto(double share) => new IntRange(Min, Min + (int)((Max - Min) * share));
 
         public int Clamp(int value) => Math.Min(Max, Math.Max(Min, value));
     }

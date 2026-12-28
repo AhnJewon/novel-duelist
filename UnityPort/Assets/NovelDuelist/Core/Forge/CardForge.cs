@@ -50,17 +50,65 @@ namespace NovelDuelist.Core
             NameCard(card, request, result.Archetype, random);
             card.Sex = card.IsUnit ? (BodySex.All.Contains(card.Sex) ? card.Sex : BodySex.Infer(card, plan.ArtSeeds)) : null;
 
-            result.Card = Settle(card, brief, result.Notes);
+            result.Card = KeepWanted(card, brief, result.Notes);
             return result;
+        }
+
+        /// <summary>
+        /// 🐛 수정: 예산이 모자라면 가장 비싼 효과부터 빠져서, "방어막을 관통하는 창"에서 관통이 빠지고 AI가 덧붙인 치명타가 남았다.
+        /// 사람이 적은 효과가 빠지면 적지 않은 효과를 먼저 빼 보고, 그래도 모자라면 마나를 올린다. 사람이 정한 마나는 올리지 않는다.
+        /// </summary>
+        private static Card KeepWanted(Card plan, DesignBrief brief, List<string> notes)
+        {
+            var planned = EffectCatalog.AbilitiesIn(plan.Skill).Where(e => brief.Wanted.Contains(e.Key)
+                && RarityRules.Rank(e.MinRarity) <= RarityRules.Rank(plan.Rarity)).ToList();
+            bool wantsAll = brief.Wanted.Contains("isAoeSpell") && TargetSpec.Read(plan.Skill).Scope == TargetScope.All
+                && RarityRules.Rank(plan.Rarity) >= RarityRules.Rank("rare");
+            int draws = PlanReview.NamesDrawCount(brief.Request) ? Math.Max(0, plan.Skill.DrawCards) : 0;
+            bool KeepsAll(Card card) => planned.All(e => e.IsOn(card.Skill)) && (draws == 0 || card.Skill.DrawCards >= draws)
+                && (!wantsAll || TargetSpec.Read(card.Skill).Scope == TargetScope.All);
+
+            var changes = new List<string>();
+            while (true)
+            {
+                var own = new List<string>();
+                var trial = plan.Clone();
+                var settled = Settle(trial, own);
+                bool stuck = !KeepsAll(settled) && !MakeRoom(plan, brief, planned, changes);
+                if (!stuck && !KeepsAll(settled)) continue;
+                if (plan.Cost != brief.Cost) changes.Add($"컨셉에 적은 효과를 담으려고 마나를 올렸습니다: {brief.Cost} → {plan.Cost}");
+                notes.AddRange(changes);
+                notes.AddRange(own);
+                return settled;
+            }
+        }
+
+        /// <returns>더 내줄 것이 없으면 false.</returns>
+        private static bool MakeRoom(Card plan, DesignBrief brief, List<EffectSpec> planned, List<string> changes)
+        {
+            bool needsDamage = planned.Any(e => e.Key == "pierceShield" || BudgetFitter.NeedsDamage.Contains(e.Key));
+            var extra = EffectCatalog.AbilitiesIn(plan.Skill)
+                .Where(e => !planned.Contains(e) && e.Key != "isAoeSpell" && !(needsDamage && e.Key == "damage"))
+                .OrderByDescending(e => e.CostIn(plan.Skill)).FirstOrDefault();
+            if (extra != null) extra.Clear(plan.Skill);
+            else if (plan.Skill.Activated != null) plan.Skill.Activated = null;
+            else if (brief.Request.Cost == null && plan.Cost < RarityRules.Get(plan.Rarity).MaxCost)
+            {
+                plan.Cost++;
+                return true;
+            }
+            else return false;
+            changes.Add($"컨셉에 적은 효과를 남기려고 {extra?.Label ?? "기동"} 효과를 뺐습니다.");
+            return true;
         }
 
         /// <summary>
         /// 정한 마나에 다 담기지 않으면 곁가지부터 뺀다. 기동을 먼저, 건축물은 그다음에 건립 효과를 뺀다.
         /// 그러지 않으면 정산이 마나를 올리거나, 건축물에서 지속 효과를 떼어 버린다.
         /// </summary>
-        private static Card Settle(Card plan, DesignBrief brief, List<string> notes)
+        private static Card Settle(Card plan, List<string> notes)
         {
-            bool Fits(Card card) => card.Cost == brief.Cost && (!card.IsStructure || card.Skill.PassiveEffect != null);
+            bool Fits(Card card) => card.Cost == plan.Cost && (!card.IsStructure || card.Skill.PassiveEffect != null);
 
             var own = new List<string>();
             var settled = CardSettlement.Settle(plan, costLocked: true, own);
@@ -184,6 +232,7 @@ namespace NovelDuelist.Core
                 skill.Condition = brief.TrapCondition;
             }
             SettleStatus(skill, result.Notes);
+            if (skill.Activated != null) SettleStatus(skill.Activated, result.Notes);
             KeepRole(skill, brief, result.Notes);
             return skill;
         }
@@ -200,7 +249,8 @@ namespace NovelDuelist.Core
                 return;
             }
             if (skill.StatusEffect.Duration <= 0) skill.StatusEffect.Duration = 2;
-            if (skill.StatusEffect.Value <= 0) skill.StatusEffect.Value = spec.DefaultValue;
+            // 🐛 수정: 기절과 취약은 세기를 쓰지 않는데, AI가 적은 세기가 예산을 먹고 카드에 "기절 2"라고 적혔다.
+            if (skill.StatusEffect.Value <= 0 || spec.DefaultValue == 0) skill.StatusEffect.Value = spec.DefaultValue;
         }
 
         private static PassiveEffect PassiveOf(Card card, Skill skill, ForgedCard result)
