@@ -117,9 +117,10 @@ namespace NovelDuelist.UI
             _lobby = new DuelLobby(root.Q("duelPanel"), _collection, StartDuel);
             root.Q<Button>("duelButton").clicked += _lobby.Open;
 
-            UseFlavor(flavors.Load() ?? FlavorPack.None);
+            UseFlavor(flavors.Load(out string flavorWarning) ?? FlavorPack.None);
             ShowBossSelect();
-            if (warning != null) _bossSelectHint.text = warning;
+            var warnings = new[] { warning, flavorWarning }.Where(w => w != null).ToList();
+            if (warnings.Count > 0) _bossSelectHint.text = string.Join("\n", warnings);
         }
 
         private void OnDisable()

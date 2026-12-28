@@ -33,6 +33,9 @@ namespace NovelDuelist.UI
         private readonly VisualElement _importPanel;
         private readonly TextField _importPath;
         private readonly Label _importError;
+        private readonly VisualElement _packPanel;
+        private readonly TextField _packPath;
+        private readonly Label _packError;
         private Texture2D _art;
 
         public CollectionView(VisualElement root, CardCollection collection, CollectionStore store, FlavorStore flavors,
@@ -56,6 +59,9 @@ namespace NovelDuelist.UI
             _importPanel = root.Q("importPanel");
             _importPath = root.Q<TextField>("importPath");
             _importError = root.Q<Label>("importError");
+            _packPanel = root.Q("packPanel");
+            _packPath = root.Q<TextField>("packPath");
+            _packError = root.Q<Label>("packError");
 
             root.Q<Button>("closeCollectionButton").clicked += onClose;
             root.Q<Button>("fillDeckButton").clicked += () => ChangeDeck(_collection.FillRecommendedDeck);
@@ -63,6 +69,9 @@ namespace NovelDuelist.UI
             root.Q<Button>("openImportButton").clicked += OpenImport;
             root.Q<Button>("cancelImportButton").clicked += CloseImport;
             root.Q<Button>("importButton").clicked += () => Import(_importPath.value);
+            root.Q<Button>("openPackButton").clicked += OpenPack;
+            root.Q<Button>("cancelPackButton").clicked += ClosePack;
+            root.Q<Button>("packButton").clicked += () => ImportPack(_packPath.value);
         }
 
         public void Open()
@@ -70,6 +79,7 @@ namespace NovelDuelist.UI
             _status.text = "";
             _detail.Show(Hint);
             CloseImport();
+            ClosePack();
             Redraw();
         }
 
@@ -249,8 +259,7 @@ namespace NovelDuelist.UI
 
         public void Import(string path)
         {
-            // 탐색기의 "경로로 복사"는 앞뒤에 따옴표를 붙인다.
-            path = (path ?? "").Trim().Trim('"');
+            path = CleanPath(path);
             if (!File.Exists(path))
             {
                 _importError.text = "파일을 찾을 수 없습니다. 경로를 확인해 주세요.";
@@ -260,14 +269,16 @@ namespace NovelDuelist.UI
             {
                 var file = WebExport.Parse(File.ReadAllText(path));
                 var result = _store.Import(_collection, file);
-                if (file.Flavor != null)
+                // 팩 파일을 바로 읽고 있으면 그쪽이 원본이다. 웹에서 온 사본으로 덮지 않는다.
+                bool usesFlavor = file.Flavor != null && CardText.Flavor.Source == null;
+                if (usesFlavor)
                 {
                     _flavors.Save(file.Flavor);
                     _useFlavor(file.Flavor);
                 }
                 CloseImport();
                 Redraw();
-                _status.text = Describe(result, file);
+                _status.text = Describe(result, file, usesFlavor);
             }
             catch (Exception e) when (e is FormatException || e is IOException || e is UnauthorizedAccessException)
             {
@@ -275,11 +286,48 @@ namespace NovelDuelist.UI
             }
         }
 
-        private static string Describe(ImportResult result, WebExport file)
+        /// <summary>탐색기의 "경로로 복사"는 앞뒤에 따옴표를 붙인다.</summary>
+        private static string CleanPath(string path) => (path ?? "").Trim().Trim('"');
+
+        // ── 플레이버 팩 가져오기 ─────────────────────────────────
+
+        private void OpenPack()
+        {
+            _packPath.value = CardText.Flavor.Source ?? FlavorSource.Find(Application.dataPath) ?? "";
+            _packError.text = "";
+            _packPanel.RemoveFromClassList("hidden");
+        }
+
+        private void ClosePack() => _packPanel.AddToClassList("hidden");
+
+        private void ImportPack(string path)
+        {
+            path = CleanPath(path);
+            if (!File.Exists(path) && !Directory.Exists(path))
+            {
+                _packError.text = "파일을 찾을 수 없습니다. 경로를 확인해 주세요.";
+                return;
+            }
+            try
+            {
+                var flavor = FlavorSource.Read(path);
+                _flavors.Save(flavor);
+                _useFlavor(flavor);
+                ClosePack();
+                Redraw();
+                _status.text = $"플레이버 팩을 켰습니다: {flavor.Label}";
+            }
+            catch (Exception e) when (e is FormatException || e is IOException || e is UnauthorizedAccessException)
+            {
+                _packError.text = e.Message;
+            }
+        }
+
+        private static string Describe(ImportResult result, WebExport file, bool usesFlavor)
         {
             var parts = new List<string> { $"새 카드 {result.Added}장, 바뀐 카드 {result.Updated}장을 가져왔습니다." };
             if (result.DeckReplaced) parts.Add("출전 덱도 웹의 덱으로 바꿨습니다.");
-            if (file.Flavor != null) parts.Add("플레이버 팩도 가져와 켰습니다.");
+            if (usesFlavor) parts.Add("플레이버 팩도 가져와 켰습니다.");
             if (file.TrimmedCards.Count > 0)
                 parts.Add($"아직 없는 상태이상을 뺀 카드 {file.TrimmedCards.Count}장: {string.Join(", ", file.TrimmedCards)}");
             return string.Join(" ", parts);

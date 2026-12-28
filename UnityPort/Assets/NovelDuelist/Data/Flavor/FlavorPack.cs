@@ -6,7 +6,7 @@ using NovelDuelist.Core;
 namespace NovelDuelist.Data
 {
     /// <summary>
-    /// 웹의 로컬 플레이버 팩 (원본 local-flavor.js, js/unity-export.js가 골라 보낸다).
+    /// 웹의 로컬 플레이버 팩 (원본 local-flavor.js). 팩 파일에서 바로 읽거나(FlavorSource) 웹 카드와 함께 가져온다.
     /// 글은 화면에 적기 직전에만 바꾼다. 상태이상 규칙은 StatusCatalog에 넣어 쓰고, 연성에 쓰는 것은 주문에 딸려 간다.
     /// </summary>
     public sealed class FlavorPack
@@ -23,6 +23,9 @@ namespace NovelDuelist.Data
         public static readonly FlavorPack None = new FlavorPack();
 
         public string Label = "";
+
+        /// <summary>팩 파일의 위치. 게임을 켤 때마다 여기서 새로 읽는다. 웹에서 카드와 함께 가져온 팩은 null이다.</summary>
+        public string Source;
 
         /// <summary>플레이어가 꺼 두었다. 저장할 때 거짓은 적지 않으므로 뜻을 이쪽으로 둔다.</summary>
         public bool Disabled;
