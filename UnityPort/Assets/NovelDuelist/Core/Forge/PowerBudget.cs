@@ -50,7 +50,7 @@ namespace NovelDuelist.Core
         }
 
         /// <summary>공격력은 높을수록 더 비싸지고(문턱을 넘는다), 체력은 쌓을수록 싸진다.</summary>
-        private static double StatPower(Card card)
+        internal static double StatPower(Card card)
         {
             switch (card.CardType)
             {

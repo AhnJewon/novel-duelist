@@ -11,6 +11,10 @@ namespace NovelDuelist.Core
     public static class CardSettlement
     {
         private const int MaxFlavorLength = 40;
+        internal const string BodyNote = "능력치를 등급과 마나에 맞췄습니다";
+
+        internal static readonly IntRange StructureDefense = new IntRange(4, 18);
+        internal static readonly IntRange StructureHp = new IntRange(16, 42);
 
         private static readonly string[] UnitFlavors =
         {
@@ -58,7 +62,7 @@ namespace NovelDuelist.Core
         {
             if (plan.Cost != card.Cost) notes.Add($"마나를 맞췄습니다: {plan.Cost} → {card.Cost}");
             string plannedBody = Body(plan), body = Body(card);
-            if (plannedBody != body) notes.Add($"능력치를 등급과 마나에 맞췄습니다: {plannedBody} → {body}");
+            if (plannedBody != body) notes.Add($"{BodyNote}: {plannedBody} → {body}");
             if (plan.Skill == null) return;
 
             foreach (var effect in EffectCatalog.AbilitiesIn(card.Skill).Where(e => e.Read != null && e.IsOn(plan.Skill)))
@@ -92,8 +96,8 @@ namespace NovelDuelist.Core
             card.Defense = hasBody ? rules.Defense.Clamp(card.Defense) : 0;
             card.Hp = hasBody ? rules.Hp.Clamp(card.Hp) : 0;
             if (!card.IsStructure) return;
-            card.Defense = new IntRange(4, 18).Clamp(card.Defense);
-            card.Hp = new IntRange(16, 42).Clamp(card.Hp);
+            card.Defense = StructureDefense.Clamp(card.Defense);
+            card.Hp = StructureHp.Clamp(card.Hp);
         }
 
         private static void ClampSkill(Card card, RarityRules rules)

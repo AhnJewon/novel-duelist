@@ -68,6 +68,69 @@ namespace NovelDuelist.Core
 
         public string CardType => Request.CardType;
 
+        /// <summary>사람이 컨셉이나 효과 칸에 직접 적은 효과. 예산이 모자라도 이것은 남긴다.</summary>
+        internal IReadOnlyCollection<string> Wanted { get; private set; }
+
+        /// <summary>이 등급과 마나에서 효과를 몇 개까지 담을 수 있는가.</summary>
+        internal int MaxEffects => Math.Max(1, Math.Min(3, (int)(EffectRoom / PowerPerEffect)));
+
+        /// <summary>효과 하나에 쓸 수 있는 힘.</summary>
+        internal double PowerForEffect => EffectRoom / MaxEffects;
+
+        /// <summary>몸을 가장 작게 잡았을 때 효과에 쓸 수 있는 힘.</summary>
+        internal double EffectRoom => Math.Max(0, Allowance - PowerBudget.StatPower(BodyUpto(0)));
+
+        /// <summary>
+        /// 이 마나로 담을 수 있는 몸의 범위.
+        /// 🐛 수정: 등급의 범위만 알려 주어서, AI가 1마나 카드에도 큰 수치를 적고 정산이 거의 모든 카드를 고쳤다.
+        /// </summary>
+        internal (IntRange Attack, IntRange Defense, IntRange Hp) Body
+        {
+            get
+            {
+                double share = BodyShare;
+                var (attack, defense, hp) = FullBody;
+                return (attack.Upto(share), defense.Upto(share), hp.Upto(share));
+            }
+        }
+
+        /// <summary>
+        /// 마나가 낮아 고를 폭이 거의 없으면 몸은 게임이 정한다.
+        /// 🐛 수정: 등급의 가장 작은 몸도 담기지 않는 마나에서 그 수치를 권해 놓고, 지킨 AI의 카드를 다시 깎았다.
+        /// </summary>
+        internal bool BodyIsSet => CardType == CardTypes.Unit && BodyShare < 0.5;
+
+        private double BodyShare
+        {
+            get
+            {
+                double left = Allowance - (Role == EffectRole.Vanilla ? 0 : MaxEffects * PowerPerEffect);
+                double share = 1;
+                while (share > 0 && PowerBudget.StatPower(BodyUpto(share)) > left) share -= 0.1;
+                return Math.Max(0, share);
+            }
+        }
+
+        private const double PowerPerEffect = 2.5;
+
+        private double Allowance => PowerBudget.Allowed(Rarity, Cost, CardType);
+
+        private (IntRange Attack, IntRange Defense, IntRange Hp) FullBody
+        {
+            get
+            {
+                var rules = RarityRules.Get(Rarity);
+                return CardType == CardTypes.Unit ? (rules.Attack, rules.Defense, rules.Hp)
+                    : CardType == CardTypes.Structure ? (default, CardSettlement.StructureDefense, CardSettlement.StructureHp) : default;
+            }
+        }
+
+        private Card BodyUpto(double share)
+        {
+            var (attack, defense, hp) = FullBody;
+            return new Card { CardType = CardType, Attack = attack.Upto(share).Max, Defense = defense.Upto(share).Max, Hp = hp.Upto(share).Max };
+        }
+
         private static readonly double[] CostWeights = { 18, 22, 20, 15, 12, 8 };
 
         private static readonly Dictionary<string, (EffectRole, double)[]> RoleWeights = new Dictionary<string, (EffectRole, double)[]>
@@ -99,16 +162,21 @@ namespace NovelDuelist.Core
             bool hasConcept = !string.IsNullOrWhiteSpace(request.Concept);
             // 🐛 수정: 컨셉에 효과를 적어도 "효과 없는 소환수"가 뽑혀 통째로 무시되곤 했다.
             bool hasEffectRequest = !string.IsNullOrWhiteSpace(request.EffectRequest) || PlanReview.NamesEffect(request.Concept, request.Flavor);
+            brief.Wanted = PlanReview.EffectsNamedIn(request);
 
-            brief.Rarity = request.Rarity ?? Pick(random, ("common", 60), ("rare", 25), ("epic", 12), ("legendary", 3));
+            brief.Rarity = request.Rarity ?? RarityFor(request, Pick(random, ("common", 60), ("rare", 25), ("epic", 12), ("legendary", 3)));
             brief.Cost = RarityRules.Get(brief.Rarity).ClampCost(request.Cost ?? RollCost(brief.Rarity, request.Archetype, random));
-            brief.Role = hasEffectRequest ? EffectRole.Free : Pick(random, RoleWeights[request.CardType]);
+            // 🐛 수정: 컨셉이 있어도 성향을 뽑아서, 갑옷을 고쳐 주는 대장장이가 적을 때리고 인형을 고치는 장인은 효과가 없었다.
+            // 큰 모델은 컨셉에 맞는 효과를 스스로 고른다. 작은 모델은 맡기면 늘 피해만 골라서 성향을 뽑아 준다.
+            var role = Pick(random, RoleWeights[request.CardType].Where(r => !hasConcept || r.Item1 != EffectRole.Vanilla).ToArray());
+            brief.Role = hasEffectRequest || (hasConcept && largeModel) ? EffectRole.Free : role;
             if (request.CardType == CardTypes.Trap) brief.RollTrap(random);
             if (request.CardType == CardTypes.Unit) brief.RollRace(hasConcept, random);
             // 🐛 수정: 컨셉이 "첫 제자" 한 명인데 두 명이 뽑혀 그대로 그려졌다.
-            brief.SubjectsAreOpen = hasConcept && request.CardType != CardTypes.Structure;
+            brief.SubjectsAreOpen = request.CardType != CardTypes.Structure && (hasConcept || (largeModel && request.CardType == CardTypes.Unit));
             brief.Subjects = brief.SubjectsAreOpen && request.CardType == CardTypes.Unit ? 1 : RollSubjects(request.CardType, random);
-            brief.HasActivated = largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
+            // 컨셉에 적은 효과를 담기도 빠듯하면 기동은 정산에서 빠진다. 지킬 수 없는 것을 시키지 않는다.
+            brief.HasActivated = (brief.Wanted.Count == 0 || brief.MaxEffects > 1) && largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
                 && (request.CardType == CardTypes.Unit || request.CardType == CardTypes.Structure);
             var shapes = CardNaming.For(request.CardType).Samples;
             brief.NameShape = shapes[random.Next(shapes.Length)];
@@ -122,6 +190,18 @@ namespace NovelDuelist.Core
         /// <summary>뽑힌 성향에 맞는 효과인가.</summary>
         internal bool Allows(EffectSpec effect) =>
             effect.Key == EffectCatalog.TrapTrigger || !RoleEffects.TryGetValue(Role, out var allowed) || allowed.Contains(effect.Key);
+
+        /// <summary>
+        /// 적은 효과를 쓸 수 있는 등급까지 올린다. 커먼에서는 관통이나 드로우를 아예 쓸 수 없다.
+        /// 컨셉의 "무적함대" 같은 말이 전설을 부르지 않게, 컨셉만 보고는 레어까지만 올린다.
+        /// </summary>
+        private static string RarityFor(ForgeRequest request, string rolled)
+        {
+            int Needed(string text) => PlanReview.EffectsNamedIn(text, request.Flavor)
+                .Select(key => RarityRules.Rank(EffectCatalog.All.First(e => e.Key == key).MinRarity)).DefaultIfEmpty(0).Max();
+            int needed = Math.Max(Needed(request.EffectRequest), Math.Min(RarityRules.Rank("rare"), Needed(request.Concept)));
+            return RarityRules.All[Math.Max(needed, RarityRules.Rank(rolled))].Key;
+        }
 
         private static int RollCost(string rarity, Archetype archetype, Random random)
         {

@@ -1,3 +1,5 @@
+using System.Linq;
+
 namespace NovelDuelist.Core
 {
     public enum TrapEvent { PlayCard, Attack, Damaged, Shielded, TrapFired }
@@ -48,13 +50,16 @@ namespace NovelDuelist.Core
                 case "foeTrapActivates": return "상대의 함정이 발동할 때";
                 case "foePlaysElement": return $"상대가 {Elements.NameOf(condition?.Element)} 속성 카드를 낼 때";
                 case "foePlaysArchetype": return $"상대가 [{condition?.Archetype}] 카드를 낼 때";
-                case "foePlaysKeyword": return "상대가 특정 키워드를 가진 카드를 낼 때";
+                case "foePlaysKeyword": return $"상대가 {KeywordName(condition?.Keyword)} 효과를 가진 카드를 낼 때";
                 case "foeAttacks": return "상대가 공격할 때";
                 case "selfLowHp": return "내 체력이 절반 이하가 될 때";
                 case "foeShielded": return "상대가 방어막을 두를 때";
                 default: return "상대가 소환수를 낼 때";
             }
         }
+
+        /// <summary>🐛 수정: "특정 키워드"라고만 적어서, 무엇에 반응하는 함정인지 플레이어도 AI도 알 수 없었다.</summary>
+        private static string KeywordName(string keyword) => EffectCatalog.All.FirstOrDefault(e => e.Key == keyword)?.Label ?? "특정";
 
         private static bool IsFromArchetype(Card card, string wanted) =>
             !string.IsNullOrEmpty(wanted)
