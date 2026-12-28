@@ -24,11 +24,14 @@
         <ui:VisualElement name="bossSelect" class="boss-select">
             <ui:Label text="Novel Duelist" class="boss-select__title" />
             <ui:Label name="bossSelectHint" class="boss-select__hint" />
-            <ui:VisualElement name="bossList" class="boss-list" />
+            <ui:ScrollView class="boss-list-scroll" horizontal-scroller-visibility="Hidden">
+                <ui:VisualElement name="bossList" class="boss-list" />
+            </ui:ScrollView>
             <ui:VisualElement class="boss-select__actions">
                 <ui:Button name="collectionButton" text="보관함과 덱 편성" class="button button--primary" />
                 <ui:Button name="boosterButton" text="카드팩 열기" class="button button--primary" />
                 <ui:Button name="forgeButton" text="카드 연성" class="button button--primary" />
+                <ui:Button name="bossForgeButton" text="보스 연성" class="button button--primary" />
                 <ui:Button name="duelButton" text="사람과 대전" class="button button--primary" />
             </ui:VisualElement>
             <ui:VisualElement name="duelPanel" class="result hidden">
@@ -127,6 +130,56 @@
                 <ui:VisualElement class="forge__gap" />
                 <ui:Button name="openSettingsButton" text="AI 설정" class="button" />
                 <ui:Button name="closeForgeButton" text="보스 선택으로" class="button button--primary" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="bossForge" class="collection hidden">
+            <ui:VisualElement class="collection__main">
+                <ui:VisualElement class="collection__header">
+                    <ui:Label text="보스 연성" class="collection__title" />
+                    <ui:Label name="bossForgeStatus" class="collection__status" />
+                </ui:VisualElement>
+                <ui:VisualElement class="forge__body">
+                    <ui:ScrollView name="bossForgeForm" class="forge__form" horizontal-scroller-visibility="Hidden">
+                        <ui:TextField name="bossConcept" label="어떤 보스인가요?" multiline="true" vertical-scroller-visibility="Auto" class="field field--tall" />
+                        <ui:VisualElement name="bossStyleRow" class="filters" />
+                        <ui:Label name="bossStyleDesc" class="forge__note" />
+                        <ui:VisualElement name="bossOptions" class="filters" />
+                        <ui:Label text="카드군을 고르면 그 카드군의 카드로 보스 덱이 짜이고, 카드가 적으면 나머지는 같은 속성의 다른 카드로 채워집니다." class="forge__note" />
+                        <ui:TextField name="bossName" label="이름 (비우면 AI가 짓습니다)" class="field" />
+                        <ui:Button name="bossPlanButton" text="AI로 보스 만들기" class="button button--primary" />
+                        <ui:Button name="bossWithoutAiButton" text="AI 없이 바로 만들기" class="button" />
+                        <ui:Button name="bossStopButton" text="멈추기" class="button hidden" />
+                        <ui:Label name="bossForgeCost" class="forge__note" />
+                    </ui:ScrollView>
+                    <ui:ScrollView name="bossForgeResult" class="forge__result hidden" horizontal-scroller-visibility="Hidden">
+                        <ui:VisualElement class="forge__preview">
+                            <ui:VisualElement name="bossCardPreview" />
+                            <ui:Label name="bossForgeNotes" class="forge__notes" />
+                        </ui:VisualElement>
+                        <ui:TextField name="bossEditName" label="이름" class="field" />
+                        <ui:IntegerField name="bossEditHp" label="체력 (80~400)" class="field" />
+                        <ui:Label name="bossEditHpNote" class="boss-hp-note hidden" />
+                        <ui:TextField name="bossEditDialogueStart" label="시작 대사" class="field" />
+                        <ui:TextField name="bossEditDialogueLowHp" label="격노 대사 (체력이 낮을 때)" class="field" />
+                        <ui:TextField name="bossArtPrompt" label="그림 프롬프트 (적힌 그대로 보냅니다)" multiline="true" vertical-scroller-visibility="Auto" class="field field--tall" />
+                        <ui:VisualElement class="deck__actions boss-art-actions">
+                            <ui:Button name="bossRewriteArtButton" text="프롬프트 다시 만들기" class="button" />
+                            <ui:Button name="bossDrawButton" text="그림 그리기" class="button" />
+                        </ui:VisualElement>
+                        <ui:Label name="bossDrawCost" class="forge__note" />
+                        <ui:Button name="bossRemakeButton" text="다시 만들기" class="button" />
+                        <ui:VisualElement class="deck__actions boss-save-actions">
+                            <ui:Button name="bossSaveButton" text="저장" class="button button--primary" />
+                            <ui:Button name="bossSaveAndFightButton" text="저장하고 바로 싸우기" class="button button--primary" />
+                        </ui:VisualElement>
+                    </ui:ScrollView>
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="sidebar collection__side">
+                <ui:VisualElement name="bossForgeDetail" class="detail detail--tall" />
+                <ui:VisualElement class="forge__gap" />
+                <ui:Button name="openBossSettingsButton" text="AI 설정" class="button" />
+                <ui:Button name="closeBossForgeButton" text="보스 선택으로" class="button button--primary" />
             </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="booster" class="collection hidden">

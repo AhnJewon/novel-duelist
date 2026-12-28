@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using NovelDuelist.Core;
@@ -24,11 +25,15 @@ namespace NovelDuelist.UI
         [SerializeField, Min(0f)] private float bossStepSeconds = 0.6f;
 
         private readonly List<(TextElement Element, string Text)> _fixedTexts = new List<(TextElement, string)>();
+        private readonly List<Texture2D> _bossListArts = new List<Texture2D>();
         private List<BossDefinition> _bosses;
+        private CollectionStore _store;
         private CardCollection _collection;
         private CollectionView _collectionView;
         private ForgeView _forgeView;
+        private BossForgeView _bossForgeView;
         private PackView _packView;
+        private Texture2D _bossBattleArt;
         private HttpClient _aiHttp;
         private AiSettingsPanel _settingsPanel;
         private DuelLobby _lobby;
@@ -53,6 +58,7 @@ namespace NovelDuelist.UI
         private Label _bossSelectHint;
         private VisualElement _collectionRoot;
         private VisualElement _forgeRoot;
+        private VisualElement _bossForgeRoot;
         private VisualElement _boosterRoot;
         private VisualElement _resultView;
         private VisualElement _handView;
@@ -90,6 +96,7 @@ namespace NovelDuelist.UI
             _bossSelectHint = root.Q<Label>("bossSelectHint");
             _collectionRoot = root.Q("collection");
             _forgeRoot = root.Q("forge");
+            _bossForgeRoot = root.Q("bossForge");
             _boosterRoot = root.Q("booster");
             _detail = new CardDetail(root.Q("detail"));
             _handView = root.Q("hand");
@@ -112,17 +119,20 @@ namespace NovelDuelist.UI
             _logView.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => ScrollLogToEnd());
 
             string folder = SaveFolder ?? Application.persistentDataPath;
-            var store = new CollectionStore(folder);
+            _store = new CollectionStore(folder);
             var flavors = new FlavorStore(folder);
-            _collection = new CardCollection(CardJson.ParseLibrary(cardLibrary.text), store.Load(out string warning));
-            _collectionView = new CollectionView(_collectionRoot, _collection, store, flavors, UseFlavor, ShowBossSelect);
+            _collection = new CardCollection(CardJson.ParseLibrary(cardLibrary.text), _store.Load(out string warning));
+            _collectionView = new CollectionView(_collectionRoot, _collection, _store, flavors, UseFlavor, ShowBossSelect);
             root.Q<Button>("collectionButton").clicked += ShowCollection;
             _aiHttp = AiHandler == null ? new HttpClient() : new HttpClient(AiHandler, disposeHandler: false);
             _aiHttp.Timeout = TimeSpan.FromMinutes(10);
             _settingsPanel = new AiSettingsPanel(root.Q("settingsPanel"), new AiSettingsStore(folder), new LlmClient(_aiHttp), OnAiSettingsSaved);
-            _forgeView = new ForgeView(_forgeRoot, _collection, store, _settingsPanel, AiHandler, ShowBossSelect);
+            _forgeView = new ForgeView(_forgeRoot, _collection, _store, _settingsPanel, AiHandler, ShowBossSelect);
             root.Q<Button>("forgeButton").clicked += ShowForge;
-            _packView = new PackView(_boosterRoot, _collection, store, _settingsPanel, AiHandler, ShowBossSelect);
+            _bossForgeView = new BossForgeView(_bossForgeRoot, _collection, _store, _settingsPanel, AiHandler,
+                BuildBossList, boss => StartBattle(boss, NewSeed()), ShowBossSelect);
+            root.Q<Button>("bossForgeButton").clicked += ShowBossForge;
+            _packView = new PackView(_boosterRoot, _collection, _store, _settingsPanel, AiHandler, ShowBossSelect);
             root.Q<Button>("boosterButton").clicked += ShowBooster;
             _lobby = new DuelLobby(root.Q("duelPanel"), _collection, StartDuel);
             root.Q<Button>("duelButton").clicked += _lobby.Open;
@@ -136,7 +146,10 @@ namespace NovelDuelist.UI
         private void OnDisable()
         {
             _forgeView?.Dispose();
+            _bossForgeView?.Dispose();
             _packView?.Dispose();
+            DropBossListArts();
+            DropBossBattleArt();
             _aiHttp?.Dispose();
             _aiHttp = null;
             _lobby?.Close();
@@ -148,6 +161,7 @@ namespace NovelDuelist.UI
         private void OnAiSettingsSaved()
         {
             _forgeView?.ShowCosts();
+            _bossForgeView?.ShowCosts();
             _packView?.ShowCosts();
         }
 
@@ -177,22 +191,118 @@ namespace NovelDuelist.UI
 
         private void BuildBossList()
         {
+            DropBossListArts();
             _bossList.Clear();
-            foreach (var boss in _bosses)
+            // 연성한 보스를 기본 보스보다 앞에 둔다. Rename은 기본 보스에만 쓰인다.
+            foreach (var boss in _collection.ForgedBosses) _bossList.Add(BuildBossEntry(boss, forged: true));
+            foreach (var boss in _bosses) _bossList.Add(BuildBossEntry(boss, forged: false));
+        }
+
+        private VisualElement BuildBossEntry(BossDefinition boss, bool forged)
+        {
+            var art = LoadBossArt(boss.Id);
+            if (art != null) _bossListArts.Add(art);
+
+            var button = new Button(() => StartBattle(boss, NewSeed())) { name = $"boss_{boss.Id}" }.With("boss-card");
+            if (forged) button.AddToClassList("boss-card--forged");
+
+            var head = new VisualElement().With("boss-card__head", boss.Element);
+            head.Add(new Label(boss.Name).With("boss-card__name"));
+            if (forged) head.Add(new Label("연성").With("boss-card__badge"));
+            button.Add(head);
+
+            var body = new VisualElement().With("boss-card__body");
+            if (art != null)
             {
-                var button = new Button(() => StartBattle(boss, NewSeed())).With("boss-card");
-                button.Add(new Label(boss.Name).With("boss-card__name", boss.Element));
-                button.Add(new Label(CardText.Flavor.ElementName(boss.Element) + CardText.Flavor.Text($" · 체력 {boss.MaxHp} · 방어막 {boss.Shield}")).With("boss-card__stats"));
-                button.Add(new Label(boss.DialogueOnStart).With("boss-card__quote"));
-                _bossList.Add(button);
+                var portrait = new VisualElement().With("boss-card__art");
+                portrait.style.backgroundImage = art;
+                body.Add(portrait);
             }
+            var info = new VisualElement().With("boss-card__info");
+            string theme = forged && !string.IsNullOrEmpty(boss.ThemeName) ? $" · {boss.ThemeName}" : "";
+            info.Add(new Label(CardText.Flavor.ElementName(boss.Element) + CardText.Flavor.Text($" · 체력 {boss.MaxHp} · 방어막 {boss.Shield}") + theme).With("boss-card__stats"));
+            info.Add(new Label(boss.DialogueOnStart).With("boss-card__quote"));
+            body.Add(info);
+            button.Add(body);
+
+            if (!forged) return button;
+
+            var wrap = new VisualElement().With("boss-card-wrap");
+            wrap.Add(button);
+            wrap.Add(DeleteBossButton(boss));
+            return wrap;
+        }
+
+        /// <summary>지운 보스는 되돌릴 수 없어 한 번 더 눌러야 지운다.</summary>
+        private Button DeleteBossButton(BossDefinition boss)
+        {
+            const string label = "삭제";
+            bool armed = false;
+            var button = new Button { name = $"deleteBoss_{boss.Id}", text = label }.With("boss-card__delete");
+            button.clicked += () =>
+            {
+                if (armed)
+                {
+                    DeleteBoss(boss);
+                    return;
+                }
+                armed = true;
+                button.text = "한 번 더 누르면 삭제";
+                button.AddToClassList("is-armed");
+            };
+            button.RegisterCallback<PointerLeaveEvent>(_ =>
+            {
+                armed = false;
+                button.text = label;
+                button.RemoveFromClassList("is-armed");
+            });
+            return button;
+        }
+
+        private void DeleteBoss(BossDefinition boss)
+        {
+            _collection.DeleteBoss(boss);
+            string message = $"[{boss.Name}] 삭제했습니다.";
+            try
+            {
+                _store.Save(_collection.ToSave());
+                _store.DeleteArt(boss.Id);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                message = $"목록에서는 지웠지만 파일에서 지우지 못했습니다: {e.Message}";
+            }
+            BuildBossList();
+            _bossSelectHint.text = message;
+        }
+
+        private Texture2D LoadBossArt(string bossId)
+        {
+            if (_store == null || string.IsNullOrEmpty(bossId)) return null;
+            byte[] jpeg = _store.LoadArt(bossId);
+            return jpeg != null ? CardArt.Load(jpeg) : null;
+        }
+
+        private void DropBossListArts()
+        {
+            foreach (var art in _bossListArts)
+                if (art != null) UnityEngine.Object.Destroy(art);
+            _bossListArts.Clear();
+        }
+
+        private void DropBossBattleArt()
+        {
+            if (_bossBattleArt != null) UnityEngine.Object.Destroy(_bossBattleArt);
+            _bossBattleArt = null;
         }
 
         private void ShowBossSelect()
         {
             StopBossTurn();
             EndDuel();
+            DropBossBattleArt();
             Battle = null;
+            BuildBossList();
             int deckSize = _collection.Deck.Count;
             _bossList.SetEnabled(deckSize > 0);
             _bossSelectHint.text = deckSize > 0
@@ -213,6 +323,12 @@ namespace NovelDuelist.UI
             _forgeView.Open();
         }
 
+        private void ShowBossForge()
+        {
+            ShowOnly(_bossForgeRoot);
+            _bossForgeView.Open();
+        }
+
         private void ShowBooster()
         {
             ShowOnly(_boosterRoot);
@@ -227,6 +343,7 @@ namespace NovelDuelist.UI
             _battleView.EnableInClassList("hidden", view != _battleView);
             _collectionRoot.EnableInClassList("hidden", view != _collectionRoot);
             _forgeRoot.EnableInClassList("hidden", view != _forgeRoot);
+            _bossForgeRoot.EnableInClassList("hidden", view != _bossForgeRoot);
             _boosterRoot.EnableInClassList("hidden", view != _boosterRoot);
             _resultView.AddToClassList("hidden");
         }
@@ -236,6 +353,8 @@ namespace NovelDuelist.UI
             StopBossTurn();
             _boss = boss;
             EndDuel();
+            DropBossBattleArt();
+            _bossBattleArt = LoadBossArt(boss.Id);
             Battle = new BattleEngine(_collection.ToBattleLibrary(), _collection.DeckCards(), boss, seed);
             ShowBattle(boss.DialogueOnStart);
         }
@@ -244,6 +363,7 @@ namespace NovelDuelist.UI
 
         private void StartDuel(DuelMatch match)
         {
+            DropBossBattleArt();
             _match = match;
             Battle = match.Battle;
             ShowBattle($"상대는 {Battle.Foe.Name}입니다.");
@@ -271,7 +391,7 @@ namespace NovelDuelist.UI
         private void ShowBattle(string notice)
         {
             var root = _screen;
-            _foePanel = new SidePanel(root.Q("bossPanel"), Battle, Battle.Foe);
+            _foePanel = new SidePanel(root.Q("bossPanel"), Battle, Battle.Foe, _bossBattleArt);
             _myPanel = new SidePanel(root.Q("playerPanel"), Battle, Battle.Me);
             _foeBoard = new BoardView(root.Q("bossBoard"), Battle, Battle.Foe, WatchEntity, _ => { });
             _myBoard = new BoardView(root.Q("playerBoard"), Battle, Battle.Me, WatchEntity, Activate);
