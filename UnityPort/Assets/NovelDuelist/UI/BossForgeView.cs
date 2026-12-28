@@ -172,7 +172,7 @@ namespace NovelDuelist.UI
             UpdateStyleDescription();
 
             _options.Clear();
-            _elementChoice = AddOption(new Choice<string>("속성", new[] { ((string)null, "카드군 / AI가 정함") }
+            _elementChoice = AddOption(new Choice<string>("속성", new[] { ((string)null, "자동") }
                 .Concat(CardText.ElementNames).ToList())
             { name = "bossElementChoice" });
             _archetypeChoice = AddOption(new Choice<Archetype>("카드군", new[] { ((Archetype)null, "속성에 맞는 카드군") }

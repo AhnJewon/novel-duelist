@@ -144,7 +144,7 @@
                         <ui:VisualElement name="bossStyleRow" class="filters" />
                         <ui:Label name="bossStyleDesc" class="forge__note" />
                         <ui:VisualElement name="bossOptions" class="filters" />
-                        <ui:Label text="카드군을 고르면 그 카드군의 카드로 보스 덱이 짜이고, 카드가 적으면 나머지는 같은 속성의 다른 카드로 채워집니다." class="forge__note" />
+                        <ui:Label text="카드군을 고르면 그 카드군의 카드로 보스 덱이 짜이고, 카드가 적으면 나머지는 같은 속성의 다른 카드로 채워집니다. 속성이 자동이면 카드군의 속성을 따르고, 카드군도 없으면 AI가 정합니다." class="forge__note" />
                         <ui:TextField name="bossName" label="이름 (비우면 AI가 짓습니다)" class="field" />
                         <ui:Button name="bossPlanButton" text="AI로 보스 만들기" class="button button--primary" />
                         <ui:Button name="bossWithoutAiButton" text="AI 없이 바로 만들기" class="button" />

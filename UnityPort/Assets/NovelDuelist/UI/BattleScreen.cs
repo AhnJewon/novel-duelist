@@ -24,6 +24,8 @@ namespace NovelDuelist.UI
         [SerializeField] private TextAsset cardLibrary;
         [SerializeField, Min(0f)] private float bossStepSeconds = 0.6f;
 
+        private const int ListQuoteLength = 40;
+
         private readonly List<(TextElement Element, string Text)> _fixedTexts = new List<(TextElement, string)>();
         private readonly List<Texture2D> _bossListArts = new List<Texture2D>();
         private List<BossDefinition> _bosses;
@@ -208,7 +210,7 @@ namespace NovelDuelist.UI
 
             var head = new VisualElement().With("boss-card__head", boss.Element);
             head.Add(new Label(boss.Name).With("boss-card__name"));
-            if (forged) head.Add(new Label("연성").With("boss-card__badge"));
+            if (forged) button.Add(new Label("연성").With("boss-card__badge"));
             button.Add(head);
 
             var body = new VisualElement().With("boss-card__body");
@@ -221,7 +223,7 @@ namespace NovelDuelist.UI
             var info = new VisualElement().With("boss-card__info");
             string theme = forged && !string.IsNullOrEmpty(boss.ThemeName) ? $" · {boss.ThemeName}" : "";
             info.Add(new Label(CardText.Flavor.ElementName(boss.Element) + CardText.Flavor.Text($" · 체력 {boss.MaxHp} · 방어막 {boss.Shield}") + theme).With("boss-card__stats"));
-            info.Add(new Label(boss.DialogueOnStart).With("boss-card__quote"));
+            info.Add(new Label(Shorten(boss.DialogueOnStart)).With("boss-card__quote"));
             body.Add(info);
             button.Add(body);
 
@@ -232,6 +234,10 @@ namespace NovelDuelist.UI
             wrap.Add(DeleteBossButton(boss));
             return wrap;
         }
+
+        /// <summary>목록의 칸은 세 줄까지만 들어간다. 대사 전체는 싸움을 시작할 때 나온다.</summary>
+        private static string Shorten(string line) =>
+            line == null || line.Length <= ListQuoteLength ? line : line.Substring(0, ListQuoteLength - 1).TrimEnd() + "…";
 
         /// <summary>지운 보스는 되돌릴 수 없어 한 번 더 눌러야 지운다.</summary>
         private Button DeleteBossButton(BossDefinition boss)
