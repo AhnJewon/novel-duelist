@@ -457,6 +457,7 @@
 }
 
 .detail__kind {
+    white-space: normal;
     margin: 4px 0 10px 0;
     font-size: 15px;
     color: var(--gold);

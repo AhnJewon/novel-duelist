@@ -91,7 +91,7 @@ namespace NovelDuelist.Core
         public const int MaxHp = 400;
         public const int HpStep = 10;
         public const int MaxShield = 100;
-        public const int MaxTitleLength = 40;
+        public const int MaxTitleLength = 60;
         public const int MaxDialogueLength = 80;
         private const string DefaultName = "이름 없는 폭군";
 
