@@ -214,5 +214,32 @@ namespace NovelDuelist.Tests
             Assert.AreEqual("shark, , sea", ForgeFlavor.None.Filter("shark, , sea", out var removed));
             Assert.IsEmpty(removed);
         }
+
+        [Test]
+        public void Open_race_prompt_shows_renamed_pack_races()
+        {
+            var withPack = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Unit, Concept = "항해를 떠나는 선원", Flavor = Rules().ActiveForge }, true, new Random(1));
+            Assert.IsTrue(withPack.RaceIsOpen);
+            StringAssert.Contains("human(선원)", ForgePrompt.System(withPack, new Archetype[0], true));
+
+            var plain = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Unit, Concept = "항해를 떠나는 선원" }, true, new Random(1));
+            StringAssert.DoesNotContain("종족 이름:", ForgePrompt.System(plain, new Archetype[0], true));
+        }
+
+        [Test]
+        public void Pack_status_effects_are_described_in_prompt()
+        {
+            var pack = Rules();
+            StatusCatalog.Use(pack.ActiveRules);
+            var withPack = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Unit, Rarity = "epic", Concept = "밀물과 인어의 노래", Flavor = pack.ActiveForge }, true, new Random(1));
+            string packPrompt = ForgePrompt.System(withPack, new Archetype[0], true);
+            StringAssert.Contains("추가/변경 상태이상 효과:", packPrompt);
+            StringAssert.Contains("tide(밀물)=피격 추가 피해·받는 피해 1.3배", packPrompt);
+            StringAssert.Contains("charm(인어의 노래)=이성 대상 공격 강제·공격 시 밀물 부여", packPrompt);
+
+            StatusCatalog.Use(null);
+            var plain = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Unit, Rarity = "epic", Concept = "바다 기사" }, true, new Random(1));
+            StringAssert.DoesNotContain("추가/변경 상태이상 효과:", ForgePrompt.System(plain, new Archetype[0], true));
+        }
     }
 }

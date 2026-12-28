@@ -54,9 +54,10 @@ namespace NovelDuelist.Core
             @":d|:o|:\||:3|:p|;d|;\)|\^_\^|o_o|\+_\+",
             "smile|frown|grin|serious|angry|sad|surprised|expressionless|blush",
             "(white|black|grey|gray|blue|red|green|purple|yellow|pink|orange|brown|simple|gradient|dark|two-tone) background",
-            "full body|upper body|lower body|cowboy shot|portrait|close-up|from side|from behind|from above|from below|profile|wide shot",
+            "full body|full body shot|full shot|upper body|lower body|cowboy shot|portrait|close-up|wide shot|very wide shot|medium shot",
+            "from side|from behind|from above|from below|profile|dutch angle",
             "[1-6]girls?|[1-6]boys?|multiple (girls|boys|characters)|no humans",
-            "day|night|sunset|sunrise|dusk|dawn",
+            "day|night|sunset|sunrise|dusk|dawn|twilight|morning|noon|midnight",
         }.Select(p => new Regex($"^(?:{p})$")).ToArray();
 
         // 🐛 수정: 원본은 끝에 <|input_end|>를 붙였는데 이 모델은 그 표시를 모른다. 태그 대신 문장 조각으로 답을 시작했다.
@@ -89,14 +90,14 @@ namespace NovelDuelist.Core
             foreach (string tag in ControlToken.Replace(text, " ").Split(',', '\n').Select(Normalize))
             {
                 if (!LooksLikeTag(tag) || Junk.Contains(tag) || !seen.Add(tag)) continue;
-                if (Harmful.Contains(tag))
+                if (Harmful.Contains(tag) || tag.EndsWith(" text", StringComparison.Ordinal))
                 {
                     unwanted.Add(tag);
                     continue;
                 }
                 // 막은 이름을 부정 프롬프트로 보내지 않는다. 캐릭터만이 아니라 그 작품의 그림체까지 밀려난다.
                 if ((tag.Contains("(") || names.Contains(tag)) && !Mentions(context, tag)) continue;
-                if (Contradicts(scene, tag)) continue;
+                if (Contradicts(scene, context, tag)) continue;
                 var family = OnlyOne.FirstOrDefault(f => f.IsMatch(tag));
                 if (family != null && !taken.Add(family)) continue;
                 tags.Add(tag);
@@ -113,21 +114,135 @@ namespace NovelDuelist.Core
             return isName && !NotArtists.Contains(first) ? first : null;
         }
 
+        private static readonly Regex CaptionStart = new Regex(@"^(?:there is|there are|this is|in the|on the) ");
+        private static readonly Regex CaptionEnd = new Regex(@" (?:a|an|the|with|of|in|on|to|and|or)$");
+
+        private static readonly HashSet<string> HumanOnlyTags = Words(
+            "ambiguous gender, breasts, dark-skinned female, manly, beard, facial hair, hair ornament, braid, twin braids, sidelocks, eyelashes, "
+            + "dress, shirt, pants, skirt, shoes, boots, footwear, legwear, sleeves, collarbone, bare shoulders");
+        private static readonly HashSet<string> FocusOnPersonTags = Words("solo, solo focus, looking at viewer, character focus");
+        private static readonly HashSet<string> FemaleOnlyTags = Words("ambiguous gender, dark-skinned female, breasts, 1girl");
+        private static readonly HashSet<string> MaleOnlyTags = Words("ambiguous gender, manly, beard, facial hair, 1boy");
+        private static readonly HashSet<string> AnimalEarTags = Words("animal ears, cat ears, fox ears, wolf ears, rabbit ears, dog ears");
+        private static readonly HashSet<string> GoreTags = Words("hanged, blood, blood stain, blood trail, blood on weapon");
+        private static readonly HashSet<string> BodyAnomalyTags = Words("monster boy, monster girl, monsterification, no arms, no legs, extra arms");
+        private static readonly HashSet<string> DayTags = Words("day, blue sky, clear sky, sunlight, sunbeam, sun, sunrise, morning, noon");
+        private static readonly HashSet<string> StormContradictTags = Words("blue sky, clear sky, sunlight, sunbeam, sun, rainbow");
+        private static readonly HashSet<string> NightTags = Words(
+            "night, night sky, starry sky, star (sky), milky way, moon, moonlight, shooting star, meteor shower, constellation, "
+            + "sunset, dusk, twilight, dawn, sunrise, planet, galaxy");
+        private static readonly HashSet<string> CloudTags = Words("cloud, cloudy sky, storm cloud, overcast, rain");
+        private static readonly HashSet<string> UnderwaterContradictTags = Words(
+            "sky, blue sky, cloudy sky, night sky, starry sky, cloud, sunset, sunrise, sun, rain, snow, snowing, "
+            + "fire, flames, volcano, forest, tree, grass, mountain, city lights");
+        private static readonly HashSet<string> IndoorContradictTags = Words(
+            "outdoors, sky, blue sky, night sky, starry sky, cloud, sun, sunlight, sunbeam, sunset, sunrise, "
+            + "tree, forest, grass, mountain, ocean, beach, landscape, horizon, snowing, rain, nature, pollen, mushroom");
+        private static readonly HashSet<string> DesertContradictTags = Words(
+            "beach, beach volleyball, ocean, sea, volcano, volcano fissure, volcano cake, volcano torture, eruption, magma, lava, "
+            + "snow, ice, forest, underwater");
+        private static readonly HashSet<string> SciFiTags = Words(
+            "science fiction, spacecraft, spaceship, vaporwave, light bulb, industrial pipe, cellphone, smartphone, "
+            + "computer, television, skyscraper, car, airplane, beach volleyball");
+
+        private static readonly Regex NightScene = WordHint("night|twilight|dusk|moonlight|midnight|starry|aurora");
+        private static readonly Regex StormScene = WordHint("storm|stormy|thunderstorm|thundercloud|dark clouds|storm clouds|overcast|rain|blizzard");
+        private static readonly Regex ClearDayScene = WordHint("clear azure sky|azure sky|blue sky|cloudless|morning|noon|sunlight|day");
+        private static readonly Regex CloudlessScene = WordHint("cloudless|clear azure sky|clear sky");
+        private static readonly Regex UnderwaterScene = WordHint("underwater|submerged|sunken|ocean floor|deep sea|coral reef|seabed");
+        private static readonly Regex IndoorScene = WordHint(
+            "indoors|interior|theater|theatre|stage|workshop|library|dungeon|forge|hall|corridor|room|vault|chamber|cathedral|temple|tavern|laboratory|study|crypt");
+        private static readonly Regex OutdoorScene = WordHint("outdoors|exterior");
+        private static readonly Regex DesertScene = WordHint("desert|sand dune|sandstone|wasteland");
+        private static readonly Regex DesertExclude = WordHint("beach|ocean|volcano|snow|snowy|ice|frozen|tundra|glacier");
+        private static readonly Regex SciFiContext = WordHint("sci-fi|science fiction|cyber|space|hologram|futuristic|modern|neon|laser|spaceship|spacecraft|robot|android|mecha");
+        private static readonly Regex WingContext = WordHint("wing|wings|angel|bird|dragon|fairy|griffin|bat");
+        private static readonly Regex AngelContext = WordHint("angel|halo|saint|seraph");
+        private static readonly Regex HornContext = WordHint("horn|horns|demon|dragon|devil|oni");
+        private static readonly Regex TailContext = WordHint("tail|beast|dragon|demon|furry|mermaid|ghost");
+        private static readonly Regex TentacleContext = WordHint("tentacle|tentacles|octopus|squid|kraken|aberration");
+        private static readonly Regex AnimalEarContext = WordHint("ear|ears|beast|furry|cat|fox|wolf|rabbit|dog");
+        private static readonly Regex GoreContext = WordHint("blood|gore|hanged");
+        private static readonly Regex MultipleScene = WordHint("multiple characters|[2-6]girls|[2-6]boys");
+        private static readonly Regex SingleBoyScene = WordHint("1boy");
+        private static readonly Regex SingleGirlScene = WordHint("1girl");
+        private static readonly Regex HumanCountTag = new Regex(@"^(?:[1-6](?:girl|boy)s?|multiple (?:girls|boys))$");
+
         private static bool LooksLikeTag(string tag) =>
             tag.Length >= 2 && tag.Length <= 40 && !tag.All(char.IsDigit) && !Weighting.IsMatch(tag)
+            && !CaptionStart.IsMatch(tag) && !CaptionEnd.IsMatch(tag)
             && Regex.Replace(tag, @"\([^)]*\)", "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length <= 4;
 
         private static bool Mentions(string context, string tag) =>
             // 🐛 수정: 글자로만 견주어서, 장면의 sailors가 sailor로 시작하는 작품의 태그를 들여보냈다.
             Regex.Split(tag, @"[\s()]+").Any(word => word.Length >= 3 && Regex.IsMatch(context, $@"(^|[^a-z0-9]){Regex.Escape(word)}([^a-z0-9]|$)"));
 
-        /// <summary>장소를 지우는 단색 배경이거나, 장면에 나온 물건을 다른 색으로 말하는 태그인가.</summary>
-        private static bool Contradicts(string context, string tag)
+        /// <summary>장소를 지우는 단색 배경이거나, 장면에 나온 물건·인물·시간대·환경과 모순되는 태그인가.</summary>
+        private static bool Contradicts(string scene, string context, string tag)
         {
-            if (tag.EndsWith(" background", StringComparison.Ordinal)) return true;
+            if (tag == "no humans" || tag.EndsWith(" background", StringComparison.Ordinal)) return true;
             var colored = ColoredThing.Match(tag);
-            return colored.Success && Mentions(context, colored.Groups[1].Value);
+            if (colored.Success && Mentions(scene, colored.Groups[1].Value)) return true;
+
+            if (ContradictsPeople(scene, tag)) return true;
+            if (ContradictsAnatomy(context, tag)) return true;
+            if (ContradictsTimeOrWeather(scene, tag)) return true;
+            if (ContradictsPlace(scene, tag)) return true;
+            return SciFiTags.Contains(tag) && !SciFiContext.IsMatch(context);
         }
+
+        private static bool ContradictsPeople(string scene, string tag)
+        {
+            if (HasPhrase(scene, "no humans"))
+            {
+                if (HumanCountTag.IsMatch(tag) || HumanOnlyTags.Contains(tag) || tag.EndsWith(" hair", StringComparison.Ordinal)
+                    || tag.EndsWith(" sleeves", StringComparison.Ordinal) || tag.EndsWith(" footwear", StringComparison.Ordinal)
+                    || tag.EndsWith(" legwear", StringComparison.Ordinal) || tag.EndsWith(" dress", StringComparison.Ordinal))
+                    return true;
+                if (!HasPhrase(scene, "solo") && FocusOnPersonTags.Contains(tag)) return true;
+            }
+            if (MultipleScene.IsMatch(scene) && (tag == "solo" || tag == "solo focus")) return true;
+            if (SingleBoyScene.IsMatch(scene) && !MultipleScene.IsMatch(scene) && !SingleGirlScene.IsMatch(scene) && FemaleOnlyTags.Contains(tag))
+                return true;
+            if (SingleGirlScene.IsMatch(scene) && !MultipleScene.IsMatch(scene) && !SingleBoyScene.IsMatch(scene) && MaleOnlyTags.Contains(tag))
+                return true;
+            return false;
+        }
+
+        private static bool ContradictsAnatomy(string context, string tag)
+        {
+            if ((tag == "wings" || tag.EndsWith(" wings", StringComparison.Ordinal)) && !WingContext.IsMatch(context)) return true;
+            if ((tag == "angel" || tag == "halo" || tag == "glowing halo") && !AngelContext.IsMatch(context)) return true;
+            if (tag == "horns" && !HornContext.IsMatch(context)) return true;
+            if (tag == "tail" && !TailContext.IsMatch(context)) return true;
+            if (tag == "tentacles" && !TentacleContext.IsMatch(context)) return true;
+            if (AnimalEarTags.Contains(tag) && !AnimalEarContext.IsMatch(context)) return true;
+            if (GoreTags.Contains(tag) && !GoreContext.IsMatch(context)) return true;
+            if (BodyAnomalyTags.Contains(tag) && !Mentions(context, tag)) return true;
+            return false;
+        }
+
+        private static bool ContradictsTimeOrWeather(string scene, string tag)
+        {
+            if (NightScene.IsMatch(scene) && DayTags.Contains(tag)) return true;
+            if (StormScene.IsMatch(scene) && StormContradictTags.Contains(tag)) return true;
+            if (ClearDayScene.IsMatch(scene) && NightTags.Contains(tag)) return true;
+            if (CloudlessScene.IsMatch(scene) && CloudTags.Contains(tag)) return true;
+            return false;
+        }
+
+        private static bool ContradictsPlace(string scene, string tag)
+        {
+            if (UnderwaterScene.IsMatch(scene) && UnderwaterContradictTags.Contains(tag)) return true;
+            if (IndoorScene.IsMatch(scene) && !OutdoorScene.IsMatch(scene) && IndoorContradictTags.Contains(tag)) return true;
+            if (DesertScene.IsMatch(scene) && !DesertExclude.IsMatch(scene) && DesertContradictTags.Contains(tag)) return true;
+            return false;
+        }
+
+        private static bool HasPhrase(string text, string phrase) =>
+            Regex.IsMatch(text, $@"(^|[^a-z0-9]){Regex.Escape(phrase)}([^a-z0-9]|$)");
+
+        private static Regex WordHint(string pattern) => new Regex($@"\b(?:{pattern})\b", RegexOptions.IgnoreCase);
 
         private static string Normalize(string tag) =>
             Regex.Replace(Regex.Replace((tag ?? "").Replace('_', ' '), @"\s+", " ").Trim().ToLowerInvariant(), "[.;:]+$", "");

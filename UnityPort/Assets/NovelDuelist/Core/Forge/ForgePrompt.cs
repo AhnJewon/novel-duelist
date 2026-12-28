@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -26,13 +27,13 @@ namespace NovelDuelist.Core
         {
             [CardTypes.Unit] = ("이 개체의 생김새, 옷, 무기. 예: crimson knight, flaming katana, scarred face",
                 "이 개체가 있는 곳과 그 배경, 날씨, 시간. 예: burning fortress gate, night sky, drifting embers",
-                "구도 하나와 동작 하나. 예: cowboy shot, resting sword on shoulder"),
+                "단부루 구도(upper body, cowboy shot, full body, wide shot 중 하나)와 동작 하나. 예: cowboy shot, resting sword on shoulder"),
             [CardTypes.Spell] = ("누가 무엇을 하고 무슨 일이 벌어지는가. 예: priestess raises a glowing sigil, demon recoiling, shockwave",
                 "그 일이 벌어지는 곳. 예: ruined hall, broken pillars",
-                "구도와 움직임. 예: wide shot, dynamic angle, outstretched arm"),
+                "단부루 구도(wide shot, from below, from above, dutch angle 등)와 움직임. 예: wide shot, dynamic angle, outstretched arm"),
             [CardTypes.Trap] = ("함정이 발동하는 순간. 걸려드는 쪽과 걸어 둔 쪽이 함께 나온다. 예: knight caught in chains, assassin watching from shadow",
                 "함정이 놓인 곳. 예: narrow stone corridor, torchlight",
-                "구도와 움직임. 예: dutch angle, lunging forward, falling"),
+                "단부루 구도(dutch angle, from below, wide shot 등)와 움직임. 예: dutch angle, lunging forward, falling"),
             [CardTypes.Structure] = ("건물이나 지형의 모양, 규모, 재질. 예: obsidian spire, cracked stone steps, glowing windows",
                 "둘레의 땅과 하늘, 날씨. 예: storm clouds, barren wasteland, distant mountains",
                 "보는 자리. 예: wide shot, from below"),
@@ -78,8 +79,9 @@ namespace NovelDuelist.Core
             text.AppendLine().AppendLine("# 카드 종류").AppendLine($"이 카드는 {TypeRules[brief.CardType]}");
             AppendStats(text, brief);
             AppendEffects(text, brief);
+            string shapeNote = brief.NameShape.Shape == "소유격" ? "" : "(조사 \"의\" 없이 짓는다)";
             text.AppendLine().AppendLine("# 이름").AppendLine(CardNaming.For(brief.CardType).Guide)
-                .AppendLine($"{CardNaming.MaxLength}자 안에서 짓는다. 이번 이름의 모양은 {brief.NameShape.Shape}이다. 예: {brief.NameShape.Example}");
+                .AppendLine($"{CardNaming.MaxLength}자 안에서 짓는다. 이번 이름의 모양은 {brief.NameShape.Shape}이다{shapeNote}. 예: {brief.NameShape.Example}");
             AppendArt(text, brief);
             AppendAffiliation(text, brief, archetypes, largeModel);
             AppendSchema(text, brief, Rivals(brief, archetypes, largeModel).Count > 0);
@@ -135,11 +137,66 @@ namespace NovelDuelist.Core
             foreach (var effect in usable)
                 text.AppendLine("- " + EffectFields[effect.Key](rules, brief.Wanted.Contains(effect.Key) ? double.MaxValue : brief.PowerForEffect));
             if (usable.Any(e => e.Key == "statusEffect"))
-                text.AppendLine("상태이상: " + string.Join(", ", StatusCatalog.Castable
+            {
+                var castable = StatusCatalog.Castable
                     // 이로운 순환은 산 몸이 품어야 해서 소환수만 쓴다.
                     .Where(s => brief.CardType == CardTypes.Unit || !s.Beneficial || !StatusCycle.IsCycle(s.Type))
+                    .ToList();
+                text.AppendLine("상태이상: " + string.Join(", ", castable
                     .Select(s => $"{s.Type}({brief.Request.Flavor.NameOf(s)}{(s.DefaultValue == 0 ? ", 세기 없음" : "")}"
                         + $"{(s.Beneficial ? ", 아군에게. 적을 해치는 효과와 함께 쓰지 못한다" : "")})")));
+                string packNotes = DescribePackStatuses(castable, brief.Request.Flavor);
+                if (packNotes.Length > 0) text.AppendLine("추가/변경 상태이상 효과: " + packNotes);
+            }
+        }
+
+        private static string DescribePackStatuses(IEnumerable<StatusSpec> castable, ForgeFlavor flavor)
+        {
+            var items = new List<string>();
+            foreach (var s in castable)
+            {
+                var baseSpec = StatusCatalog.BaseOf(s.Type);
+                var parts = new List<string>();
+                if (baseSpec == null)
+                {
+                    if (s.BlocksTurn) parts.Add("행동 불가");
+                    if (s.Dot) parts.Add("지속 피해");
+                    if (s.WeakensAttack) parts.Add("공격력 약화");
+                    if (s.WeakensDefense) parts.Add("방어력 약화");
+                    if (s.BonusOnHit) parts.Add("피격 추가 피해");
+                    if (s.Chains) parts.Add("진영 연쇄");
+                    if (s.DamageTakenMultiplier > 1)
+                        parts.Add($"받는 피해 {s.DamageTakenMultiplier.ToString(CultureInfo.InvariantCulture)}배");
+                    if (s.ForcedTarget != null) parts.Add(DescribeForcedTarget(s.ForcedTarget));
+                    if (s.OnHitGain?.Type != null) parts.Add(DescribeOnHitGain(s.OnHitGain, flavor));
+                }
+                else
+                {
+                    if (s.ForcedTarget != baseSpec.ForcedTarget && s.ForcedTarget != null)
+                        parts.Add(DescribeForcedTarget(s.ForcedTarget));
+                    if (s.OnHitGain?.Type != baseSpec.OnHitGain?.Type && s.OnHitGain?.Type != null)
+                        parts.Add(DescribeOnHitGain(s.OnHitGain, flavor));
+                }
+                if (parts.Count > 0) items.Add($"{s.Type}({flavor.NameOf(s)})={string.Join("·", parts)}");
+            }
+            return string.Join(", ", items);
+        }
+
+        private static string DescribeForcedTarget(string forcedTarget)
+        {
+            switch (forcedTarget)
+            {
+                case StatusSpec.ToOtherSex: return "이성 대상 공격 강제";
+                case StatusSpec.ToSource: return "시전자 대상 공격 강제";
+                default: return forcedTarget;
+            }
+        }
+
+        private static string DescribeOnHitGain(OnHitGain gain, ForgeFlavor flavor)
+        {
+            var spec = StatusCatalog.Get(gain.Type);
+            string name = spec != null ? flavor.NameOf(spec) : gain.Type;
+            return $"{((gain.ToSelf ?? true) ? "공격 시 " : "피격 시 ")}{name} 부여";
         }
 
         /// <summary>🐛 수정: 장소와 자세를 묻지 않아, 컨셉에 적은 배경이 그림에 나오지 않았다.</summary>
@@ -147,7 +204,7 @@ namespace NovelDuelist.Core
         {
             var (seeds, place, pose) = ArtRules[brief.CardType];
             text.AppendLine().AppendLine("# 그림").AppendLine("컨셉에 적힌 사물과 장소가 그림에 모두 보이게 한다. 단부루 태그처럼 짧은 영어 구절을 쉼표로 나눠 적는다. "
-                + "컨셉에 나온 건물이나 지형은 place의 맨 앞에 lighthouse처럼 낱말 하나로 적고, pose는 그것이 화면에 들어오는 구도로 고른다.");
+                + "컨셉에 나온 건물이나 지형은 place의 맨 앞에 lighthouse처럼 낱말 하나로 적고, pose에는 full body shot 대신 upper body·cowboy shot·full body·wide shot 같은 단부루 구도 태그를 쓴다.");
             text.AppendLine("- visualSeeds: " + seeds);
             text.AppendLine("- place: " + place);
             text.AppendLine("- pose: " + pose);
@@ -281,6 +338,14 @@ namespace NovelDuelist.Core
             if (brief.Request.Element != null) text.AppendLine($"- 속성: {brief.Request.Element}");
             if (brief.CardType == CardTypes.Unit && !brief.RaceIsOpen)
                 text.AppendLine(brief.Race == null ? "- 종족: 없음. races는 빈 배열이다." : $"- 종족: {brief.Race} ({brief.Request.Flavor.NameOf(Races.Get(brief.Race))})");
+            else if (brief.CardType == CardTypes.Unit && brief.RaceIsOpen)
+            {
+                var renamed = Races.All
+                    .Where(r => brief.Request.Flavor.NameOf(r) != r.Name)
+                    .Select(r => $"{r.Key}({brief.Request.Flavor.NameOf(r)})")
+                    .ToList();
+                if (renamed.Count > 0) text.AppendLine("- 종족 이름: " + string.Join(", ", renamed));
+            }
             if (brief.SubjectsAreOpen) text.AppendLine("- subjects는 그림에 나오는 인물이나 괴물의 수다. 컨셉에 나오는 만큼 적는다. 현상만 그리면 0이다.");
             else if (brief.CardType != CardTypes.Structure) text.AppendLine($"- 그림에 나오는 인물이나 괴물: {(brief.Subjects == 0 ? "없음. 현상만 그린다" : brief.Subjects + "명")}");
             if (brief.TrapTrigger != null)
@@ -300,7 +365,7 @@ namespace NovelDuelist.Core
                 case EffectRole.Utility: text.AppendLine("- 돕는 카드다. 드로우, 마나, 서치, 토큰 쪽으로 만든다."); break;
                 case EffectRole.Offensive: text.AppendLine("- 공격하는 카드다. 피해만 주기보다 상태이상이나 연타처럼 컨셉이 드러나는 효과를 함께 쓴다."); break;
             }
-            if (largeModel) text.AppendLine("이름의 모양과 인물 수는 권장이다. 컨셉에 더 맞는 것이 있으면 바꿔도 된다.");
+            if (largeModel) text.AppendLine("인물 수는 권장이다. 컨셉에 더 맞는 것이 있으면 바꿔도 된다.");
         }
 
         private static IEnumerable<string> ElementsOf(Archetype a) => a.Elements != null && a.Elements.Count > 0 ? a.Elements : new List<string> { a.Element };

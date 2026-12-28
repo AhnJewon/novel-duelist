@@ -593,5 +593,130 @@ namespace NovelDuelist.Tests
             var archetype = new Archetype { Name = "천계기둥" };
             Assert.AreEqual("천계기둥의 심판", CardNaming.Polish("천계기둥의 심판", CardTypes.Spell, "holy", archetype, new Random(1)));
         }
+
+        [Test]
+        public void Pose_tags_are_normalized_to_danbooru_and_deduped()
+        {
+            var unitFull = ArtPrompt.Scenery(Pictured("knight", "cliff", "full body shot, standing guard"), ForgeFlavor.None, new Random(1));
+            CollectionAssert.Contains(unitFull, "full body");
+            CollectionAssert.DoesNotContain(unitFull, "full body shot");
+
+            var unitShort = ArtPrompt.Scenery(Pictured("dragon", "peak", "full shot, roaring"), ForgeFlavor.None, new Random(1));
+            CollectionAssert.Contains(unitShort, "full body");
+
+            var spellShort = new ForgedCard
+            {
+                Card = new Card { CardType = CardTypes.Spell, Element = "water" }, ArtPlace = "lake", ArtPose = "full shot, medium shot, low angle", Subjects = 1,
+            };
+            var spellScenery = ArtPrompt.Scenery(spellShort, ForgeFlavor.None, new Random(1));
+            CollectionAssert.Contains(spellScenery, "wide shot");
+            CollectionAssert.Contains(spellScenery, "cowboy shot");
+            CollectionAssert.Contains(spellScenery, "from below");
+            CollectionAssert.DoesNotContain(spellScenery, "medium shot");
+            CollectionAssert.DoesNotContain(spellScenery, "low angle");
+
+            var cleaned = TagModel.Clean("very wide shot, upper body, from above, dutch angle, lantern", new[] { "cowboy shot", "from below" }, "", out _);
+            CollectionAssert.AreEqual(new[] { "lantern" }, cleaned);
+        }
+
+        [Test]
+        public void Scenery_effects_and_lighting_respect_place_context()
+        {
+            for (int seed = 0; seed < 30; seed++)
+            {
+                var theater = new ForgedCard
+                {
+                    Card = new Card { CardType = CardTypes.Unit, Element = "nature", Sex = BodySex.Female },
+                    ArtPlace = "theater, stage, velvet curtains", ArtPose = "full body", ArtSeeds = "clockwork doll", Subjects = 1,
+                };
+                var theaterTags = ArtPrompt.Scenery(theater, ForgeFlavor.None, new Random(seed));
+                foreach (string bad in new[] { "forest light", "pollen particles", "floating spores", "glowing leaves", "green energy vines" })
+                    CollectionAssert.DoesNotContain(theaterTags, bad, $"seed {seed}");
+
+                var workshop = new ForgedCard
+                {
+                    Card = new Card { CardType = CardTypes.Unit, Element = "nature", Sex = BodySex.Male },
+                    ArtPlace = "workshop, workbench", ArtPose = "cowboy shot", ArtSeeds = "craftsman", Subjects = 1,
+                };
+                var workshopTags = ArtPrompt.Scenery(workshop, ForgeFlavor.None, new Random(seed));
+                foreach (string bad in new[] { "forest light", "pollen particles", "floating spores" })
+                    CollectionAssert.DoesNotContain(workshopTags, bad, $"seed {seed}");
+
+                var underwater = new ForgedCard
+                {
+                    Card = new Card { CardType = CardTypes.Unit, Element = "water", Sex = BodySex.Male },
+                    ArtPlace = "sunken city, underwater ruins", ArtPose = "full body", ArtSeeds = "coral armor", Subjects = 1,
+                };
+                var waterTags = ArtPrompt.Scenery(underwater, ForgeFlavor.None, new Random(seed));
+                foreach (string bad in new[] { "freezing aura", "ice crystals", "frost", "snowflakes", "ice particles" })
+                    CollectionAssert.DoesNotContain(waterTags, bad, $"seed {seed}");
+
+                var holy = new ForgedCard
+                {
+                    Card = new Card { CardType = CardTypes.Unit, Element = "holy", Sex = BodySex.Male },
+                    ArtPlace = "lighthouse, stormy sea", ArtPose = "full body", ArtSeeds = "old knight", Subjects = 1,
+                };
+                var holyTags = ArtPrompt.Scenery(holy, ForgeFlavor.None, new Random(seed));
+                CollectionAssert.DoesNotContain(holyTags, "halo glow", $"seed {seed}");
+                CollectionAssert.DoesNotContain(holyTags, "feather particles", $"seed {seed}");
+            }
+        }
+
+        [Test]
+        public void Tag_answers_drop_scene_contradictions_and_anachronisms()
+        {
+            var knight = TagModel.Clean(
+                "wings, angel, halo, glowing halo, blue sky, sunrise, sunlight, ambiguous gender, dark-skinned female, sword",
+                new[] { "1boy", "solo", "human", "lighthouse", "stormy sea", "twilight", "elderly knight" }, "등대를 지키는 늙은 기사", out _);
+            CollectionAssert.AreEqual(new[] { "sword" }, knight);
+
+            var dragon = TagModel.Clean(
+                "dragon wings, blue sky",
+                new[] { "no humans", "solo", "dragon horns", "thunderstorm peak", "dark clouds", "baby dragon" }, "번개를 삼킨 아기 드래곤", out _);
+            CollectionAssert.AreEqual(new[] { "dragon wings" }, dragon);
+
+            var desert = TagModel.Clean(
+                "night sky, starry sky, volcano, beach, solo, cloud, sand dune",
+                new[] { "scenery", "no humans", "endless desert", "clear azure sky", "cloudless" }, "사막 해시계", out _);
+            CollectionAssert.AreEqual(new[] { "sand dune" }, desert);
+
+            var underwater = TagModel.Clean(
+                "sky, sunset, floating hair, blue hair, no humans, bubble",
+                new[] { "no humans", "sunken temple", "coral reef", "ocean floor" }, "가라앉은 왕국의 종", out _);
+            CollectionAssert.AreEqual(new[] { "bubble" }, underwater);
+
+            var indoor = TagModel.Clean(
+                "tree, pollen, nature, science fiction, spacecraft, there is a large, greek text, chinese text, gears",
+                new[] { "1girl", "solo", "workshop", "dimly lit stage" }, "태엽 극단", out var unwanted);
+            CollectionAssert.AreEqual(new[] { "gears" }, indoor);
+            CollectionAssert.AreEquivalent(new[] { "greek text", "chinese text" }, unwanted);
+
+            var spell = TagModel.Clean(
+                "no humans, solo, ice crack",
+                new[] { "multiple characters", "frozen lake", "enemies falling" }, "얼어붙은 호수", out _);
+            CollectionAssert.AreEqual(new[] { "ice crack" }, spell);
+        }
+
+        [Test]
+        public void Prompt_guides_danbooru_pose_and_korean_name_shape()
+        {
+            var spellSample = CardNaming.For(CardTypes.Spell).Samples[0];
+            Assert.AreEqual(("홑묶음", "별빛 일격"), spellSample);
+            Assert.IsTrue(CardNaming.MatchesType(spellSample.Example, CardTypes.Spell));
+            CollectionAssert.DoesNotContain(Races.Get("construct").ArtTags, "robot");
+
+            for (int seed = 0; seed < 50; seed++)
+            {
+                var brief = DesignBrief.Roll(new ForgeRequest { CardType = CardTypes.Unit, Concept = "등대지기" }, true, new Random(seed));
+                string prompt = ForgePrompt.System(brief, NoArchetypes, true);
+                StringAssert.Contains("단부루 구도", prompt);
+                StringAssert.Contains("full body shot 대신", prompt);
+                if (brief.NameShape.Shape != "소유격")
+                {
+                    StringAssert.Contains("조사 \"의\" 없이 짓는다", prompt);
+                    StringAssert.DoesNotContain("이름의 모양과 인물 수는 권장이다", prompt);
+                }
+            }
+        }
     }
 }

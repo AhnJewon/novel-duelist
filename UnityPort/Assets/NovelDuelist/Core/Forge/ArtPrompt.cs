@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace NovelDuelist.Core
 {
@@ -46,7 +47,7 @@ namespace NovelDuelist.Core
             },
             ["holy"] = new Scene
             {
-                Effects = Tags("light particles, divine glow, feather particles, golden sparkles, halo glow, sacred runes"),
+                Effects = Tags("light particles, divine glow, golden sparkles, sacred runes, radiant aura, shimmering light"),
                 Lighting = Tags("god rays, divine lighting, backlighting, ethereal glow, golden hour"),
                 Places = Tags("cathedral, sanctuary, clouds, temple ruins, pillars of light, white marble"),
             },
@@ -75,6 +76,45 @@ namespace NovelDuelist.Core
                 Tags("ancient structure, fortress, tower, fantasy shrine, magical barrier, exterior")),
         };
 
+        private static readonly Dictionary<string, string> PoseMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["full body shot"] = "full body",
+            ["full-body shot"] = "full body",
+            ["full length shot"] = "full body",
+            ["medium shot"] = "cowboy shot",
+            ["mid shot"] = "cowboy shot",
+            ["waist shot"] = "cowboy shot",
+            ["half body shot"] = "cowboy shot",
+            ["half-body shot"] = "cowboy shot",
+            ["close up"] = "close-up",
+            ["close up shot"] = "close-up",
+            ["close-up shot"] = "close-up",
+            ["closeup"] = "close-up",
+            ["wide angle"] = "wide shot",
+            ["wide angle shot"] = "wide shot",
+            ["wide-angle shot"] = "wide shot",
+            ["low angle"] = "from below",
+            ["low angle shot"] = "from below",
+            ["low-angle shot"] = "from below",
+            ["high angle"] = "from above",
+            ["high angle shot"] = "from above",
+            ["high-angle shot"] = "from above",
+            ["side view"] = "from side",
+        };
+
+        private static readonly Regex IndoorHint = WordsRegex(
+            "indoors|interior|theater|theatre|stage|workshop|library|dungeon|forge|hall|corridor|room|vault|chamber|cathedral|temple|tavern|laboratory|study|crypt|cellar|basement");
+        private static readonly Regex OutdoorHint = WordsRegex("outdoors|exterior");
+        private static readonly Regex UnderwaterHint = WordsRegex("underwater|submerged|sunken|ocean floor|deep sea|coral|abyssal|seafloor|seabed");
+        private static readonly Regex IcyHint = WordsRegex("ice|icy|frost|frozen|snow|snowy|glacier|tundra|blizzard|winter");
+        private static readonly Regex DarkOrNightHint = WordsRegex("night|twilight|dusk|moonlight|midnight|starry|dim|dark|storm|stormy|thunderstorm|abyss|shadow|shadowy|void");
+
+        private static readonly string[] UnderwaterWaterEffects = Tags("water splashes, bubbles, shimmering water, mist, steam");
+        private static readonly string[] IndoorNatureEffects = Tags("emerald sparkles, soft glow, floating motes");
+        private static readonly string[] IndoorGenericEffects = Tags("glowing particles, soft aura");
+        private static readonly string[] IndoorLightings = Tags("soft lighting, dramatic lighting, rim lighting");
+        private static readonly string[] DarkLightings = Tags("dim lighting, dramatic lighting, rim lighting");
+
         /// <summary>
         /// 카드가 정한 장면. 장소와 자세는 AI가 컨셉을 보고 쓴 것이 이기고, 비어 있을 때만 표에서 뽑는다.
         /// 🐛 수정: 표에서 늘 뽑아 섞어서, 등대를 지키는 기사 뒤에 얼음 궁전이 그려졌다.
@@ -85,17 +125,73 @@ namespace NovelDuelist.Core
             var scene = ByElement[Elements.IsKnown(card.Element) ? card.Element : Elements.All[0]];
             var (composition, action) = ByType[card.CardType];
             var place = Phrases(forged.ArtPlace).ToList();
-            var pose = Phrases(forged.ArtPose).ToList();
+            var pose = Phrases(forged.ArtPose).Select(p => NormalizePose(p, card.CardType)).ToList();
             if (place.Count == 0 && !card.IsStructure) place = Some(scene.Places, 1, random).ToList();
             if (pose.Count == 0) pose = Some(composition, 2, random).Concat(Some(action, 1, random)).ToList();
-            return People(card, forged.Subjects)
+            var baseTags = People(card, forged.Subjects)
                 .Concat((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).SelectMany(flavor.ArtTagsOf))
                 // 앞에 적을수록 크게 나온다. 장소를 생김새 뒤에 두면 등대가 점처럼 작아진다.
                 .Concat(place).Concat(pose).Concat(Phrases(forged.ArtSeeds))
-                .Concat(Some(scene.Effects, 1, random))
-                .Concat(Some(scene.Lighting, 1, random))
                 .Distinct().ToList();
+
+            string context = string.Join(" ", place.Concat(pose).Concat(Phrases(forged.ArtSeeds))).ToLowerInvariant();
+            bool isIndoor = IndoorHint.IsMatch(context) && !OutdoorHint.IsMatch(context);
+            bool isUnderwater = UnderwaterHint.IsMatch(context);
+            bool isIcy = IcyHint.IsMatch(context);
+            bool isDarkOrNight = DarkOrNightHint.IsMatch(context);
+
+            var effect = PickEffect(card, scene, baseTags, isIndoor, isUnderwater, isIcy, random);
+            var lighting = PickLighting(scene, baseTags.Concat(effect), isIndoor, isDarkOrNight, random);
+            return baseTags.Concat(effect).Concat(lighting).Distinct().ToList();
         }
+
+        private static string NormalizePose(string phrase, string cardType)
+        {
+            if (phrase.Equals("full shot", StringComparison.OrdinalIgnoreCase))
+                return cardType == CardTypes.Unit ? "full body" : "wide shot";
+            return PoseMap.TryGetValue(phrase, out string mapped) ? mapped : phrase;
+        }
+
+        private static IEnumerable<string> PickEffect(Card card, Scene scene, IEnumerable<string> already, bool isIndoor, bool isUnderwater, bool isIcy, Random random)
+        {
+            var used = new HashSet<string>(already, StringComparer.OrdinalIgnoreCase);
+            IEnumerable<string> pool = scene.Effects;
+            if (card.Element == "water")
+            {
+                if (isUnderwater && !isIcy) pool = UnderwaterWaterEffects;
+                else if (isIcy && !isUnderwater) pool = pool.Where(t => t != "water splashes" && t != "steam");
+            }
+            if (isIndoor)
+                pool = pool.Where(t => !Regex.IsMatch(t, @"\b(leaves|pollen|spores|vines|snowflakes)\b"));
+
+            var filtered = pool.Where(t => !used.Contains(t)).ToArray();
+            if (filtered.Length == 0 && isIndoor)
+                filtered = (card.Element == "nature" ? IndoorNatureEffects : IndoorGenericEffects).Where(t => !used.Contains(t)).ToArray();
+            if (filtered.Length == 0)
+                filtered = scene.Effects.Where(t => !used.Contains(t)).ToArray();
+            return Some(filtered.Length > 0 ? filtered : scene.Effects, 1, random);
+        }
+
+        private static IEnumerable<string> PickLighting(Scene scene, IEnumerable<string> already, bool isIndoor, bool isDarkOrNight, Random random)
+        {
+            var used = new HashSet<string>(already, StringComparer.OrdinalIgnoreCase);
+            IEnumerable<string> pool = scene.Lighting;
+            if (isIndoor)
+                pool = pool.Where(t => !Regex.IsMatch(t, @"\b(forest light|dappled sunlight|soft morning light|golden hour|moonlight|god rays)\b"));
+            if (isDarkOrNight)
+                pool = pool.Where(t => !Regex.IsMatch(t, @"\b(dappled sunlight|soft morning light|golden hour|sunlight)\b"));
+
+            var filtered = pool.Where(t => !used.Contains(t)).ToArray();
+            if (filtered.Length == 0 && isDarkOrNight)
+                filtered = DarkLightings.Where(t => !used.Contains(t)).ToArray();
+            if (filtered.Length == 0 && isIndoor)
+                filtered = IndoorLightings.Where(t => !used.Contains(t)).ToArray();
+            if (filtered.Length == 0)
+                filtered = scene.Lighting.Where(t => !used.Contains(t)).ToArray();
+            return Some(filtered.Length > 0 ? filtered : scene.Lighting, 1, random);
+        }
+
+        private static Regex WordsRegex(string pattern) => new Regex($@"\b(?:{pattern})\b", RegexOptions.IgnoreCase);
 
         /// <param name="style">그림체를 정하는 태그. 작가 한 명이거나 화풍 한 묶음이다. 둘을 섞으면 그림이 뭉개진다.</param>
         /// <param name="details">태그 모델이 더한 것. 남는 자리에만 들어간다.</param>
