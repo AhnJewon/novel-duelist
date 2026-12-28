@@ -88,6 +88,8 @@ namespace NovelDuelist.Core
         public static StatusSpec Get(string type) =>
             type != null && _byType.TryGetValue(type, out var spec) ? spec : null;
 
+        public static StatusSpec BaseOf(string type) => Array.Find(Base, s => s.Type == type);
+
         /// <summary>카드가 직접 걸 수 있는 것. 성장과 결실은 기생과 공생이 자라서 되는 것이라 뺀다.</summary>
         public static IEnumerable<StatusSpec> Castable => All.Where(s => !StatusCycle.IsCycle(s.Type) || StatusCycle.Get(s.Type).Next != null);
 
