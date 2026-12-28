@@ -1,5 +1,7 @@
 // 웹 원본의 전투 엔진을 브라우저 없이 node에서 불러온다.
 // 화면 함수가 만지는 최소한의 DOM만 흉내 내고, 규칙 코드는 js/를 그대로 쓴다.
+import { registerHooks } from 'node:module';
+
 const store = new Map();
 globalThis.window = globalThis;
 globalThis.localStorage = {
@@ -20,6 +22,21 @@ globalThis.document = {
 };
 globalThis.alert = () => {};
 globalThis.addEventListener = () => {};
+
+// 웹의 등장 효과는 "적 전체"라고 적혀 있어도 전체에 닿지 않는다. 유니티는 적힌 대로 닿으므로(#273) 기록할 때만 맞춘다.
+const ENTRY_CASTS = ["{ sourceLabel: '전투의 함성', allowAoe: false });", '{ sourceLabel: label, allowAoe: false,'];
+registerHooks({
+  load(url, context, nextLoad) {
+    const loaded = nextLoad(url, context);
+    if (!url.endsWith('/js/battle-engine.js')) return loaded;
+    let source = String(loaded.source);
+    for (const cast of ENTRY_CASTS) {
+      if (source.split(cast).length !== 2) throw new Error(`웹 엔진에서 등장 효과를 찾지 못했습니다: ${cast}`);
+      source = source.replace(cast, cast.replace('false', 'true'));
+    }
+    return { ...loaded, source };
+  },
+});
 
 const js = (name) => import(new URL(`../../../js/${name}`, import.meta.url));
 
