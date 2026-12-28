@@ -30,7 +30,7 @@ namespace NovelDuelist.Data
         public const int DefaultPort = 5174;
 
         /// <summary>카드나 규칙이 바뀌어 두 게임의 계산이 달라질 때마다 올린다.</summary>
-        private const string Greeting = "novel-duelist 4";
+        private const string Greeting = "novel-duelist 5";
 
         private const int MaxFrameBytes = 1024 * 1024;
         private const int HeaderBytes = 4;

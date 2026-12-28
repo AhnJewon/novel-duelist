@@ -75,6 +75,27 @@ namespace NovelDuelist.Tests
             Assert.AreEqual(2, need);
         }
 
+        [TestCase(CardTypes.Unit)]
+        [TestCase(CardTypes.Structure)]
+        public void EntryEffectOnEveryFoeReachesEveryFoe(string cardType)
+        {
+            var battle = NewBattle();
+            battle.Boss.Board.Add(Ready(Unit("하나", hp: 30)));
+            battle.Boss.Board.Add(Ready(Unit("둘", hp: 30)));
+            int bossLife = battle.Boss.Hp + battle.Boss.Shield;
+            battle.Player.Hand.Clear();
+            battle.Player.Hand.Add(new Card
+            {
+                Id = "무희", InstanceId = "무희", Name = "무희", CardType = cardType, Hp = 10,
+                Skill = new Skill { Damage = 4, TargetScope = "all", StatusEffect = new SkillStatus { Type = "burn", Duration = 2, Value = 3 } },
+            });
+
+            Assert.IsTrue(battle.PlayCard(0));
+            CollectionAssert.AreEqual(new[] { 26, 26 }, battle.Boss.Board.Select(e => e.CurrentHp));
+            Assert.IsTrue(battle.Boss.Board.All(e => e.Statuses.Find("burn") != null));
+            Assert.AreEqual(bossLife - 4, battle.Boss.Hp + battle.Boss.Shield);
+        }
+
         [Test]
         public void SpellTrapIgnoresUnits()
         {
