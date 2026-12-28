@@ -1152,8 +1152,10 @@
     font-size: 15px;
 }
 
+/* 기본 flex-basis가 0이라 flex-grow만 끄면 폭이 0이 되어 체크 상자와 이름이 사라진다. */
 .booster-rarities__toggle > .unity-toggle__input {
     flex-grow: 0;
+    flex-basis: auto;
     align-items: center;
 }
 

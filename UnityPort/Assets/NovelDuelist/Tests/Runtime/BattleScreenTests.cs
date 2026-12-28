@@ -323,6 +323,9 @@ namespace NovelDuelist.Tests
             Click("boosterButton");
             var commonToggle = _root.Q<Toggle>("boosterArt_common");
             Assert.IsTrue(commonToggle.value);
+            // 배치가 끝나야 폭이 정해진다.
+            yield return null;
+            Assert.Greater(commonToggle.Q(className: "unity-toggle__input").resolvedStyle.width, 30f, "체크 상자와 등급 이름이 보여야 한다");
             commonToggle.value = false;
 
             var saved = new AiSettingsStore(_saveFolder).Load();
