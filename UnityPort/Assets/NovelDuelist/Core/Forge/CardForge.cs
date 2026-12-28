@@ -51,7 +51,13 @@ namespace NovelDuelist.Core
             card.Sex = card.IsUnit ? (BodySex.All.Contains(card.Sex) ? card.Sex : BodySex.Infer(card, plan.ArtSeeds)) : null;
 
             if (brief.BodyIsSet) (card.Attack, card.Defense, card.Hp) = (brief.Body.Attack.Max, brief.Body.Defense.Max, brief.Body.Hp.Max);
-            result.Card = KeepWanted(card, brief, result.Notes);
+            LimitBurst(card, result.Notes);
+            AimTrap(card);
+            var before = request.EvolvesFrom?.Card;
+            if (before != null)
+                (card.Attack, card.Defense, card.Hp) =
+                    (Math.Max(card.Attack, before.Attack), Math.Max(card.Defense, before.Defense), Math.Max(card.Hp, before.Hp));
+            result.Card = SpendLeftover(KeepWanted(card, brief, result.Notes), brief, result.Notes);
             // AI가 고른 몸이 아니라서, 깎았다고 말할 것이 없다.
             if (brief.BodyIsSet) result.Notes.RemoveAll(note => note.StartsWith(CardSettlement.BodyNote, StringComparison.Ordinal));
             return result;
@@ -68,7 +74,7 @@ namespace NovelDuelist.Core
             bool wantsAll = brief.Wanted.Contains("isAoeSpell") && TargetSpec.Read(plan.Skill).Scope == TargetScope.All
                 && RarityRules.Rank(plan.Rarity) >= RarityRules.Rank("rare");
             int draws = PlanReview.NamesDrawCount(brief.Request) ? Math.Max(0, plan.Skill.DrawCards) : 0;
-            bool KeepsAll(Card card) => planned.All(e => e.IsOn(card.Skill)) && (draws == 0 || card.Skill.DrawCards >= draws)
+            bool KeepsAll(Card card) => !IsWeakerThan(brief.Request.EvolvesFrom?.Card, card) && planned.All(e => e.IsOn(card.Skill)) && (draws == 0 || card.Skill.DrawCards >= draws)
                 && (!wantsAll || TargetSpec.Read(card.Skill).Scope == TargetScope.All);
 
             var changes = new List<string>();
@@ -86,9 +92,21 @@ namespace NovelDuelist.Core
             }
         }
 
+        /// <summary>진화하면 몸이 하나라도 줄어드는가.</summary>
+        private static bool IsWeakerThan(Card before, Card after) =>
+            before != null && (after.Attack < before.Attack || after.Defense < before.Defense || after.Hp < before.Hp);
+
         /// <returns>더 내줄 것이 없으면 false.</returns>
         private static bool MakeRoom(Card plan, DesignBrief brief, List<EffectSpec> planned, List<string> changes)
         {
+            bool grows = brief.Request.EvolvesFrom != null;
+            string reason = grows ? "진화하기 전보다 약해지지 않게" : "컨셉에 적은 효과를 남기려고";
+            if (grows && plan.Skill.Activated != null)
+            {
+                plan.Skill.Activated = null;
+                changes.Add($"{reason} 기동 효과를 뺐습니다.");
+                return true;
+            }
             bool needsDamage = planned.Any(e => e.Key == "pierceShield" || BudgetFitter.NeedsDamage.Contains(e.Key));
             var extra = EffectCatalog.AbilitiesIn(plan.Skill)
                 .Where(e => !planned.Contains(e) && e.Key != "isAoeSpell" && !(needsDamage && e.Key == "damage"))
@@ -101,7 +119,7 @@ namespace NovelDuelist.Core
                 return true;
             }
             else return false;
-            changes.Add($"컨셉에 적은 효과를 남기려고 {extra?.Label ?? "기동"} 효과를 뺐습니다.");
+            changes.Add($"{reason} {extra?.Label ?? "기동"} 효과를 뺐습니다.");
             return true;
         }
 
@@ -134,6 +152,80 @@ namespace NovelDuelist.Core
             }
             notes.AddRange(own);
             return settled;
+        }
+
+        /// <summary>
+        /// 카드 한 장이 한 대상에게 주는 피해의 상한. 마나를 많이 낸 카드일수록 높다.
+        /// </summary>
+        internal static int BurstCap(string rarity, int cost) => (int)(RarityRules.Get(rarity).Damage.Max * (1 + 0.15 * cost));
+
+        /// <summary>
+        /// 🐛 수정: 등급이 정한 상한은 한 번 때리는 피해에만 걸려서, 3연타를 붙이면 5마나 함정 한 장이 66 피해를 주었다.
+        /// 본체 체력이 100이라 두 장이면 판이 끝난다.
+        /// </summary>
+        private static void LimitBurst(Card card, List<string> notes)
+        {
+            var skill = card.Skill;
+            var range = RarityRules.Get(card.Rarity).Damage;
+            if (skill.Damage <= 0 || skill.MultiHit <= 1) return;
+            int hits = Math.Min(3, skill.MultiHit), damage = range.Clamp(skill.Damage), cap = BurstCap(card.Rarity, card.Cost);
+            if (damage * hits <= cap) return;
+            int was = damage * hits;
+            // 때리는 횟수가 카드의 개성이라 한 번의 피해부터 줄인다.
+            while (hits > 1 && cap / hits < range.Min) hits--;
+            (skill.Damage, skill.MultiHit) = (Math.Min(damage, cap / hits), hits);
+            notes.Add($"한 번에 주는 피해가 너무 커서 줄였습니다: 모두 합쳐 {was} → {skill.Damage * hits}");
+        }
+
+        /// <summary>
+        /// 함정은 저절로 터져서 대상을 고를 수 없고, 그때 피해는 상대 본체로 간다.
+        /// 🐛 수정: 그런데 카드에는 "적 1체에게"라고 적히고 값도 본체 직격보다 쌌다. 공격에 반응하는 함정은 전장을, 나머지는 본체를 때린다고 정해 둔다.
+        /// </summary>
+        private static void AimTrap(Card card)
+        {
+            var skill = card.Skill;
+            if (card.CardType != CardTypes.Trap || skill.Damage <= 0) return;
+            var target = TargetSpec.Read(skill);
+            if (target.Scope == TargetScope.Single && target.DamageTarget == DamageTarget.Any)
+                skill.DamageTarget = skill.TrapTrigger == "foeAttacks" ? "field" : "body";
+        }
+
+        /// <summary>
+        /// 남은 예산으로 효과의 수치를 키운다. 소환수는 몸이 값을 하므로 건드리지 않는다.
+        /// 🐛 수정: 넘치는 것만 깎고 모자란 것은 두어서, 5마나 건축물이 "받는 피해 7% 감소" 하나로 나왔다.
+        /// 사람이 수치를 적었으면 그 수치가 답이다.
+        /// </summary>
+        private static Card SpendLeftover(Card settled, DesignBrief brief, List<string> notes)
+        {
+            if (settled.IsUnit || !string.IsNullOrWhiteSpace(brief.Request.EffectRequest) || (brief.Request.Concept ?? "").Any(char.IsDigit)) return settled;
+            var best = settled;
+            // 한 걸음씩 키우다가 예산을 넘으면 그 앞에서 멈춘다.
+            for (var next = best.Clone(); GrowOnce(next) && PowerBudget.Used(next) <= PowerBudget.Allowed(next.Rarity, next.Cost, next.CardType); next = best.Clone())
+                best = next;
+            if (best == settled) return settled;
+            best = CardSettlement.Settle(best, costLocked: true);
+            // 다시 정산하면 광역처럼 예산에서 빠졌던 것이 되살아나 다른 것을 밀어낼 수 있다. 그러면 키우지 않는다.
+            if (best.Skill.TargetScope != settled.Skill.TargetScope
+                || !Abilities(best).SequenceEqual(Abilities(settled))) return settled;
+            notes.Add($"마나에 견주어 약해서 효과를 키웠습니다: {settled.Skill.Description} → {best.Skill.Description}");
+            return best;
+        }
+
+        private static IEnumerable<string> Abilities(Card card) => EffectCatalog.AbilitiesIn(card.Skill).Select(e => e.Key);
+
+        private static bool GrowOnce(Card card)
+        {
+            var skill = card.Skill;
+            if (skill.PassiveEffect != null && StructurePassives.Grow(skill.PassiveEffect, card.Rarity, card.Cost)) return true;
+            var rules = RarityRules.Get(card.Rarity);
+            // 상한에서 가장 먼 것부터 키워야 한 효과만 커지지 않는다.
+            var next = new[] { ("damage", rules.Damage.Max), ("shield", rules.Shield.Max), ("heal", rules.Heal.Max) }
+                .Select(e => (Effect: EffectCatalog.All.First(x => x.Key == e.Item1), Max: e.Item2))
+                .Where(e => e.Effect.IsOn(skill) && e.Effect.Read(skill) < e.Max && (e.Effect.Key != "damage" || skill.MultiHit <= 1))
+                .OrderBy(e => e.Effect.Read(skill) / e.Max).FirstOrDefault();
+            if (next.Effect == null) return false;
+            next.Effect.Write(skill, next.Effect.Read(skill) + 1);
+            return true;
         }
 
         private static int SubjectsOf(CardPlan plan, DesignBrief brief) =>
@@ -258,7 +350,7 @@ namespace NovelDuelist.Core
         private static PassiveEffect PassiveOf(Card card, Skill skill, ForgedCard result)
         {
             var archetype = result.Archetype;
-            var passive = StructurePassives.Normalize(skill.PassiveEffect, card.Rarity);
+            var passive = StructurePassives.Normalize(skill.PassiveEffect, card.Rarity, card.Cost);
             if (passive == null)
             {
                 passive = StructurePassives.Default(DeckStyle.Of(archetype), card.Rarity);

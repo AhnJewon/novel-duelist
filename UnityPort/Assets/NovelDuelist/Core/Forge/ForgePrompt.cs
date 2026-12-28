@@ -135,10 +135,12 @@ namespace NovelDuelist.Core
             var usable = UsableEffects(brief).ToList();
 
             text.AppendLine().AppendLine("# skill에 쓸 수 있는 효과");
-            if (isStructure) AppendPassives(text, rules, rank);
+            if (isStructure) AppendPassives(text, brief, rules, rank);
             text.AppendLine(isStructure ? "아래는 건립할 때 한 번 일어나는 효과다. 없어도 된다." : "컨셉에 맞는 것만 골라 쓰고, 나머지 칸은 적지 않는다.");
             foreach (var effect in usable)
                 text.AppendLine("- " + EffectFields[effect.Key](rules, brief.Wanted.Contains(effect.Key) ? double.MaxValue : brief.PowerForEffect));
+            if (usable.Any(e => e.Key == "multiHit"))
+                text.AppendLine($"damage와 multiHit를 곱한 값은 {CardForge.BurstCap(brief.Rarity, brief.Cost)}을 넘지 않는다.");
             if (usable.Any(e => e.Key == "statusEffect"))
             {
                 var castable = StatusCatalog.Castable
@@ -213,7 +215,7 @@ namespace NovelDuelist.Core
             text.AppendLine("- pose: " + pose);
         }
 
-        private static IEnumerable<EffectSpec> UsableEffects(DesignBrief brief) =>
+        internal static IEnumerable<EffectSpec> UsableEffects(DesignBrief brief) =>
             EffectCatalog.All.Where(e => brief.Allows(e) && RarityRules.Rank(e.MinRarity) <= RarityRules.Rank(brief.Rarity)
                 && EffectFields.ContainsKey(e.Key) && (e.Key != "directAttack" || brief.CardType == CardTypes.Unit)
                 && (brief.Wanted.Contains(e.Key) || IsAffordable(e, brief.EffectRoom)));
@@ -223,11 +225,11 @@ namespace NovelDuelist.Core
             effect.BaseCost + (BudgetFitter.NeedsDamage.Contains(effect.Key) || effect.Key == "pierceShield" || effect.Key == "isAoeSpell" ? 1 : 0)
             <= Math.Max(2, room);
 
-        private static void AppendPassives(StringBuilder text, RarityRules rules, int rank)
+        private static void AppendPassives(StringBuilder text, DesignBrief brief, RarityRules rules, int rank)
         {
             text.AppendLine("passiveEffect를 반드시 하나 넣는다.");
-            text.AppendLine($"- {{\"aura\": {{\"scope\": \"all|archetype|element|cardType\", \"attackBonus\": 1~{rules.Buff.Max}}}}}  "
-                + "전장에 있는 동안 아군이 강해진다. attackBonus 대신 defenseBonus나 damageReduction(5~40)도 된다. 범위가 좁으면 더 크게 줄 수 있다.");
+            text.AppendLine($"- {{\"aura\": {{\"scope\": \"all|archetype|element|cardType\", \"attackBonus\": 1~{StructurePassives.AttackCap(brief.Rarity, brief.Cost)}}}}}  "
+                + $"전장에 있는 동안 아군이 강해진다. attackBonus 대신 defenseBonus(1~{rules.Buff.Max})나 damageReduction(5~40)도 된다. 범위가 좁으면 더 크게 줄 수 있다.");
             if (rank < RarityRules.Rank("epic")) return;
             text.AppendLine("- {\"manaPerTurn\": 1}  턴마다 마나를 더 얻는다");
             text.AppendLine($"- {{\"endTurnShield\": {rules.Shield}}}  턴이 끝날 때 본체 방어막");
