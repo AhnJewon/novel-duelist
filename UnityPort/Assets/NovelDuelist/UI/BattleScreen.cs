@@ -28,6 +28,9 @@ namespace NovelDuelist.UI
         private CardCollection _collection;
         private CollectionView _collectionView;
         private ForgeView _forgeView;
+        private PackView _packView;
+        private HttpClient _aiHttp;
+        private AiSettingsPanel _settingsPanel;
         private DuelLobby _lobby;
         private DuelMatch _match;
         private bool _surrenderAsked;
@@ -50,6 +53,7 @@ namespace NovelDuelist.UI
         private Label _bossSelectHint;
         private VisualElement _collectionRoot;
         private VisualElement _forgeRoot;
+        private VisualElement _boosterRoot;
         private VisualElement _resultView;
         private VisualElement _handView;
         private ScrollView _logView;
@@ -86,6 +90,7 @@ namespace NovelDuelist.UI
             _bossSelectHint = root.Q<Label>("bossSelectHint");
             _collectionRoot = root.Q("collection");
             _forgeRoot = root.Q("forge");
+            _boosterRoot = root.Q("booster");
             _detail = new CardDetail(root.Q("detail"));
             _handView = root.Q("hand");
             _logView = root.Q<ScrollView>("log");
@@ -112,8 +117,13 @@ namespace NovelDuelist.UI
             _collection = new CardCollection(CardJson.ParseLibrary(cardLibrary.text), store.Load(out string warning));
             _collectionView = new CollectionView(_collectionRoot, _collection, store, flavors, UseFlavor, ShowBossSelect);
             root.Q<Button>("collectionButton").clicked += ShowCollection;
-            _forgeView = new ForgeView(_forgeRoot, _collection, store, new AiSettingsStore(folder), AiHandler, ShowBossSelect);
+            _aiHttp = AiHandler == null ? new HttpClient() : new HttpClient(AiHandler, disposeHandler: false);
+            _aiHttp.Timeout = TimeSpan.FromMinutes(10);
+            _settingsPanel = new AiSettingsPanel(root.Q("settingsPanel"), new AiSettingsStore(folder), new LlmClient(_aiHttp), OnAiSettingsSaved);
+            _forgeView = new ForgeView(_forgeRoot, _collection, store, _settingsPanel, AiHandler, ShowBossSelect);
             root.Q<Button>("forgeButton").clicked += ShowForge;
+            _packView = new PackView(_boosterRoot, _collection, store, _settingsPanel, AiHandler, ShowBossSelect);
+            root.Q<Button>("boosterButton").clicked += ShowBooster;
             _lobby = new DuelLobby(root.Q("duelPanel"), _collection, StartDuel);
             root.Q<Button>("duelButton").clicked += _lobby.Open;
 
@@ -126,10 +136,19 @@ namespace NovelDuelist.UI
         private void OnDisable()
         {
             _forgeView?.Dispose();
+            _packView?.Dispose();
+            _aiHttp?.Dispose();
+            _aiHttp = null;
             _lobby?.Close();
             EndDuel();
             // 다음에 뜨는 화면이 팩 없이 시작할 수도 있다.
             StatusCatalog.Use(null);
+        }
+
+        private void OnAiSettingsSaved()
+        {
+            _forgeView?.ShowCosts();
+            _packView?.ShowCosts();
         }
 
         private void Update()
@@ -194,13 +213,21 @@ namespace NovelDuelist.UI
             _forgeView.Open();
         }
 
+        private void ShowBooster()
+        {
+            ShowOnly(_boosterRoot);
+            _packView.Open();
+        }
+
         private void ShowOnly(VisualElement view)
         {
             _lobby.Close();
+            _settingsPanel.Close();
             _bossSelectView.EnableInClassList("hidden", view != _bossSelectView);
             _battleView.EnableInClassList("hidden", view != _battleView);
             _collectionRoot.EnableInClassList("hidden", view != _collectionRoot);
             _forgeRoot.EnableInClassList("hidden", view != _forgeRoot);
+            _boosterRoot.EnableInClassList("hidden", view != _boosterRoot);
             _resultView.AddToClassList("hidden");
         }
 

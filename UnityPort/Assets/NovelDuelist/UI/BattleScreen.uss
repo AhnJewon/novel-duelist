@@ -476,7 +476,8 @@
 .deck__list .unity-scroller--vertical,
 .forge__form .unity-scroller--vertical,
 .settings__body .unity-scroller--vertical,
-.field--tall .unity-scroller--vertical {
+.field--tall .unity-scroller--vertical,
+.booster-concept .unity-scroller--vertical {
     width: 10px;
     min-width: 10px;
     max-width: 10px;
@@ -490,7 +491,8 @@
 .deck__list .unity-scroller--vertical > .unity-repeat-button,
 .forge__form .unity-scroller--vertical > .unity-repeat-button,
 .settings__body .unity-scroller--vertical > .unity-repeat-button,
-.field--tall .unity-scroller--vertical > .unity-repeat-button {
+.field--tall .unity-scroller--vertical > .unity-repeat-button,
+.booster-concept .unity-scroller--vertical > .unity-repeat-button {
     display: none;
 }
 
@@ -499,7 +501,8 @@
 .deck__list .unity-scroller--vertical > .unity-slider,
 .forge__form .unity-scroller--vertical > .unity-slider,
 .settings__body .unity-scroller--vertical > .unity-slider,
-.field--tall .unity-scroller--vertical > .unity-slider {
+.field--tall .unity-scroller--vertical > .unity-slider,
+.booster-concept .unity-scroller--vertical > .unity-slider {
     margin: 0;
 }
 
@@ -508,7 +511,8 @@
 .deck__list .unity-base-slider--vertical .unity-base-slider__tracker,
 .forge__form .unity-base-slider--vertical .unity-base-slider__tracker,
 .settings__body .unity-base-slider--vertical .unity-base-slider__tracker,
-.field--tall .unity-base-slider--vertical .unity-base-slider__tracker {
+.field--tall .unity-base-slider--vertical .unity-base-slider__tracker,
+.booster-concept .unity-base-slider--vertical .unity-base-slider__tracker {
     border-width: 0;
     background-color: var(--ink);
 }
@@ -518,7 +522,8 @@
 .deck__list .unity-base-slider--vertical .unity-base-slider__dragger,
 .forge__form .unity-base-slider--vertical .unity-base-slider__dragger,
 .settings__body .unity-base-slider--vertical .unity-base-slider__dragger,
-.field--tall .unity-base-slider--vertical .unity-base-slider__dragger {
+.field--tall .unity-base-slider--vertical .unity-base-slider__dragger,
+.booster-concept .unity-base-slider--vertical .unity-base-slider__dragger {
     left: 1px;
     width: 8px;
     border-width: 0;
@@ -567,12 +572,14 @@
 
 .boss-select__actions {
     flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
     margin-top: 28px;
 }
 
 .boss-select__actions > .button {
-    width: 320px;
-    margin: 0 10px;
+    width: 280px;
+    margin: 0 10px 8px 10px;
 }
 
 .boss-list {
@@ -945,6 +952,12 @@
     width: 47px;
 }
 
+/* 카드군은 세 글자라 47px에서는 "카…"로 줄어든다. */
+.forge__form .filter--archetype > .unity-label {
+    min-width: 56px;
+    width: 56px;
+}
+
 .forge__result {
     flex-grow: 1;
     flex-shrink: 1;
@@ -1022,4 +1035,426 @@
     margin: 14px 0 6px 0;
     font-size: 20px;
     color: var(--gold);
+}
+
+/* ── 카드팩 열기 ── */
+.booster-themes {
+    flex-direction: row;
+    margin: 4px 0 10px 0;
+}
+
+.pack-theme {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 92px;
+    margin: 0 6px 0 0;
+    padding: 10px 12px;
+    border-width: 2px;
+    border-color: var(--ink-line);
+    border-radius: 8px;
+    color: var(--text);
+    background-color: var(--ink-raised);
+    transition-duration: 0.14s;
+    -unity-text-align: upper-left;
+}
+
+.pack-theme:hover {
+    border-color: #6a7394;
+    translate: 0 -2px;
+}
+
+.pack-theme.is-chosen {
+    border-color: var(--gold);
+    background-color: #292c3e;
+}
+
+.pack-theme__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+
+.pack-theme__name {
+    font-size: 18px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.pack-theme__dots {
+    flex-direction: row;
+}
+
+.pack-theme__dot {
+    width: 10px;
+    height: 10px;
+    margin-left: 4px;
+    border-radius: 5px;
+}
+
+.pack-theme__desc {
+    font-size: 13px;
+    color: var(--text-dim);
+    white-space: normal;
+}
+
+.booster-focus {
+    margin-bottom: 8px;
+    padding: 8px 12px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 6px;
+    background-color: var(--ink-raised);
+}
+
+.booster-focus__controls {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.booster-concept {
+    flex-shrink: 0;
+    width: 100%;
+    margin: 6px 0 2px 0;
+}
+
+.booster-concept > .unity-base-field__input {
+    height: 58px;
+    min-height: 58px;
+    padding: 6px 8px;
+    white-space: normal;
+    -unity-text-align: upper-left;
+}
+
+.booster-focus__note {
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--text-dim);
+    white-space: normal;
+}
+
+.booster-rarities {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.booster-rarities__label {
+    margin-right: 14px;
+    font-size: 15px;
+    color: var(--text-dim);
+}
+
+.booster-rarities__toggle {
+    margin-right: 22px;
+    font-size: 15px;
+}
+
+/* 기본 flex-basis가 0이라 flex-grow만 끄면 폭이 0이 되어 체크 상자와 이름이 사라진다. */
+.booster-rarities__toggle > .unity-toggle__input {
+    flex-grow: 0;
+    flex-basis: auto;
+    align-items: center;
+}
+
+.booster-rarities__toggle .unity-toggle__text {
+    margin-left: 6px;
+}
+
+.booster-progress {
+    flex-direction: row;
+    align-items: center;
+    height: 34px;
+    margin-bottom: 8px;
+    padding: 0 12px;
+    border-radius: 6px;
+    background-color: var(--ink-raised);
+}
+
+.booster-pips {
+    flex-direction: row;
+    margin-right: 14px;
+}
+
+.pack-pip {
+    width: 24px;
+    height: 10px;
+    margin-right: 5px;
+    border-radius: 3px;
+    background-color: var(--ink-line);
+    transition-duration: 0.25s;
+}
+
+.pack-pip.is-active {
+    background-color: var(--gold);
+    scale: 1.08 1.25;
+}
+
+.pack-pip.is-done {
+    background-color: #5ca874;
+}
+
+.pack-pip.is-dup {
+    background-color: #6f94c9;
+}
+
+.pack-pip.is-warn {
+    background-color: #d98254;
+}
+
+.booster-progress__text {
+    flex-grow: 1;
+    font-size: 15px;
+    color: var(--text);
+}
+
+.booster-progress__time {
+    font-size: 16px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.booster-stage {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    align-items: center;
+    justify-content: center;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 10px;
+    background-color: #10121a;
+}
+
+.booster-slots {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+}
+
+.pack-slot {
+    width: 218px;
+    margin: 0 4px;
+    align-items: center;
+    transition-duration: 0.2s;
+}
+
+/* 배너가 없는 칸도 높이를 비워 두어 등급 배지가 튀거나 배너와 겹치지 않게 한다. */
+.pack-slot__banner-host {
+    height: 28px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-bottom: 4px;
+}
+
+/* 튀어 오를 때(.pack-slot--pop) 테두리가 배지 아래쪽과 닿지 않도록 여유를 둔다. */
+.pack-slot__badges {
+    min-height: 24px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 18px;
+}
+
+.pack-badge {
+    margin: 1px 2px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--text);
+    background-color: var(--ink-line);
+    -unity-font-definition: var(--bold);
+}
+
+.pack-badge--common { background-color: #565d73; }
+.pack-badge--rare { background-color: #2f6d96; }
+.pack-badge--epic { background-color: #74449c; }
+.pack-badge--legendary { color: var(--paper-ink); background-color: var(--gold); }
+.pack-badge--new { background-color: #2f7d4b; }
+.pack-badge--dup { background-color: #4b5e7a; }
+.pack-badge--evolve { color: var(--paper-ink); background-color: #d9a441; }
+.pack-badge--warn { background-color: #a84832; }
+
+.pack-slot__banner {
+    padding: 2px 10px;
+    border-radius: 10px;
+    font-size: 14px;
+    color: var(--paper-ink);
+    background-color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.pack-slot__stage {
+    width: 212px;
+    height: 304px;
+    align-items: center;
+    justify-content: center;
+    border-width: 3px;
+    border-color: transparent;
+    border-radius: 10px;
+    transition-duration: 0.35s;
+}
+
+/* 팩 앞면은 진화 글과 효과가 많은 건축물까지 잘리지 않도록 손패 카드보다 크게 둔다. */
+.pack-slot .card {
+    width: 196px;
+    height: 288px;
+    margin: 0;
+}
+
+.pack-slot__back {
+    width: 196px;
+    height: 288px;
+    align-items: center;
+    justify-content: center;
+    border-width: 3px;
+    border-color: #6b5b3c;
+    border-radius: 8px;
+    background-color: #212536;
+}
+
+.pack-card-back__crest {
+    font-size: 46px;
+    color: var(--gold);
+    opacity: 0.72;
+}
+
+.pack-card-back__index {
+    margin-top: 6px;
+    font-size: 20px;
+    color: var(--text-dim);
+    -unity-font-definition: var(--bold);
+}
+
+.pack-card-back__guarantee {
+    margin-top: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--paper-ink);
+    background-color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.pack-slot.is-generating .pack-slot__back {
+    border-color: var(--gold);
+    background-color: #2c3148;
+    scale: 1.03 1.03;
+}
+
+.pack-slot__face {
+    transition-duration: 0.3s;
+}
+
+.pack-slot--flip-start {
+    scale: 0.06 1.04;
+    opacity: 0.6;
+}
+
+.pack-slot--pop {
+    scale: 1.06 1.06;
+    translate: 0 -4px;
+}
+
+.pack-slot.rarity--common .pack-slot__face { transition-duration: 0.24s; }
+.pack-slot.rarity--rare .pack-slot__face { transition-duration: 0.34s; }
+.pack-slot.rarity--epic .pack-slot__face { transition-duration: 0.44s; }
+.pack-slot.rarity--legendary .pack-slot__face { transition-duration: 0.6s; }
+
+.pack-slot.rarity--rare .pack-slot__stage { border-color: #4f8bc2; }
+.pack-slot.rarity--epic .pack-slot__stage { border-color: #a66ee0; }
+.pack-slot.rarity--legendary .pack-slot__stage { border-color: var(--gold); }
+
+.pack-slot.rarity--rare .pack-slot__stage.pack-slot--flash { background-color: rgba(79, 139, 194, 0.32); }
+.pack-slot.rarity--epic .pack-slot__stage.pack-slot--flash { background-color: rgba(166, 110, 224, 0.36); }
+.pack-slot.rarity--legendary .pack-slot__stage.pack-slot--flash { background-color: rgba(217, 164, 65, 0.48); }
+
+.pack-slot.is-evolve-pair .pack-slot__stage {
+    border-color: #e6b85c;
+}
+
+.pack-slot.is-inspected .pack-slot__stage {
+    border-color: #ffffff;
+}
+
+.pack-slot__pick {
+    width: 196px;
+    height: 36px;
+    margin-top: 10px;
+    font-size: 15px;
+    background-color: var(--ink-line);
+}
+
+.pack-slot__pick.is-selected-pick {
+    color: var(--paper-ink);
+    background-color: var(--gold);
+}
+
+.booster-cost {
+    margin: 8px 0 4px 0;
+}
+
+.booster-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.booster-actions > .button {
+    height: 52px;
+    margin: 4px 8px 0 0;
+}
+
+.booster-actions__main {
+    min-width: 220px;
+    font-size: 20px;
+}
+
+.booster-actions__keep {
+    min-width: 250px;
+    font-size: 19px;
+}
+
+.booster-actions__toggle {
+    margin: 4px 14px 0 8px;
+}
+
+.booster-notes {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin: 10px 0;
+    padding: 10px;
+    border-radius: 8px;
+    background-color: var(--ink);
+}
+
+.booster-notes__text {
+    font-size: 15px;
+    color: var(--text-dim);
+    white-space: normal;
+}
+
+.booster-notes .unity-scroller--vertical {
+    width: 10px;
+    min-width: 10px;
+    max-width: 10px;
+    overflow: hidden;
+    border-width: 0;
+    background-color: var(--ink);
+}
+
+.booster-notes .unity-scroller--vertical > .unity-repeat-button {
+    display: none;
+}
+
+.booster-notes .unity-base-slider--vertical .unity-base-slider__dragger {
+    left: 1px;
+    width: 8px;
+    border-width: 0;
+    border-radius: 4px;
+    background-color: var(--ink-line);
 }

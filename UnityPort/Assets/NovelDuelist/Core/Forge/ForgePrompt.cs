@@ -84,6 +84,7 @@ namespace NovelDuelist.Core
                 .AppendLine($"{CardNaming.MaxLength}자 안에서 짓는다. 이번 이름의 모양은 {brief.NameShape.Shape}이다{shapeNote}. 예: {brief.NameShape.Example}");
             AppendArt(text, brief);
             AppendAffiliation(text, brief, archetypes, largeModel);
+            AppendGrowth(text, brief.Request);
             AppendSchema(text, brief, Rivals(brief, archetypes, largeModel).Count > 0);
             AppendDecisions(text, brief, largeModel);
             string directive = brief.Request.Flavor.Directive;
@@ -98,6 +99,8 @@ namespace NovelDuelist.Core
             {
                 "컨셉: " + (string.IsNullOrWhiteSpace(request.Concept) ? "자유롭게 정한다" : request.Concept.Trim()),
             };
+            if (!string.IsNullOrWhiteSpace(request.Inspiration))
+                lines.Add($"소재: {request.Inspiration} (실마리로만 쓰고, 이 글을 이름으로 옮기지 않는다)");
             if (!string.IsNullOrWhiteSpace(request.Name)) lines.Add($"카드 이름: {request.Name.Trim()} (그대로 쓴다)");
             if (!string.IsNullOrWhiteSpace(request.EffectRequest))
                 lines.Add($"원하는 효과: {request.EffectRequest.Trim()} (해당하는 skill 칸에 수치로 넣는다)");
@@ -237,7 +240,9 @@ namespace NovelDuelist.Core
             switch (brief.Request.Affiliation)
             {
                 case Affiliation.None:
-                    text.AppendLine("어느 카드군에도 속하지 않는 카드다. 홀로 읽히는 카드로 만든다.");
+                    text.AppendLine(brief.Request.IsStaple
+                        ? "어느 덱에나 들어가는 카드다. 한 가지 쓰임이 분명하고, 이름과 소재는 도구, 현상, 계약, 떠돌이처럼 어느 세계에나 있을 만한 것으로 정한다."
+                        : "어느 카드군에도 속하지 않는 카드다. 홀로 읽히는 카드로 만든다.");
                     break;
                 case Affiliation.Existing:
                     AppendMembership(text, brief);
@@ -254,14 +259,14 @@ namespace NovelDuelist.Core
         }
 
         private static string ListLine(Archetype a) =>
-            $"  {a.Id}: {a.Name} [{string.Join("·", ElementsOf(a).Select(Elements.NameOf))}] {Shorten(a.Concept ?? a.Description, 60)}";
+            $"  {a.Id}: {a.Name} [{string.Join("·", ArchetypeRules.ElementsOf(a).Select(Elements.NameOf))}] {Shorten(a.Concept ?? a.Description, 60)}";
 
         private static void AppendMembership(StringBuilder text, DesignBrief brief)
         {
             var a = brief.Request.Archetype;
             text.AppendLine($"[{a.Name}] 카드군의 카드다. 같은 카드군의 다른 카드와 함께 쓰일 것을 생각하며 만든다.");
             text.AppendLine($"정체성: {a.Concept ?? a.Description ?? a.Name}");
-            text.AppendLine($"속성: {string.Join(", ", ElementsOf(a))}. element는 이 가운데 하나다.");
+            text.AppendLine($"속성: {string.Join(", ", ArchetypeRules.ElementsOf(a))}. element는 이 가운데 하나다.");
             foreach (string combo in ComboText.Describe(a)) text.AppendLine("연계: " + combo);
             var style = DeckStyle.Of(a);
             text.AppendLine($"덱의 모양: {style.Label}. {style.Summary}");
@@ -269,9 +274,30 @@ namespace NovelDuelist.Core
                 text.AppendLine($"다음 낱말 가운데 하나를 이름에 담는다. 자리는 자유다: {string.Join(", ", a.Keywords)}");
         }
 
+        /// <summary>진화는 같은 존재가 자라는 것이다. 앞뒤 카드의 이름과 생김새가 이어지게 한다.</summary>
+        private static void AppendGrowth(StringBuilder text, ForgeRequest request)
+        {
+            if (!request.GrowsLater && request.EvolvesFrom == null) return;
+            text.AppendLine().AppendLine("# 진화");
+            if (request.GrowsLater)
+            {
+                text.AppendLine("이 카드는 나중에 더 강한 카드로 진화한다. 유충, 묘목, 견습, 알처럼 아직 덜 자란 모습으로 만들고, 무엇으로 자랄지 짐작할 실마리를 생김새에 남긴다. 효과는 하나 이하로 한다.");
+                return;
+            }
+            var before = request.EvolvesFrom;
+            text.AppendLine($"이 카드는 [{before.Card.Name}] 카드의 다음 단계다. 같은 존재가 다 자란 모습이라 이름의 소재, 생김새, 세계가 이어져야 한다. 이름은 다르게 짓는다. 크고 완성된 모습으로 만든다.");
+            if (!string.IsNullOrWhiteSpace(before.ArtSeeds)) text.AppendLine($"앞 단계의 생김새: {before.ArtSeeds}");
+            string flavor = before.Card.Skill?.FlavorText;
+            if (!string.IsNullOrWhiteSpace(flavor)) text.AppendLine($"앞 단계의 이야기: {flavor}");
+        }
+
         private static void AppendFounding(StringBuilder text, DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)
         {
             text.AppendLine("새 카드군을 만들고, 이 카드를 그 첫 장으로 만든다. archetype 칸을 채운다.");
+            if (!string.IsNullOrWhiteSpace(brief.Request.ArchetypeConcept))
+                text.AppendLine($"- 이 카드군은 사람이 정했다. 뜻을 줄이거나 바꾸지 않고, concept, 연계, 그림을 모두 여기에 맞춘다: {brief.Request.ArchetypeConcept}");
+            // 🐛 수정: 이름을 따로 말하지 않던 때는 사람이 적은 컨셉의 첫 문장이 그대로 이름이 되고 길이에서 잘렸다.
+            text.AppendLine("- name(카드군 이름): 이 무리를 부르는 짧은 이름을 두세 낱말, 열 글자 안팎으로 새로 짓는다. 사람이 이름을 적어 두었으면 그 이름을 쓴다.");
             text.AppendLine($"- keywords: 카드 이름에 들어갈 2~4글자 낱말 {brief.NewKeywordCount}개. 이 카드의 이름에도 그 가운데 하나를 담는다.");
             text.AppendLine($"- elements: 속성 {brief.NewElementCount}개");
             text.AppendLine("- concept: 2~4문장. 누구인지, 덱이 어떻게 이기는지, 카드끼리 어떻게 맞물리는지, 그림의 공통된 인상");
@@ -293,7 +319,7 @@ namespace NovelDuelist.Core
         /// <summary>작은 모델에는 묻지 않는다. 있는 것을 고를 수 있으면 늘 그것을 골라, 새 카드군이 나오지 않는다.</summary>
         private static IReadOnlyList<Archetype> Rivals(DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel) =>
             brief.Request.Affiliation != Affiliation.New || !largeModel ? new Archetype[0]
-                : archetypes.Where(a => brief.Request.Element == null || ElementsOf(a).Contains(brief.Request.Element)).Take(MaxListedArchetypes).ToArray();
+                : archetypes.Where(a => brief.Request.Element == null || ArchetypeRules.ElementsOf(a).Contains(brief.Request.Element)).Take(MaxListedArchetypes).ToArray();
 
         private static void AppendSchema(StringBuilder text, DesignBrief brief, bool asksSame)
         {
@@ -367,8 +393,6 @@ namespace NovelDuelist.Core
             }
             if (largeModel) text.AppendLine("인물 수는 권장이다. 컨셉에 더 맞는 것이 있으면 바꿔도 된다.");
         }
-
-        private static IEnumerable<string> ElementsOf(Archetype a) => a.Elements != null && a.Elements.Count > 0 ? a.Elements : new List<string> { a.Element };
 
         private static string Shorten(string text, int length) =>
             text == null || text.Length <= length ? text : text.Substring(0, length) + "…";

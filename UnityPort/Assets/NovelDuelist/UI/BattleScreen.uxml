@@ -27,6 +27,7 @@
             <ui:VisualElement name="bossList" class="boss-list" />
             <ui:VisualElement class="boss-select__actions">
                 <ui:Button name="collectionButton" text="보관함과 덱 편성" class="button button--primary" />
+                <ui:Button name="boosterButton" text="카드팩 열기" class="button button--primary" />
                 <ui:Button name="forgeButton" text="카드 연성" class="button button--primary" />
                 <ui:Button name="duelButton" text="사람과 대전" class="button button--primary" />
             </ui:VisualElement>
@@ -127,29 +128,69 @@
                 <ui:Button name="openSettingsButton" text="AI 설정" class="button" />
                 <ui:Button name="closeForgeButton" text="보스 선택으로" class="button button--primary" />
             </ui:VisualElement>
-            <ui:VisualElement name="settingsPanel" class="result hidden">
-                <ui:VisualElement class="result__panel import__panel settings__panel">
-                    <ui:Label text="AI 설정" class="import__title" />
-                    <ui:ScrollView class="settings__body" horizontal-scroller-visibility="Hidden">
-                        <ui:Label text="카드 기획" class="settings__heading" />
-                        <ui:VisualElement name="llmOptions" class="filters" />
-                        <ui:TextField name="llmKey" label="API 키" class="field" />
-                        <ui:TextField name="llmModel" label="모델" class="field" />
-                        <ui:TextField name="llmUrl" label="주소" class="field" />
-                        <ui:Button name="listModelsButton" text="쓸 수 있는 모델 불러오기" class="button" />
-                        <ui:Label text="그림 (NovelAI)" class="settings__heading" />
-                        <ui:TextField name="novelAiKey" label="API 키" class="field" />
-                        <ui:TextField name="novelAiModel" label="모델" class="field" />
-                        <ui:VisualElement name="artOptions" class="filters" />
-                        <ui:TextField name="artists" label="작가 (쉼표로 구분. 한 장에 한 명만 씁니다)" class="field" />
-                        <ui:TextField name="tipoUrl" label="TIPO 주소" class="field" />
-                        <ui:Label name="settingsWarning" class="import__text" />
-                    </ui:ScrollView>
-                    <ui:Label name="settingsMessage" class="import__text" />
-                    <ui:VisualElement class="deck__actions">
-                        <ui:Button name="saveSettingsButton" text="저장" class="button button--primary" />
-                        <ui:Button name="cancelSettingsButton" text="취소" class="button" />
-                    </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="booster" class="collection hidden">
+            <ui:VisualElement class="collection__main">
+                <ui:VisualElement class="collection__header">
+                    <ui:Label text="카드팩 열기" class="collection__title" />
+                    <ui:Label name="boosterStatus" class="collection__status" />
+                </ui:VisualElement>
+                <ui:VisualElement name="boosterThemes" class="booster-themes" />
+                <ui:VisualElement name="boosterFocusRow" class="booster-focus hidden">
+                    <ui:VisualElement name="boosterFocusControls" class="booster-focus__controls" />
+                    <ui:Label name="boosterFocusNote" class="booster-focus__note" />
+                </ui:VisualElement>
+                <ui:VisualElement name="boosterArtRarities" class="booster-rarities" />
+                <ui:VisualElement name="boosterProgress" class="booster-progress hidden">
+                    <ui:VisualElement name="boosterPips" class="booster-pips" />
+                    <ui:Label name="boosterProgressText" class="booster-progress__text" />
+                    <ui:Label name="boosterElapsed" text="00:00" class="booster-progress__time" />
+                </ui:VisualElement>
+                <ui:VisualElement class="booster-stage">
+                    <ui:VisualElement name="boosterSlots" class="booster-slots" />
+                </ui:VisualElement>
+                <ui:Label name="boosterCost" class="forge__note booster-cost" />
+                <ui:VisualElement class="booster-actions">
+                    <ui:Button name="boosterOpenButton" text="팩 열기" class="button button--primary booster-actions__main" />
+                    <ui:Button name="boosterStopButton" text="멈추기" class="button hidden" />
+                    <ui:Button name="boosterPickAllButton" text="전체 선택" class="button hidden" />
+                    <ui:Button name="boosterClearPickButton" text="선택 해제" class="button hidden" />
+                    <ui:Toggle name="boosterToDeck" text="출전 덱에도 넣기" value="true" class="forge__toggle booster-actions__toggle" />
+                    <ui:Button name="boosterKeepButton" text="고른 0장 보관함에 저장" class="button button--primary booster-actions__keep" />
+                    <ui:Button name="boosterNewPackButton" text="새 팩 준비" class="button hidden" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="sidebar collection__side">
+                <ui:VisualElement name="boosterDetail" class="detail detail--tall" />
+                <ui:ScrollView class="booster-notes" horizontal-scroller-visibility="Hidden">
+                    <ui:Label name="boosterNotes" class="booster-notes__text" />
+                </ui:ScrollView>
+                <ui:Button name="openBoosterSettingsButton" text="AI 설정" class="button" />
+                <ui:Button name="closeBoosterButton" text="보스 선택으로" class="button button--primary" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="settingsPanel" class="result hidden">
+            <ui:VisualElement class="result__panel import__panel settings__panel">
+                <ui:Label text="AI 설정" class="import__title" />
+                <ui:ScrollView class="settings__body" horizontal-scroller-visibility="Hidden">
+                    <ui:Label text="카드 기획" class="settings__heading" />
+                    <ui:VisualElement name="llmOptions" class="filters" />
+                    <ui:TextField name="llmKey" label="API 키" class="field" />
+                    <ui:TextField name="llmModel" label="모델" class="field" />
+                    <ui:TextField name="llmUrl" label="주소" class="field" />
+                    <ui:Button name="listModelsButton" text="쓸 수 있는 모델 불러오기" class="button" />
+                    <ui:Label text="그림 (NovelAI)" class="settings__heading" />
+                    <ui:TextField name="novelAiKey" label="API 키" class="field" />
+                    <ui:TextField name="novelAiModel" label="모델" class="field" />
+                    <ui:VisualElement name="artOptions" class="filters" />
+                    <ui:TextField name="artists" label="작가 (쉼표로 구분. 한 장에 한 명만 씁니다)" class="field" />
+                    <ui:TextField name="tipoUrl" label="TIPO 주소" class="field" />
+                    <ui:Label name="settingsWarning" class="import__text" />
+                </ui:ScrollView>
+                <ui:Label name="settingsMessage" class="import__text" />
+                <ui:VisualElement class="deck__actions">
+                    <ui:Button name="saveSettingsButton" text="저장" class="button button--primary" />
+                    <ui:Button name="cancelSettingsButton" text="취소" class="button" />
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

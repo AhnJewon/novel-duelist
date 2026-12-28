@@ -64,7 +64,7 @@ namespace NovelDuelist.UI
         private Texture2D _artTexture;
         private CancellationTokenSource _work;
 
-        public ForgeView(VisualElement root, CardCollection collection, CollectionStore store, AiSettingsStore settings,
+        public ForgeView(VisualElement root, CardCollection collection, CollectionStore store, AiSettingsPanel settingsPanel,
             HttpMessageHandler handler, Action onClose)
         {
             _collection = collection;
@@ -74,7 +74,7 @@ namespace NovelDuelist.UI
             _planner = new CardPlanner(_http, _random);
             _artPlanner = new ArtPlanner(_http, _random);
             _novelAi = new NovelAiClient(_http);
-            _settingsPanel = new AiSettingsPanel(root.Q("settingsPanel"), settings, new LlmClient(_http), ShowCosts);
+            _settingsPanel = settingsPanel;
             _detail = new CardDetail(root.Q("forgeDetail"));
             _concept = root.Q<TextField>("forgeConcept");
             _options = root.Q("forgeOptions");
@@ -165,7 +165,7 @@ namespace NovelDuelist.UI
             Flavor = CardText.Flavor.ActiveForge,
         };
 
-        private void ShowCosts()
+        internal void ShowCosts()
         {
             var target = _settingsPanel.Current.Target();
             _planCost.text = target.Model.Length == 0
@@ -264,12 +264,8 @@ namespace NovelDuelist.UI
 
         private async Task Draw(CancellationToken cancel)
         {
-            if (string.IsNullOrWhiteSpace(_artPrompt.value)) throw new AiException("그림 프롬프트가 비어 있습니다.");
             var flavor = CardText.Flavor.ActiveForge;
-            if (flavor.LacksFilter)
-                throw new AiException("켜 둔 플레이버 팩에 걸러 낼 낱말 목록이 없어 그림을 그리지 않았습니다. 팩을 고치거나 끄고 다시 해 보세요.");
-            string prompt = flavor.Filter(_artPrompt.value, out var removed);
-            if (prompt.Length == 0) throw new AiException("플레이버 팩이 그림 프롬프트를 모두 걸러 냈습니다. 내용을 바꿔 주세요.");
+            string prompt = ArtPlanner.Allow(_artPrompt.value, flavor, out var removed);
             // 칸에는 늘 실제로 보낸 글이 남는다.
             _artPrompt.value = prompt;
             _status.text = "NovelAI가 그림을 그리고 있습니다…";

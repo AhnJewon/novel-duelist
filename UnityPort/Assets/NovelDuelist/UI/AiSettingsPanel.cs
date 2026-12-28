@@ -200,5 +200,24 @@ namespace NovelDuelist.UI
             }
             _onSaved();
         }
+
+        /// <summary>카드팩 화면에서 고른 그림 등급을 같은 설정 객체에 저장한다. 저장 실패는 호출한 쪽이 알린다.</summary>
+        public string SavePackArtRarities(List<string> rarities)
+        {
+            Current.PackArtRarities = rarities == null || rarities.Count == RarityRules.All.Length ? null : new List<string>(rarities);
+            try
+            {
+                _store.Save(Current);
+                return null;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return e.Message;
+            }
+            finally
+            {
+                _onSaved();
+            }
+        }
     }
 }
