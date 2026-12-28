@@ -243,6 +243,8 @@ namespace NovelDuelist.Tests
         {
             StringAssert.Contains("어느 덱에나", Prompt(new ForgeRequest { Affiliation = Affiliation.None, IsStaple = true }));
             StringAssert.Contains("눈 덮인 산의 무녀들", Prompt(new ForgeRequest { Affiliation = Affiliation.New, ArchetypeConcept = "눈 덮인 산의 무녀들" }));
+            StringAssert.Contains("- name(카드군 이름): 이 무리를 부르는 짧은 이름", Prompt(new ForgeRequest { Affiliation = Affiliation.New, ArchetypeConcept = "눈 덮인 산의 무녀들" }),
+                "이름을 따로 시키지 않으면 컨셉의 첫 문장이 이름이 된다");
             StringAssert.Contains("덜 자란", Prompt(new ForgeRequest { GrowsLater = true }));
             string grown = Prompt(new ForgeRequest
             {

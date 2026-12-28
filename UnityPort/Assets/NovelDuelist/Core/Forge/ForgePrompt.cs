@@ -295,7 +295,9 @@ namespace NovelDuelist.Core
         {
             text.AppendLine("새 카드군을 만들고, 이 카드를 그 첫 장으로 만든다. archetype 칸을 채운다.");
             if (!string.IsNullOrWhiteSpace(brief.Request.ArchetypeConcept))
-                text.AppendLine($"- 이 카드군은 사람이 정했다. 뜻을 줄이거나 바꾸지 않고, 이름, concept, 연계, 그림을 모두 여기에 맞춘다: {brief.Request.ArchetypeConcept}");
+                text.AppendLine($"- 이 카드군은 사람이 정했다. 뜻을 줄이거나 바꾸지 않고, concept, 연계, 그림을 모두 여기에 맞춘다: {brief.Request.ArchetypeConcept}");
+            // 🐛 수정: 이름을 따로 말하지 않던 때는 사람이 적은 컨셉의 첫 문장이 그대로 이름이 되고 길이에서 잘렸다.
+            text.AppendLine("- name(카드군 이름): 이 무리를 부르는 짧은 이름을 두세 낱말, 열 글자 안팎으로 새로 짓는다. 사람이 이름을 적어 두었으면 그 이름을 쓴다.");
             text.AppendLine($"- keywords: 카드 이름에 들어갈 2~4글자 낱말 {brief.NewKeywordCount}개. 이 카드의 이름에도 그 가운데 하나를 담는다.");
             text.AppendLine($"- elements: 속성 {brief.NewElementCount}개");
             text.AppendLine("- concept: 2~4문장. 누구인지, 덱이 어떻게 이기는지, 카드끼리 어떻게 맞물리는지, 그림의 공통된 인상");
