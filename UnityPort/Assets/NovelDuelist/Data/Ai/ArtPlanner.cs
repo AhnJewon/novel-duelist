@@ -28,6 +28,18 @@ namespace NovelDuelist.Data
             public string Problem;
         }
 
+        /// <summary>보내도 되는 프롬프트로 만든다. 그림을 그리는 곳은 모두 보내기 직전에 여기를 지난다.</summary>
+        /// <param name="removed">플레이버 팩이 걸러 낸 태그.</param>
+        /// <exception cref="AiException">보낼 수 없다.</exception>
+        public static string Allow(string prompt, ForgeFlavor flavor, out List<string> removed)
+        {
+            if (string.IsNullOrWhiteSpace(prompt)) throw new AiException("그림 프롬프트가 비어 있습니다.");
+            if (flavor.LacksFilter)
+                throw new AiException("켜 둔 플레이버 팩에 걸러 낼 낱말 목록이 없어 그림을 그리지 않았습니다. 팩을 고치거나 끄고 다시 해 보세요.");
+            string allowed = flavor.Filter(prompt, out removed);
+            return allowed.Length > 0 ? allowed : throw new AiException("플레이버 팩이 그림 프롬프트를 모두 걸러 냈습니다. 내용을 바꿔 주세요.");
+        }
+
         public async Task<Draft> Write(ForgedCard forged, string concept, AiSettings settings, ForgeFlavor flavor, CancellationToken cancel)
         {
             var scenery = ArtPrompt.Scenery(forged, flavor, _random);

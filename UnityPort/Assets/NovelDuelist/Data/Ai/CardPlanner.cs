@@ -11,6 +11,9 @@ namespace NovelDuelist.Data
     /// <summary>사람의 주문을 받아 카드 한 장을 만든다. 저장은 하지 않는다.</summary>
     public sealed class CardPlanner
     {
+        private static readonly object IdLock = new object();
+        private static long _lastId;
+
         private readonly LlmClient _llm;
         private readonly Random _random;
 
@@ -40,7 +43,17 @@ namespace NovelDuelist.Data
             }
             if (plan == null) throw new AiException("AI의 답에서 카드를 읽지 못했습니다. 다시 해 보거나 더 큰 모델을 써 보세요.");
             var similar = archetypes.FirstOrDefault(a => a.Id == plan.SameAs);
-            return CardForge.Assemble(plan, brief, archetypes, $"custom-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}", _random, similar);
+            return CardForge.Assemble(plan, brief, archetypes, NextId(), _random, similar);
+        }
+
+        /// <summary>시각으로 만들되, 같은 순간에 만든 두 장이 같은 id를 갖지 않게 한다.</summary>
+        private static string NextId()
+        {
+            lock (IdLock)
+            {
+                _lastId = Math.Max(_lastId + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                return $"custom-{_lastId}";
+            }
         }
 
         /// <summary>한 번만 다시 묻고 둘 가운데 나은 것을 쓴다. 두 번째 답이 늘 더 좋지는 않다.</summary>

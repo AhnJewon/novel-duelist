@@ -78,6 +78,11 @@ namespace NovelDuelist.Data
         /// <summary>TIPO가 있는 서버. 비어 있으면 기본 주소를 쓴다.</summary>
         public string TipoUrl;
 
+        /// <summary>카드팩에서 그림을 그릴 등급. null이면 모두 그린다. 그림은 한 장씩 시간이 든다.</summary>
+        public List<string> PackArtRarities;
+
+        public bool DrawsInPack(string rarity) => PackArtRarities == null || PackArtRarities.Contains(rarity);
+
         [JsonIgnore]
         public LlmAccount Account
         {

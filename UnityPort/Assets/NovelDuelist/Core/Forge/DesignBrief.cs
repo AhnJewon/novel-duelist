@@ -28,6 +28,23 @@ namespace NovelDuelist.Core
         public string Name;
         public string EffectRequest;
         public ForgeFlavor Flavor = ForgeFlavor.None;
+
+        // ── 카드팩이 정하는 것 ───────────────────────────────────
+
+        /// <summary>참고만 하는 소재. 사람이 적은 컨셉이 아니라서 성향과 종족은 그대로 추첨한다.</summary>
+        public string Inspiration;
+
+        /// <summary>새 카드군이 어떤 카드군이어야 하는지 사람이 적은 글.</summary>
+        public string ArchetypeConcept;
+
+        /// <summary>어느 덱에나 넣는 카드인가. 카드군이 없을 때만 읽는다.</summary>
+        public bool IsStaple;
+
+        /// <summary>다음 카드로 진화할, 아직 덜 자란 카드인가.</summary>
+        public bool GrowsLater;
+
+        /// <summary>이 카드로 진화하는 앞 단계의 카드.</summary>
+        public ForgedCard EvolvesFrom;
     }
 
     public enum EffectRole { Free, Vanilla, Defensive, Utility, Offensive }
@@ -164,7 +181,7 @@ namespace NovelDuelist.Core
             bool hasEffectRequest = !string.IsNullOrWhiteSpace(request.EffectRequest) || PlanReview.NamesEffect(request.Concept, request.Flavor);
             brief.Wanted = PlanReview.EffectsNamedIn(request);
 
-            brief.Rarity = request.Rarity ?? RarityFor(request, Pick(random, ("common", 60), ("rare", 25), ("epic", 12), ("legendary", 3)));
+            brief.Rarity = request.Rarity ?? RarityFor(request, RollRarity(random, rareOrBetter: false));
             brief.Cost = RarityRules.Get(brief.Rarity).ClampCost(request.Cost ?? RollCost(brief.Rarity, request.Archetype, random));
             // 🐛 수정: 컨셉이 있어도 성향을 뽑아서, 갑옷을 고쳐 주는 대장장이가 적을 때리고 인형을 고치는 장인은 효과가 없었다.
             // 큰 모델은 컨셉에 맞는 효과를 스스로 고른다. 작은 모델은 맡기면 늘 피해만 골라서 성향을 뽑아 준다.
@@ -203,7 +220,11 @@ namespace NovelDuelist.Core
             return RarityRules.All[Math.Max(needed, RarityRules.Rank(rolled))].Key;
         }
 
-        private static int RollCost(string rarity, Archetype archetype, Random random)
+        internal static string RollRarity(Random random, bool rareOrBetter) => rareOrBetter
+            ? Pick(random, ("rare", 62), ("epic", 30), ("legendary", 8))
+            : Pick(random, ("common", 60), ("rare", 25), ("epic", 12), ("legendary", 3));
+
+        internal static int RollCost(string rarity, Archetype archetype, Random random)
         {
             var tilt = archetype == null ? null : DeckStyle.Of(archetype).CostTilt;
             return Pick(random, CostWeights.Take(RarityRules.Get(rarity).MaxCost)
@@ -224,10 +245,16 @@ namespace NovelDuelist.Core
 
         private void RollRace(bool hasConcept, Random random)
         {
+            if (Request.EvolvesFrom != null)
+            {
+                // 자라도 같은 존재다.
+                Race = Request.EvolvesFrom.Card.Races?.FirstOrDefault();
+                return;
+            }
             var own = Request.Archetype?.Races.Where(r => Races.Get(r) != null).ToList();
             if (own != null && own.Count > 0) Race = own[random.Next(own.Count)];
             // 컨셉에 "드래곤"이라고 적었는데 다른 종족이 뽑히면 안 된다.
-            else if (hasConcept) RaceIsOpen = true;
+            else if (hasConcept || !string.IsNullOrWhiteSpace(Request.ArchetypeConcept)) RaceIsOpen = true;
             else Race = Pick(random, Races.All.Select(r => (r.Key, (double)r.Weight)).Append((null, 6)).ToArray());
         }
 
@@ -242,7 +269,7 @@ namespace NovelDuelist.Core
             }
         }
 
-        private static T Pick<T>(Random random, params (T Value, double Weight)[] options)
+        internal static T Pick<T>(Random random, params (T Value, double Weight)[] options)
         {
             double roll = random.NextDouble() * options.Sum(o => o.Weight);
             foreach (var (value, weight) in options)

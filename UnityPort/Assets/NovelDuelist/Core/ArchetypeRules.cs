@@ -23,6 +23,10 @@ namespace NovelDuelist.Core
                 || (!string.IsNullOrEmpty(card.ThemeKeyword) && a.Keyword == card.ThemeKeyword));
         }
 
+        /// <summary>카드군이 쓰는 속성. 속성이 하나뿐인 카드군은 목록 없이 대표 속성만 적혀 있기도 하다.</summary>
+        internal static IReadOnlyList<string> ElementsOf(Archetype archetype) =>
+            archetype.Elements != null && archetype.Elements.Count > 0 ? archetype.Elements : new List<string> { archetype.Element };
+
         /// <summary>이 카드가 카드군의 연계에 기여하는가.</summary>
         public static bool Matches(Archetype archetype, Card card)
         {

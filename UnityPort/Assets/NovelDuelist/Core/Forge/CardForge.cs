@@ -43,7 +43,7 @@ namespace NovelDuelist.Core
             SetRaces(card, brief, result.Archetype);
             card.Skill = ShapeSkill(card, brief, result);
             card.DirectAttack = false;
-            // 짝이 될 카드를 함께 만들지 않으므로, 없는 카드를 가리키는 연결은 남기지 않는다.
+            // 없는 카드를 가리키는 연결은 남기지 않는다. 카드팩의 진화 짝은 둘 다 만든 뒤 CardPack이 잇는다.
             card.EvolvesTo = null;
             card.EvolveCondition = null;
             card.FusionMaterials = null;
@@ -197,8 +197,7 @@ namespace NovelDuelist.Core
         {
             var archetype = result.Archetype;
             if (archetype == null) return;
-            var allowed = archetype.Elements != null && archetype.Elements.Count > 0 ? archetype.Elements : new List<string> { archetype.Element };
-            allowed = allowed.Where(Elements.IsKnown).ToList();
+            var allowed = ArchetypeRules.ElementsOf(archetype).Where(Elements.IsKnown).ToList();
             if (allowed.Count == 0 || allowed.Contains(card.Element)) return;
             result.Notes.Add($"카드군이 쓰는 속성으로 바꿨습니다: {Elements.NameOf(card.Element)} → {Elements.NameOf(allowed[0])}");
             card.Element = allowed[0];
@@ -313,6 +312,8 @@ namespace NovelDuelist.Core
                 card.Name = CardNaming.Polish(planned, card.CardType, card.Element, archetype, random);
             }
             else card.Name = request.Name.Trim();
+            // 진화형은 덱에서 이름으로 찾는다. 이름이 같으면 자기 자신으로 진화한다.
+            if (card.Name == request.EvolvesFrom?.Card.Name) card.Name = CardNaming.Clip("각성한 " + card.Name);
             card.Title = CardNaming.Clip(card.Title);
             card.Skill.Name = card.Skill.IsVanilla ? null : CardNaming.Clip(card.Skill.Name) ?? card.Name;
         }

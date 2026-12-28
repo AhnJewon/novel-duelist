@@ -26,6 +26,18 @@ namespace NovelDuelist.Core
         public bool DeckReplaced;
     }
 
+    /// <summary>카드 한 장을 얻은 결과.</summary>
+    public enum Acquired
+    {
+        New,
+
+        /// <summary>이미 있는 카드라 매수가 늘었다.</summary>
+        Copy,
+
+        /// <summary>이미 가질 수 있는 만큼 가져서 얻지 못했다.</summary>
+        Full,
+    }
+
     /// <summary>보유 카드와 출전 덱 (원본 storage.js, card-copies.js, deck-builder.js).</summary>
     public sealed class CardCollection
     {
@@ -163,6 +175,32 @@ namespace NovelDuelist.Core
             result.DeckReplaced = deckUntouched && incoming.Count > 0 && !incoming.SequenceEqual(_starterDeck);
             _deck = result.DeckReplaced ? incoming : Playable(_deck);
             return result;
+        }
+
+        /// <summary>카드 한 장을 얻는다. 같은 카드군에 같은 이름이 이미 있으면 그 카드가 한 장 는다 (원본 card-copies.js).</summary>
+        /// <param name="archetype">카드의 카드군. 보관함에 없으면 함께 더한다.</param>
+        /// <param name="owned">보관함에 있는 카드. 이미 있던 카드면 넘긴 것과 다를 수 있다.</param>
+        public Acquired Acquire(Card card, Archetype archetype, out Card owned)
+        {
+            string theme = card.ThemeId ?? "";
+            owned = Find(card.Id) ?? Cards.FirstOrDefault(c => c.Name == card.Name && (c.ThemeId ?? "") == theme);
+            if (owned == null)
+            {
+                owned = card;
+                var archetypes = archetype == null || Archetypes.Any(a => a.Id == archetype.Id) ? new Archetype[0] : new[] { archetype };
+                Import(new[] { card }, archetypes, new string[0]);
+                return Acquired.New;
+            }
+            if (Owned(owned) >= MaxCopies) return Acquired.Full;
+            int copies = Owned(owned) + 1;
+            if (!IsImported(owned))
+            {
+                // 기본 카드의 원래 값은 건드리지 않는다.
+                owned = owned.Clone();
+                Import(new[] { owned }, new Archetype[0], new string[0]);
+            }
+            owned.Copies = copies;
+            return Acquired.Copy;
         }
 
         /// <summary>가져온 카드를 지운다. 기본 카드를 덮어쓴 것이면 원래 기본 카드로 돌아간다.</summary>
