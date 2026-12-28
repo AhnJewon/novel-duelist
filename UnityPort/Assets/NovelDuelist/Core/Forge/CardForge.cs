@@ -50,7 +50,10 @@ namespace NovelDuelist.Core
             NameCard(card, request, result.Archetype, random);
             card.Sex = card.IsUnit ? (BodySex.All.Contains(card.Sex) ? card.Sex : BodySex.Infer(card, plan.ArtSeeds)) : null;
 
+            if (brief.BodyIsSet) (card.Attack, card.Defense, card.Hp) = (brief.Body.Attack.Max, brief.Body.Defense.Max, brief.Body.Hp.Max);
             result.Card = KeepWanted(card, brief, result.Notes);
+            // AI가 고른 몸이 아니라서, 깎았다고 말할 것이 없다.
+            if (brief.BodyIsSet) result.Notes.RemoveAll(note => note.StartsWith(CardSettlement.BodyNote, StringComparison.Ordinal));
             return result;
         }
 

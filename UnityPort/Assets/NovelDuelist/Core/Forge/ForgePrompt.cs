@@ -38,37 +38,37 @@ namespace NovelDuelist.Core
                 "보는 자리. 예: wide shot, from below"),
         };
 
-        /// <summary>효과마다 AI가 채울 칸. 여기 없는 효과(진화, 융합)는 짝이 될 카드가 있어야 해서 권하지 않는다.</summary>
-        private static readonly Dictionary<string, Func<RarityRules, string>> EffectFields = new Dictionary<string, Func<RarityRules, string>>
+        /// <summary>효과마다 AI가 채울 칸. 여기 없는 효과(진화, 융합)는 짝이 될 카드가 있어야 해서 권하지 않는다. 수치는 효과 하나에 쓸 수 있는 힘 안에서 권한다.</summary>
+        private static readonly Dictionary<string, Func<RarityRules, double, string>> EffectFields = new Dictionary<string, Func<RarityRules, double, string>>
         {
-            ["damage"] = r => $"\"damage\": {r.Damage}  적에게 주는 피해",
-            ["shield"] = r => $"\"shield\": {r.Shield}  내 방어막",
-            ["heal"] = r => $"\"heal\": {r.Heal}  내 체력 회복",
-            ["statusEffect"] = r => "\"statusEffect\": {\"type\": 상태이상, \"duration\": 1~3, \"value\": 3~8}  적에게 거는 상태이상. 목록에 \"세기 없음\"이면 value를 뺀다",
-            ["drawCards"] = r => "\"drawCards\": 1~2  카드를 뽑는다",
-            ["manaGain"] = r => "\"manaGain\": 1~2  마나를 얻는다",
-            ["multiHit"] = r => "\"multiHit\": 2~3  피해를 여러 번 나눠 준다 (damage와 함께)",
-            ["critChance"] = r => "\"critChance\": 0.2~0.4  치명타 확률 (damage와 함께)",
-            ["directAttack"] = r => "\"directAttack\": true  전장을 무시하고 본체를 공격할 수 있다",
-            ["isAoeSpell"] = r => "\"targetScope\": \"all\"  효과가 전체에 닿는다",
-            ["lifestealPercent"] = r => "\"lifestealPercent\": 0.2~0.5  준 피해만큼 회복한다 (damage와 함께)",
-            ["pierceShield"] = r => "\"pierceShield\": true  방어막을 뚫는다 (damage와 함께)",
-            ["executeThreshold"] = r => "\"executeThreshold\": 0.2~0.3  체력이 이 비율 아래인 적에게 피해가 두 배 (damage와 함께)",
-            ["doubleCastNext"] = r => "\"doubleCastNext\": true  다음 카드의 효과가 두 번 발동한다",
-            ["destroy"] = r => "\"destroy\": 1  적 소환수를 파괴한다",
-            ["destroyStructure"] = r => "\"destroyStructure\": 1  적 건축물을 파괴한다",
-            ["disableStructure"] = r => "\"disableStructure\": 1  적 건축물을 멈춘다",
-            ["transform"] = r => "\"transform\": 1  적 소환수를 양으로 바꾼다",
-            ["elementShift"] = r => "\"elementShift\": 1, \"elementShiftTo\": 속성  내 카드의 속성을 바꾼다",
-            ["searchDeck"] = r => "\"searchDeck\": 1  덱에서 카드를 가져온다",
-            ["discardCard"] = r => "\"discardCard\": true  상대 손패를 버리게 한다",
-            ["summonToken"] = r => "\"summonToken\": 1~2  토큰을 소환한다",
-            ["damageReduction"] = r => "\"damageReduction\": 10~40, \"reductionTurns\": 1~3  받는 피해가 이 퍼센트만큼 준다",
-            ["thornsPercent"] = r => "\"thornsPercent\": 0.1~0.3  받은 피해를 되돌려준다",
-            ["maxHpGain"] = r => "\"maxHpGain\": 3~10  최대 체력이 는다",
-            ["attackDown"] = r => $"\"attackDown\": 1~{r.Buff.Max * 3}  적 공격력을 깎는다",
-            ["silence"] = r => "\"silence\": true  적 소환수의 효과를 없앤다",
-            ["invulnerableTurns"] = r => "\"invulnerableTurns\": 1  이 턴 수만큼 피해를 받지 않는다",
+            ["damage"] = (r, power) => $"\"damage\": {Within(r.Damage, power * 10)}  적에게 주는 피해",
+            ["shield"] = (r, power) => $"\"shield\": {Within(r.Shield, power * 8)}  내 방어막",
+            ["heal"] = (r, power) => $"\"heal\": {Within(r.Heal, power * 8)}  내 체력 회복",
+            ["statusEffect"] = (r, power) => "\"statusEffect\": {\"type\": 상태이상, \"duration\": 1~3, \"value\": 3~8}  적에게 거는 상태이상. 목록에 \"세기 없음\"이면 value를 뺀다",
+            ["drawCards"] = (r, power) => $"\"drawCards\": {(power < 2.7 ? "1" : "1~2")}  카드를 뽑는다",
+            ["manaGain"] = (r, power) => $"\"manaGain\": {(power < 2.7 ? "1" : "1~2")}  마나를 얻는다",
+            ["multiHit"] = (r, power) => "\"multiHit\": 2~3  피해를 여러 번 나눠 준다 (damage와 함께)",
+            ["critChance"] = (r, power) => "\"critChance\": 0.2~0.4  치명타 확률 (damage와 함께)",
+            ["directAttack"] = (r, power) => "\"directAttack\": true  전장을 무시하고 본체를 공격할 수 있다",
+            ["isAoeSpell"] = (r, power) => "\"targetScope\": \"all\"  효과가 전체에 닿는다",
+            ["lifestealPercent"] = (r, power) => "\"lifestealPercent\": 0.2~0.5  준 피해만큼 회복한다 (damage와 함께)",
+            ["pierceShield"] = (r, power) => "\"pierceShield\": true  방어막을 뚫는다 (damage와 함께)",
+            ["executeThreshold"] = (r, power) => "\"executeThreshold\": 0.2~0.3  체력이 이 비율 아래인 적에게 피해가 두 배 (damage와 함께)",
+            ["doubleCastNext"] = (r, power) => "\"doubleCastNext\": true  다음 카드의 효과가 두 번 발동한다",
+            ["destroy"] = (r, power) => "\"destroy\": 1  적 소환수를 파괴한다",
+            ["destroyStructure"] = (r, power) => "\"destroyStructure\": 1  적 건축물을 파괴한다",
+            ["disableStructure"] = (r, power) => "\"disableStructure\": 1  적 건축물을 멈춘다",
+            ["transform"] = (r, power) => "\"transform\": 1  적 소환수를 양으로 바꾼다",
+            ["elementShift"] = (r, power) => "\"elementShift\": 1, \"elementShiftTo\": 속성  내 카드의 속성을 바꾼다",
+            ["searchDeck"] = (r, power) => "\"searchDeck\": 1  덱에서 카드를 가져온다",
+            ["discardCard"] = (r, power) => "\"discardCard\": true  상대 손패를 버리게 한다",
+            ["summonToken"] = (r, power) => $"\"summonToken\": {(power < 6 ? "1" : "1~2")}  토큰을 소환한다",
+            ["damageReduction"] = (r, power) => "\"damageReduction\": 10~40, \"reductionTurns\": 1~3  받는 피해가 이 퍼센트만큼 준다",
+            ["thornsPercent"] = (r, power) => "\"thornsPercent\": 0.1~0.3  받은 피해를 되돌려준다",
+            ["maxHpGain"] = (r, power) => "\"maxHpGain\": 3~10  최대 체력이 는다",
+            ["attackDown"] = (r, power) => $"\"attackDown\": 1~{r.Buff.Max * 3}  적 공격력을 깎는다",
+            ["silence"] = (r, power) => "\"silence\": true  적 소환수의 효과를 없앤다",
+            ["invulnerableTurns"] = (r, power) => "\"invulnerableTurns\": 1  이 턴 수만큼 피해를 받지 않는다",
         };
 
         public static string System(DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)
@@ -106,13 +106,19 @@ namespace NovelDuelist.Core
             "\n\n방금 만든 카드에 문제가 있다. 같은 컨셉을 지키면서 아래만 고쳐 JSON을 다시 출력하라.\n"
             + string.Join("\n", problems.Select((p, i) => $"{i + 1}. {p}"));
 
+        private static IntRange Within(IntRange range, double most) => new IntRange(range.Min, range.Clamp((int)Math.Min(range.Max, most)));
+
+        /// <summary>AI가 능력치를 고르는 카드인가. 주문과 함정은 몸이 없고, 낮은 마나의 몸은 게임이 정한다.</summary>
+        private static bool HasStats(DesignBrief brief) =>
+            brief.CardType == CardTypes.Structure || (brief.CardType == CardTypes.Unit && !brief.BodyIsSet);
+
         private static void AppendStats(StringBuilder text, DesignBrief brief)
         {
             var (attack, defense, hp) = brief.Body;
+            if (!HasStats(brief)) return;
             text.AppendLine().AppendLine("# 능력치");
             if (brief.CardType == CardTypes.Unit) text.AppendLine($"attack {attack}, defense {defense}, hp {hp}");
-            else if (brief.CardType == CardTypes.Structure) text.AppendLine($"attack 0, defense {defense}, hp {hp}");
-            else text.AppendLine("attack, defense, hp는 모두 0이다.");
+            else text.AppendLine($"attack 0, defense {defense}, hp {hp}");
         }
 
         private static void AppendEffects(StringBuilder text, DesignBrief brief)
@@ -126,7 +132,8 @@ namespace NovelDuelist.Core
             text.AppendLine().AppendLine("# skill에 쓸 수 있는 효과");
             if (isStructure) AppendPassives(text, rules, rank);
             text.AppendLine(isStructure ? "아래는 건립할 때 한 번 일어나는 효과다. 없어도 된다." : "컨셉에 맞는 것만 골라 쓰고, 나머지 칸은 적지 않는다.");
-            foreach (var effect in usable) text.AppendLine("- " + EffectFields[effect.Key](rules));
+            foreach (var effect in usable)
+                text.AppendLine("- " + EffectFields[effect.Key](rules, brief.Wanted.Contains(effect.Key) ? double.MaxValue : brief.PowerForEffect));
             if (usable.Any(e => e.Key == "statusEffect"))
                 text.AppendLine("상태이상: " + string.Join(", ", StatusCatalog.Castable
                     // 이로운 순환은 산 몸이 품어야 해서 소환수만 쓴다.
@@ -248,7 +255,7 @@ namespace NovelDuelist.Core
                 text.AppendLine("  \"archetype\": {\"name\": \"카드군 이름\", \"keywords\": [], \"elements\": [], \"concept\": \"\", "
                     + "\"combos\": [{\"action\": \"\", \"trigger\": \"\", \"scaling\": \"\"}], \"statuses\": []},"
                     + (asksSame ? " \"sameAs\": \"카드군 id 또는 null\"," : ""));
-            text.AppendLine("  \"attack\": 0, \"defense\": 0, \"hp\": 0,");
+            if (HasStats(brief)) text.AppendLine("  \"attack\": 0, \"defense\": 0, \"hp\": 0,");
             string activated = brief.HasActivated
                 ? ", \"activated\": {\"name\": \"기동 효과 이름\", \"activationCost\": \"none|discardHand|sacrificeMinion|payHp\", \"효과 칸\": 수치}" : "";
             text.AppendLine(brief.Role == EffectRole.Vanilla

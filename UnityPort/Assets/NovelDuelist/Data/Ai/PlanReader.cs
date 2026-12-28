@@ -20,6 +20,8 @@ namespace NovelDuelist.Data
         /// <summary>카드군 연계의 이름을 효과 칸에 적는 일이 있다. 뜻이 같으므로 제 칸으로 옮긴다.</summary>
         private static readonly (string Wrong, string Right)[] ComboNames = { ("draw", "drawCards"), ("manaCharge", "manaGain") };
 
+        private static readonly string[] PassiveFields = { "aura", "manaPerTurn", "endTurnShield", "endTurnAoeShield", "endTurnAoeHeal" };
+
         /// <returns>카드를 읽을 수 없으면 null.</returns>
         public static CardPlan Read(string answer)
         {
@@ -60,6 +62,13 @@ namespace NovelDuelist.Data
                         if (json[field.Name] == null) json[field.Name] = field.Value;
             foreach (var (wrong, right) in ComboNames)
                 if (json[right] == null && json[wrong] != null) json[right] = json[wrong];
+            // 🐛 수정: 지속 효과 둘 가운데 하나를 passiveEffect 밖에 적으면, 아무 말 없이 사라졌다.
+            foreach (string key in PassiveFields.Where(key => json[key] != null))
+            {
+                var passive = json["passiveEffect"] as JObject;
+                if (passive == null) json["passiveEffect"] = passive = new JObject();
+                if (passive[key] == null) passive[key] = json[key];
+            }
             if (json["statusEffect"] is JValue name && name.Type == JTokenType.String) json["statusEffect"] = new JObject { ["type"] = name };
             var activated = json["activated"] as JObject;
             json.Remove("activated");

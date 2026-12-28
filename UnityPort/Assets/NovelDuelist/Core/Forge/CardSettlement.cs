@@ -11,6 +11,7 @@ namespace NovelDuelist.Core
     public static class CardSettlement
     {
         private const int MaxFlavorLength = 40;
+        internal const string BodyNote = "능력치를 등급과 마나에 맞췄습니다";
 
         internal static readonly IntRange StructureDefense = new IntRange(4, 18);
         internal static readonly IntRange StructureHp = new IntRange(16, 42);
@@ -61,7 +62,7 @@ namespace NovelDuelist.Core
         {
             if (plan.Cost != card.Cost) notes.Add($"마나를 맞췄습니다: {plan.Cost} → {card.Cost}");
             string plannedBody = Body(plan), body = Body(card);
-            if (plannedBody != body) notes.Add($"능력치를 등급과 마나에 맞췄습니다: {plannedBody} → {body}");
+            if (plannedBody != body) notes.Add($"{BodyNote}: {plannedBody} → {body}");
             if (plan.Skill == null) return;
 
             foreach (var effect in EffectCatalog.AbilitiesIn(card.Skill).Where(e => e.Read != null && e.IsOn(plan.Skill)))

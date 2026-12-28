@@ -74,6 +74,9 @@ namespace NovelDuelist.Core
         /// <summary>이 등급과 마나에서 효과를 몇 개까지 담을 수 있는가.</summary>
         internal int MaxEffects => Math.Max(1, Math.Min(3, (int)(EffectRoom / PowerPerEffect)));
 
+        /// <summary>효과 하나에 쓸 수 있는 힘.</summary>
+        internal double PowerForEffect => EffectRoom / MaxEffects;
+
         /// <summary>몸을 가장 작게 잡았을 때 효과에 쓸 수 있는 힘.</summary>
         internal double EffectRoom => Math.Max(0, Allowance - PowerBudget.StatPower(BodyUpto(0)));
 
@@ -85,11 +88,26 @@ namespace NovelDuelist.Core
         {
             get
             {
+                double share = BodyShare;
+                var (attack, defense, hp) = FullBody;
+                return (attack.Upto(share), defense.Upto(share), hp.Upto(share));
+            }
+        }
+
+        /// <summary>
+        /// 마나가 낮아 고를 폭이 거의 없으면 몸은 게임이 정한다.
+        /// 🐛 수정: 등급의 가장 작은 몸도 담기지 않는 마나에서 그 수치를 권해 놓고, 지킨 AI의 카드를 다시 깎았다.
+        /// </summary>
+        internal bool BodyIsSet => CardType == CardTypes.Unit && BodyShare < 0.5;
+
+        private double BodyShare
+        {
+            get
+            {
                 double left = Allowance - (Role == EffectRole.Vanilla ? 0 : MaxEffects * PowerPerEffect);
                 double share = 1;
                 while (share > 0 && PowerBudget.StatPower(BodyUpto(share)) > left) share -= 0.1;
-                var (attack, defense, hp) = FullBody;
-                return (attack.Upto(Math.Max(0, share)), defense.Upto(Math.Max(0, share)), hp.Upto(Math.Max(0, share)));
+                return Math.Max(0, share);
             }
         }
 
@@ -157,7 +175,8 @@ namespace NovelDuelist.Core
             // 🐛 수정: 컨셉이 "첫 제자" 한 명인데 두 명이 뽑혀 그대로 그려졌다.
             brief.SubjectsAreOpen = request.CardType != CardTypes.Structure && (hasConcept || (largeModel && request.CardType == CardTypes.Unit));
             brief.Subjects = brief.SubjectsAreOpen && request.CardType == CardTypes.Unit ? 1 : RollSubjects(request.CardType, random);
-            brief.HasActivated = largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
+            // 컨셉에 적은 효과를 담기도 빠듯하면 기동은 정산에서 빠진다. 지킬 수 없는 것을 시키지 않는다.
+            brief.HasActivated = (brief.Wanted.Count == 0 || brief.MaxEffects > 1) && largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
                 && (request.CardType == CardTypes.Unit || request.CardType == CardTypes.Structure);
             var shapes = CardNaming.For(request.CardType).Samples;
             brief.NameShape = shapes[random.Next(shapes.Length)];

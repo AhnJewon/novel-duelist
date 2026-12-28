@@ -333,6 +333,31 @@ namespace NovelDuelist.Tests
                 }
         }
 
+        /// <summary>낮은 마나에서는 등급의 가장 작은 몸도 담기지 않는다. 그 수치를 권해 놓고 깎았다고 말하지 않는다.</summary>
+        [Test]
+        public void Body_the_ai_did_not_choose_is_not_reported_as_changed()
+        {
+            var request = new ForgeRequest { Rarity = "rare", Cost = 1, Concept = "점성술사" };
+            string prompt = ForgePrompt.System(DesignBrief.Roll(request, true, new Random(1)), NoArchetypes, true);
+            StringAssert.DoesNotContain("attack\"", prompt);
+            StringAssert.Contains("\"shield\": 10  ", prompt);
+            var plan = new CardPlan { Card = new Card { Name = "점성술사", Element = "holy", Skill = new Skill { Shield = 10 } } };
+            var forged = Assembled(plan, request);
+            Assert.Greater(forged.Card.Attack, 1);
+            CollectionAssert.IsEmpty(forged.Notes);
+
+            request.Cost = 5;
+            request.Rarity = "common";
+            StringAssert.Contains("\"attack\": 0", ForgePrompt.System(DesignBrief.Roll(request, true, new Random(1)), NoArchetypes, true));
+        }
+
+        [Test]
+        public void Passive_written_next_to_the_wrapper_is_read()
+        {
+            var passive = Read("{\"name\":\"해시계\",\"skill\":{\"passiveEffect\":{\"aura\":{\"scope\":\"all\",\"attackBonus\":2}},\"manaPerTurn\":1}}").Card.Skill.PassiveEffect;
+            Assert.AreEqual((1, 2), (passive.ManaPerTurn, passive.Aura.AttackBonus));
+        }
+
         [Test]
         public void Stun_has_no_strength()
         {
