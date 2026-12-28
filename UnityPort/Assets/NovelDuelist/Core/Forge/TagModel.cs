@@ -96,7 +96,8 @@ namespace NovelDuelist.Core
                     continue;
                 }
                 // 막은 이름을 부정 프롬프트로 보내지 않는다. 캐릭터만이 아니라 그 작품의 그림체까지 밀려난다.
-                if ((tag.Contains("(") || names.Contains(tag)) && !Mentions(context, tag)) continue;
+                // (sky)는 작품이 아니라 별의 뜻을 가르는 말이다.
+                if (((tag.Contains("(") && !tag.EndsWith("(sky)", StringComparison.Ordinal)) || names.Contains(tag)) && !Mentions(context, tag)) continue;
                 if (Contradicts(scene, context, tag)) continue;
                 var family = OnlyOne.FirstOrDefault(f => f.IsMatch(tag));
                 if (family != null && !taken.Add(family)) continue;
@@ -197,15 +198,15 @@ namespace NovelDuelist.Core
 
         private static bool Mentions(string context, string tag) =>
             // 🐛 수정: 글자로만 견주어서, 장면의 sailors가 sailor로 시작하는 작품의 태그를 들여보냈다.
-            // robes와 robe, starry와 star는 같은 것이다. 이 두 꼬리만 받아 준다.
-            Regex.Split(tag, @"[\s()]+").Any(word => word.Length >= 3 && Regex.IsMatch(context, $@"(^|[^a-z0-9]){Regex.Escape(word)}(?:s|ry)?([^a-z0-9]|$)"));
+            Regex.Split(tag, @"[\s()]+").Any(word => word.Length >= 3 && Regex.IsMatch(context, $@"(^|[^a-z0-9]){Regex.Escape(word)}([^a-z0-9]|$)"));
 
         /// <summary>장소를 지우는 단색 배경이거나, 장면에 나온 물건·인물·시간대·환경과 모순되는 태그인가.</summary>
         private static bool Contradicts(string scene, string context, string tag)
         {
             if (tag == "no humans" || tag.EndsWith(" background", StringComparison.Ordinal)) return true;
             var colored = ColoredThing.Match(tag);
-            if (colored.Success && Mentions(scene, colored.Groups[1].Value)) return true;
+            // 옷은 robes로도 robe로도 적는다. 작품 이름을 막는 쪽에서는 이렇게 느슨하게 보면 안 된다.
+            if (colored.Success && (Mentions(scene, colored.Groups[1].Value) || Mentions(scene, colored.Groups[1].Value + "s"))) return true;
 
             if (ContradictsPeople(scene, tag)) return true;
             if (ContradictsAnatomy(context, tag)) return true;
