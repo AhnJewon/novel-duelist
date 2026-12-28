@@ -697,6 +697,39 @@ namespace NovelDuelist.Tests
             CollectionAssert.AreEqual(new[] { "ice crack" }, spell);
         }
 
+        [TestCase("sundial, scenery, no humans", "사막의 해시계", "glowing eye, glowing mouth, giant monster, sun", "sun")]
+        [TestCase("sunken cathedral, coral reefs, no humans", "종이 울린다", "no mouth, white eyes, animal, ocean, sky", "ocean")]
+        [TestCase("deep ocean floor, solo, no humans", "바다 밑", "sunlight, glowing eyes, bubble", "glowing eyes, bubble")]
+        [TestCase("multiple characters, forge, anvil", "갑옷을 고친다", "monster, hammer, spear", "hammer, spear")]
+        [TestCase("multiple characters, dungeon", "보물상자인 척하는 괴물", "monster, sword", "monster, sword")]
+        [TestCase("1boy, solo, human, rusted longsword", "늙은 기사", "spear, polearm, sword, armor", "sword, armor")]
+        [TestCase("1girl, solo, starry flowing robes", "점성술사", "armor, shoulder armor, robe", "robe")]
+        [TestCase("1boy, solo, human, clockwork atelier, mechanical parts", "태엽 인형을 고치는 장인", "mechanical arms, mechanical hands, gloves", "gloves")]
+        [TestCase("1girl, solo, mechanical parts, joints", "태엽 인형", "mechanical arms", "mechanical arms")]
+        [TestCase("library, floating islands", "", "starry sky, tree", "starry sky, tree")]
+        public void Tag_answers_fit_who_and_what_the_scene_holds(string scenery, string concept, string answer, string kept) =>
+            Assert.AreEqual(kept, string.Join(", ", TagModel.Clean(answer, ArtPrompt.Tags(scenery), concept, out _)));
+
+        [TestCase("adult male warrior, spear of light", "1boy")]
+        [TestCase("female knight", "1girl")]
+        [TestCase("a man facing a woman", null)]
+        [TestCase("holy knight", null)]
+        public void Person_in_a_spell_scene_follows_the_description(string seeds, string person)
+        {
+            var forged = new ForgedCard { Card = new Card { CardType = CardTypes.Spell, Element = "holy" }, Subjects = 1, ArtSeeds = seeds };
+            var tags = ArtPrompt.Scenery(forged, new ForgeFlavor(), new Random(1));
+            Assert.AreEqual(person, tags.FirstOrDefault(t => t == "1boy" || t == "1girl"));
+        }
+
+        [Test]
+        public void Status_written_under_its_own_name_is_read()
+        {
+            var skill = PlanReader.Read("{\"name\":\"인형\",\"skill\":{\"stun\":{\"type\":\"stun\",\"duration\":1},"
+                + "\"activated\":{\"burn\":{\"value\":4,\"duration\":2}}}}").Card.Skill;
+            Assert.AreEqual(("stun", 1), (skill.StatusEffect.Type, skill.StatusEffect.Duration));
+            Assert.AreEqual(("burn", 2), (skill.Activated.StatusEffect.Type, skill.Activated.StatusEffect.Duration));
+        }
+
         [Test]
         public void Prompt_guides_danbooru_pose_and_korean_name_shape()
         {
@@ -713,7 +746,7 @@ namespace NovelDuelist.Tests
                 StringAssert.Contains("full body shot 대신", prompt);
                 if (brief.NameShape.Shape != "소유격")
                 {
-                    StringAssert.Contains("조사 \"의\" 없이 짓는다", prompt);
+                    StringAssert.Contains("조사 \"의\"만 피하고", prompt);
                     StringAssert.DoesNotContain("이름의 모양과 인물 수는 권장이다", prompt);
                 }
             }

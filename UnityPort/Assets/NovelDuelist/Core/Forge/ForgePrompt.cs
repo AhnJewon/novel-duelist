@@ -79,7 +79,7 @@ namespace NovelDuelist.Core
             text.AppendLine().AppendLine("# 카드 종류").AppendLine($"이 카드는 {TypeRules[brief.CardType]}");
             AppendStats(text, brief);
             AppendEffects(text, brief);
-            string shapeNote = brief.NameShape.Shape == "소유격" ? "" : "(조사 \"의\" 없이 짓는다)";
+            string shapeNote = brief.NameShape.Shape == "소유격" ? "" : "(조사 \"의\"만 피하고 다른 조사는 살린다)";
             text.AppendLine().AppendLine("# 이름").AppendLine(CardNaming.For(brief.CardType).Guide)
                 .AppendLine($"{CardNaming.MaxLength}자 안에서 짓는다. 이번 이름의 모양은 {brief.NameShape.Shape}이다{shapeNote}. 예: {brief.NameShape.Example}");
             AppendArt(text, brief);

@@ -128,7 +128,7 @@ namespace NovelDuelist.Core
             var pose = Phrases(forged.ArtPose).Select(p => NormalizePose(p, card.CardType)).ToList();
             if (place.Count == 0 && !card.IsStructure) place = Some(scene.Places, 1, random).ToList();
             if (pose.Count == 0) pose = Some(composition, 2, random).Concat(Some(action, 1, random)).ToList();
-            var baseTags = People(card, forged.Subjects)
+            var baseTags = People(card, forged.Subjects, $"{forged.ArtSeeds}, {forged.ArtPose}")
                 .Concat((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).SelectMany(flavor.ArtTagsOf))
                 // 앞에 적을수록 크게 나온다. 장소를 생김새 뒤에 두면 등대가 점처럼 작아진다.
                 .Concat(place).Concat(pose).Concat(Phrases(forged.ArtSeeds))
@@ -191,6 +191,9 @@ namespace NovelDuelist.Core
             return Some(filtered.Length > 0 ? filtered : scene.Lighting, 1, random);
         }
 
+        private static readonly Regex FemaleHint = WordsRegex("female|woman|girl|lady|queen|princess|priestess|witch|sorceress");
+        private static readonly Regex MaleHint = WordsRegex("male|man|boy|king|prince|wizard");
+
         private static Regex WordsRegex(string pattern) => new Regex($@"\b(?:{pattern})\b", RegexOptions.IgnoreCase);
 
         /// <param name="style">그림체를 정하는 태그. 작가 한 명이거나 화풍 한 묶음이다. 둘을 섞으면 그림이 뭉개진다.</param>
@@ -209,12 +212,18 @@ namespace NovelDuelist.Core
             string.Join(", ", Tags(Negative).Concat(flavor.Negative ?? new List<string>()).Concat(unwanted ?? new string[0]).Distinct());
 
         /// <summary>인물 수와 성별. 소환수는 저장된 몸을 따르고, 장면은 누가 나오는지 AI의 묘사에 맡긴다.</summary>
-        private static IEnumerable<string> People(Card card, int subjects)
+        private static IEnumerable<string> People(Card card, int subjects, string described)
         {
             if (card.IsStructure) return new[] { "scenery", "no humans" };
             if (subjects <= 0) return new[] { "no humans" };
             // 주문과 함정은 한 명을 적어도 그 상대가 함께 나오는 일이 많아 solo라고 못 박지 않는다.
-            if (!card.IsUnit) return subjects == 1 ? new string[0] : new[] { "multiple characters" };
+            if (!card.IsUnit)
+            {
+                if (subjects > 1) return new[] { "multiple characters" };
+                // 🐛 수정: AI가 남자 전사라고 적었는데도 인물 태그가 없어, 누가 그려질지 태그 모델의 답에 달려 있었다.
+                bool isFemale = FemaleHint.IsMatch(described), isMale = MaleHint.IsMatch(described);
+                return isFemale == isMale ? new string[0] : new[] { isFemale ? "1girl" : "1boy" };
+            }
             if (card.Sex == BodySex.None) return subjects == 1 ? new[] { "no humans", "solo" } : new[] { "no humans" };
             string person = card.Sex == BodySex.Male ? "boy" : "girl";
             return subjects == 1 ? new[] { "1" + person, "solo" } : new[] { $"{subjects}{person}s" };

@@ -69,6 +69,13 @@ namespace NovelDuelist.Data
                 if (passive == null) json["passiveEffect"] = passive = new JObject();
                 if (passive[key] == null) passive[key] = json[key];
             }
+            // 🐛 수정: 상태이상을 "stun": { "duration": 1 }처럼 제 이름의 칸에 적으면 효과가 없는 카드로 읽혀 처음부터 다시 물었다.
+            var named = StatusCatalog.All.FirstOrDefault(s => json[s.Type] is JObject);
+            if (named != null && json["statusEffect"] == null)
+            {
+                json["statusEffect"] = json[named.Type];
+                json["statusEffect"]["type"] = named.Type;
+            }
             if (json["statusEffect"] is JValue name && name.Type == JTokenType.String) json["statusEffect"] = new JObject { ["type"] = name };
             var activated = json["activated"] as JObject;
             json.Remove("activated");
