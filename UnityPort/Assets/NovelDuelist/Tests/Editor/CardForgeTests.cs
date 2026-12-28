@@ -518,6 +518,70 @@ namespace NovelDuelist.Tests
             Assert.AreEqual(1, card.Skill.Destroy);
         }
 
+        // ── 밸런스 ───────────────────────────────────────────────
+
+        /// <summary>효과에 몸을 내주더라도 진화하기 전보다 약해지지 않는다. 대전에 들고 갈 때 다시 정산해도 그대로여야 한다.</summary>
+        [Test]
+        public void Evolved_body_never_shrinks()
+        {
+            var heavy = new Skill { Damage = 28, Shield = 26, Heal = 26, DrawCards = 3, Activated = new Skill { Name = "가", Damage = 28 } };
+            foreach (var rarity in RarityRules.All)
+                for (int cost = 1; cost <= 3; cost++)
+                    for (int seed = 0; seed < 20; seed++)
+                    {
+                        var before = CardForge.Assemble(new CardPlan { Card = new Card { Name = "새끼", Attack = 99, Defense = 99, Hp = 99, Skill = new Skill() } },
+                            DesignBrief.Roll(new ForgeRequest { Rarity = rarity.Key, Cost = cost }, true, new Random(seed)), NoArchetypes, "a", new Random(seed));
+                        var request = new ForgeRequest { Rarity = rarity.Key, Cost = cost + 1, EvolvesFrom = before };
+                        var plan = new CardPlan { Card = new Card { Name = "어미", Attack = 1, Defense = 0, Hp = 4, Skill = heavy.Clone() } };
+                        var after = CardForge.Assemble(plan, DesignBrief.Roll(request, true, new Random(seed)), NoArchetypes, "b", new Random(seed)).Card;
+                        foreach (var card in new[] { after, CardSettlement.Settle(after, costLocked: true) })
+                        {
+                            Assert.GreaterOrEqual(card.Attack, before.Card.Attack);
+                            Assert.GreaterOrEqual(card.Defense, before.Card.Defense);
+                            Assert.GreaterOrEqual(card.Hp, before.Card.Hp);
+                        }
+                    }
+        }
+
+        /// <summary>실제 팩에서 5마나 에픽 함정이 22씩 3연타로 66 피해를 주었다.</summary>
+        [Test]
+        public void Many_hits_do_not_multiply_past_the_cap()
+        {
+            foreach (string type in new[] { CardTypes.Spell, CardTypes.Trap })
+                foreach (var rarity in RarityRules.All.Skip(1))
+                    for (int cost = 1; cost <= rarity.MaxCost; cost++)
+                    {
+                        var plan = new CardPlan { Card = new Card { Name = "창", Skill = new Skill { Damage = 22, MultiHit = 3 } } };
+                        var skill = Assembled(plan, new ForgeRequest { CardType = type, Rarity = rarity.Key, Cost = cost, EffectRequest = "연타 피해" }).Card.Skill;
+                        Assert.LessOrEqual(skill.Damage * Math.Max(1, skill.MultiHit), CardForge.BurstCap(rarity.Key, cost), $"{type} {rarity.Key} {cost}");
+                    }
+        }
+
+        [TestCase("foeAttacks", "field")]
+        [TestCase("foePlaysUnit", "body")]
+        public void Trap_says_whom_it_hits(string trigger, string target)
+        {
+            var request = new ForgeRequest { CardType = CardTypes.Trap, Rarity = "rare", Cost = 3, EffectRequest = "피해" };
+            int seed = Enumerable.Range(0, 1000).First(s => DesignBrief.Roll(request, true, new Random(s)).TrapTrigger == trigger);
+            var plan = new CardPlan { Card = new Card { Name = "덫", Skill = new Skill { Damage = 14 } } };
+            var card = CardForge.Assemble(plan, DesignBrief.Roll(request, true, new Random(seed)), NoArchetypes, "a", new Random(1)).Card;
+            Assert.AreEqual(target, card.Skill.DamageTarget);
+        }
+
+        /// <summary>남는 예산은 효과를 키우는 데 쓴다. 다만 사람이 적은 수치는 그대로 둔다.</summary>
+        [Test]
+        public void Expensive_cards_do_not_waste_their_mana()
+        {
+            Skill Forged(string type, string concept, Skill skill) => Assembled(new CardPlan { Card = new Card { Name = "가", Skill = skill } },
+                new ForgeRequest { CardType = type, Rarity = "common", Cost = 5, Concept = concept }).Card.Skill;
+            Skill Flag() => new Skill { PassiveEffect = new PassiveEffect { Aura = new Aura { Scope = "all", AttackBonus = 1 } } };
+
+            var common = RarityRules.Get("common");
+            Assert.Greater(Forged(CardTypes.Structure, "군기", Flag()).PassiveEffect.Aura.AttackBonus, common.Buff.Max);
+            Assert.AreEqual(1, Forged(CardTypes.Structure, "공격력을 1 올리는 군기", Flag()).PassiveEffect.Aura.AttackBonus);
+            Assert.AreEqual(common.Shield.Max, Forged(CardTypes.Spell, "방어막", new Skill { Shield = common.Shield.Min }).Shield);
+        }
+
         // ── 태그 모델의 답 ───────────────────────────────────────
 
         [Test]

@@ -137,9 +137,20 @@ namespace NovelDuelist.Core
             get
             {
                 var rules = RarityRules.Get(Rarity);
-                return CardType == CardTypes.Unit ? (rules.Attack, rules.Defense, rules.Hp)
+                return CardType == CardTypes.Unit
+                    ? (NotBelow(rules.Attack, c => c.Attack), NotBelow(rules.Defense, c => c.Defense), NotBelow(rules.Hp, c => c.Hp))
                     : CardType == CardTypes.Structure ? (default, CardSettlement.StructureDefense, CardSettlement.StructureHp) : default;
             }
+        }
+
+        /// <summary>
+        /// 진화형의 몸은 진화하기 전의 몸에서 시작한다.
+        /// 🐛 수정: 등급과 마나만 높이면 자라는 줄 알았는데, 효과에 몸을 내주어서 열에 셋은 진화하면 약해졌다.
+        /// </summary>
+        private IntRange NotBelow(IntRange range, Func<Card, int> stat)
+        {
+            int before = Request.EvolvesFrom == null ? 0 : stat(Request.EvolvesFrom.Card);
+            return new IntRange(Math.Max(range.Min, before), Math.Max(range.Max, before));
         }
 
         private Card BodyUpto(double share)
@@ -168,10 +179,14 @@ namespace NovelDuelist.Core
 
         private static readonly (string, double)[] TrapWeights =
         {
-            ("foePlaysUnit", 18), ("foePlaysSpell", 14), ("foePlaysStructure", 7), ("foeTrapActivates", 5), ("foePlaysElement", 12),
+            ("foePlaysUnit", 18), ("foePlaysSpell", 14), ("foePlaysStructure", 3), ("foeTrapActivates", 3), ("foePlaysElement", 12),
             ("foePlaysKeyword", 8), ("foeAttacks", 15), ("selfLowHp", 8), ("foeShielded", 5),
         };
-        private static readonly string[] TrapKeywords = { "pierceShield", "doubleCastNext", "statusEffect", "multiHit", "drawCards", "directAttack" };
+
+        /// <summary>
+        /// 🐛 수정: 원본은 관통, 더블캐스트, 연타처럼 드문 효과를 기다리게 해서, 함정이 한 판 내내 터지지 않고 자리만 차지했다.
+        /// </summary>
+        private static readonly string[] TrapKeywords = { "damage", "shield", "heal", "statusEffect" };
 
         public static DesignBrief Roll(ForgeRequest request, bool largeModel, Random random)
         {
@@ -192,8 +207,8 @@ namespace NovelDuelist.Core
             // 🐛 수정: 컨셉이 "첫 제자" 한 명인데 두 명이 뽑혀 그대로 그려졌다.
             brief.SubjectsAreOpen = request.CardType != CardTypes.Structure && (hasConcept || (largeModel && request.CardType == CardTypes.Unit));
             brief.Subjects = brief.SubjectsAreOpen && request.CardType == CardTypes.Unit ? 1 : RollSubjects(request.CardType, random);
-            // 컨셉에 적은 효과를 담기도 빠듯하면 기동은 정산에서 빠진다. 지킬 수 없는 것을 시키지 않는다.
-            brief.HasActivated = (brief.Wanted.Count == 0 || brief.MaxEffects > 1) && largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
+            // 컨셉에 적은 효과나 진화하기 전의 몸을 담기도 빠듯하면 기동은 정산에서 빠진다. 지킬 수 없는 것을 시키지 않는다.
+            brief.HasActivated = (brief.Wanted.Count == 0 && request.EvolvesFrom == null || brief.MaxEffects > 1) && largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
                 && (request.CardType == CardTypes.Unit || request.CardType == CardTypes.Structure);
             var shapes = CardNaming.For(request.CardType).Samples;
             brief.NameShape = shapes[random.Next(shapes.Length)];
