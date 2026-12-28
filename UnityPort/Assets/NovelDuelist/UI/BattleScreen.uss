@@ -173,6 +173,11 @@
     background-color: #3a1c22;
 }
 
+/* 그림이 차지한 만큼 줄여, 뒤의 수치와 상태 표시가 그림이 없을 때와 같은 자리에 오게 한다. */
+.side-panel__hp--beside-art {
+    width: 264px;
+}
+
 .side-panel__hp-fill {
     position: absolute;
     left: 0;

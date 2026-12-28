@@ -236,6 +236,7 @@ namespace NovelDuelist.UI
                 Root.Add(art);
             }
             var hp = new VisualElement().With("side-panel__hp");
+            hp.EnableInClassList("side-panel__hp--beside-art", portrait != null);
             hp.Add(_hpFill);
             hp.Add(_hpText);
             Root.Add(new Label(side.Name).With("side-panel__name"));
