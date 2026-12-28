@@ -223,13 +223,17 @@ namespace NovelDuelist.UI
                 _focusControls.Add(_archetypeChoice);
             }
 
+            if (_conceptField != null) _conceptField.RemoveFromHierarchy();
             _conceptField = new TextField("새 카드군 컨셉 (비우면 AI가 정합니다)")
             {
                 name = "boosterConcept",
                 value = previousConcept,
                 maxLength = PackOrder.MaxConceptLength,
+                multiline = true,
+                verticalScrollerVisibility = ScrollerVisibility.Auto,
             }.With("field", "booster-concept");
-            _focusControls.Add(_conceptField);
+            // flex-wrap 줄 안에 두면 긴 글에서 칸이 줄바꿈되며 높이가 눌린다. 따로 한 줄에 두어 높이를 지킨다.
+            _focusRow.Insert(1, _conceptField);
             UpdateFocusVisibility();
         }
 
@@ -256,9 +260,11 @@ namespace NovelDuelist.UI
             _rarityRow.Add(new Label("그림 그릴 등급").With("booster-rarities__label"));
             foreach (var (key, label) in CardText.RarityNames)
             {
-                var toggle = new Toggle(label)
+                // 생성자에 label을 넘기면 왼쪽 필드 이름표 폭 때문에 체크 상자가 다음 등급 쪽으로 밀린다.
+                var toggle = new Toggle
                 {
                     name = $"boosterArt_{key}",
+                    text = label,
                     value = _settingsPanel.Current.DrawsInPack(key),
                 }.With("booster-rarities__toggle");
                 toggle.RegisterValueChangedCallback(_ => SaveRaritySelection());
@@ -642,6 +648,7 @@ namespace NovelDuelist.UI
 
             _themeRow.SetEnabled(!hasSession);
             _focusControls.SetEnabled(!hasSession);
+            _conceptField?.SetEnabled(!hasSession);
             _rarityRow.SetEnabled(!busy);
 
             _progressBar.EnableInClassList("hidden", !busy && !hasSession);
@@ -680,8 +687,9 @@ namespace NovelDuelist.UI
 
         private sealed class SlotView : VisualElement
         {
-            private readonly VisualElement _badges = new VisualElement().With("pack-slot__badges");
+            private readonly VisualElement _bannerHost = new VisualElement().With("pack-slot__banner-host");
             private readonly Label _banner = new Label().With("pack-slot__banner", "hidden");
+            private readonly VisualElement _badges = new VisualElement().With("pack-slot__badges");
             private readonly VisualElement _stage = new VisualElement().With("pack-slot__stage");
             private readonly VisualElement _back = new VisualElement().With("pack-slot__back");
             private readonly VisualElement _face = new VisualElement().With("pack-slot__face", "hidden");
@@ -724,8 +732,9 @@ namespace NovelDuelist.UI
                 }.With("button", "pack-slot__pick");
                 _pickButton.SetEnabled(false);
 
+                _bannerHost.Add(_banner);
+                Add(_bannerHost);
                 Add(_badges);
-                Add(_banner);
                 Add(_stage);
                 Add(_pickButton);
             }

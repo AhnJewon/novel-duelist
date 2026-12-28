@@ -476,7 +476,8 @@
 .deck__list .unity-scroller--vertical,
 .forge__form .unity-scroller--vertical,
 .settings__body .unity-scroller--vertical,
-.field--tall .unity-scroller--vertical {
+.field--tall .unity-scroller--vertical,
+.booster-concept .unity-scroller--vertical {
     width: 10px;
     min-width: 10px;
     max-width: 10px;
@@ -490,7 +491,8 @@
 .deck__list .unity-scroller--vertical > .unity-repeat-button,
 .forge__form .unity-scroller--vertical > .unity-repeat-button,
 .settings__body .unity-scroller--vertical > .unity-repeat-button,
-.field--tall .unity-scroller--vertical > .unity-repeat-button {
+.field--tall .unity-scroller--vertical > .unity-repeat-button,
+.booster-concept .unity-scroller--vertical > .unity-repeat-button {
     display: none;
 }
 
@@ -499,7 +501,8 @@
 .deck__list .unity-scroller--vertical > .unity-slider,
 .forge__form .unity-scroller--vertical > .unity-slider,
 .settings__body .unity-scroller--vertical > .unity-slider,
-.field--tall .unity-scroller--vertical > .unity-slider {
+.field--tall .unity-scroller--vertical > .unity-slider,
+.booster-concept .unity-scroller--vertical > .unity-slider {
     margin: 0;
 }
 
@@ -508,7 +511,8 @@
 .deck__list .unity-base-slider--vertical .unity-base-slider__tracker,
 .forge__form .unity-base-slider--vertical .unity-base-slider__tracker,
 .settings__body .unity-base-slider--vertical .unity-base-slider__tracker,
-.field--tall .unity-base-slider--vertical .unity-base-slider__tracker {
+.field--tall .unity-base-slider--vertical .unity-base-slider__tracker,
+.booster-concept .unity-base-slider--vertical .unity-base-slider__tracker {
     border-width: 0;
     background-color: var(--ink);
 }
@@ -518,7 +522,8 @@
 .deck__list .unity-base-slider--vertical .unity-base-slider__dragger,
 .forge__form .unity-base-slider--vertical .unity-base-slider__dragger,
 .settings__body .unity-base-slider--vertical .unity-base-slider__dragger,
-.field--tall .unity-base-slider--vertical .unity-base-slider__dragger {
+.field--tall .unity-base-slider--vertical .unity-base-slider__dragger,
+.booster-concept .unity-base-slider--vertical .unity-base-slider__dragger {
     left: 1px;
     width: 8px;
     border-width: 0;
@@ -947,6 +952,12 @@
     width: 47px;
 }
 
+/* 카드군은 세 글자라 47px에서는 "카…"로 줄어든다. */
+.forge__form .filter--archetype > .unity-label {
+    min-width: 56px;
+    width: 56px;
+}
+
 .forge__result {
     flex-grow: 1;
     flex-shrink: 1;
@@ -1104,9 +1115,17 @@
 }
 
 .booster-concept {
-    flex-grow: 1;
-    min-width: 340px;
-    margin: 4px 0 0 0;
+    flex-shrink: 0;
+    width: 100%;
+    margin: 6px 0 2px 0;
+}
+
+.booster-concept > .unity-base-field__input {
+    height: 58px;
+    min-height: 58px;
+    padding: 6px 8px;
+    white-space: normal;
+    -unity-text-align: upper-left;
 }
 
 .booster-focus__note {
@@ -1129,8 +1148,13 @@
 }
 
 .booster-rarities__toggle {
-    margin-right: 18px;
+    margin-right: 22px;
     font-size: 15px;
+}
+
+.booster-rarities__toggle > .unity-toggle__input {
+    flex-grow: 0;
+    align-items: center;
 }
 
 .booster-rarities__toggle .unity-toggle__text {
@@ -1210,18 +1234,27 @@
 }
 
 .pack-slot {
-    width: 192px;
-    margin: 0 6px;
+    width: 218px;
+    margin: 0 4px;
     align-items: center;
     transition-duration: 0.2s;
 }
 
+/* 배너가 없는 칸도 높이를 비워 두어 등급 배지가 튀거나 배너와 겹치지 않게 한다. */
+.pack-slot__banner-host {
+    height: 28px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-bottom: 4px;
+}
+
+/* 튀어 오를 때(.pack-slot--pop) 테두리가 배지 아래쪽과 닿지 않도록 여유를 둔다. */
 .pack-slot__badges {
     min-height: 24px;
     flex-direction: row;
     flex-wrap: wrap;
     justify-content: center;
-    margin-bottom: 4px;
+    margin-bottom: 18px;
 }
 
 .pack-badge {
@@ -1244,8 +1277,6 @@
 .pack-badge--warn { background-color: #a84832; }
 
 .pack-slot__banner {
-    position: absolute;
-    top: -18px;
     padding: 2px 10px;
     border-radius: 10px;
     font-size: 14px;
@@ -1255,8 +1286,8 @@
 }
 
 .pack-slot__stage {
-    width: 184px;
-    height: 254px;
+    width: 212px;
+    height: 304px;
     align-items: center;
     justify-content: center;
     border-width: 3px;
@@ -1265,9 +1296,16 @@
     transition-duration: 0.35s;
 }
 
+/* 팩 앞면은 진화 글과 효과가 많은 건축물까지 잘리지 않도록 손패 카드보다 크게 둔다. */
+.pack-slot .card {
+    width: 196px;
+    height: 288px;
+    margin: 0;
+}
+
 .pack-slot__back {
-    width: 164px;
-    height: 232px;
+    width: 196px;
+    height: 288px;
     align-items: center;
     justify-content: center;
     border-width: 3px;
@@ -1315,8 +1353,8 @@
 }
 
 .pack-slot--pop {
-    scale: 1.09 1.09;
-    translate: 0 -10px;
+    scale: 1.06 1.06;
+    translate: 0 -4px;
 }
 
 .pack-slot.rarity--common .pack-slot__face { transition-duration: 0.24s; }
@@ -1341,9 +1379,9 @@
 }
 
 .pack-slot__pick {
-    width: 164px;
+    width: 196px;
     height: 36px;
-    margin-top: 6px;
+    margin-top: 10px;
     font-size: 15px;
     background-color: var(--ink-line);
 }
