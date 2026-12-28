@@ -285,7 +285,7 @@ namespace NovelDuelist.Tests
             var forged = Assembled(plan, request);
             Assert.IsTrue(forged.Card.Skill.PierceShield);
             Assert.Greater(forged.Card.Skill.Damage, 0);
-            Assert.AreEqual((0, 3), (forged.Card.Skill.CritChance, forged.Card.Cost));
+            Assert.AreEqual((0.0, 3), (forged.Card.Skill.CritChance, forged.Card.Cost));
             StringAssert.Contains("치명타", string.Join("\n", forged.Notes));
         }
 
@@ -431,6 +431,8 @@ namespace NovelDuelist.Tests
         {
             bool charges = a.Combos.Any(c => c.Action == "stockpile" || c.Action == "overload");
             Assert.That(a.Combos.Count, Is.InRange(1, ArchetypeFactory.MaxCombos));
+            if (a.Combos.Any(c => c.Action == "stockpile"))
+                Assert.IsTrue(a.Combos.Any(c => c.Action == "discharge" || c.Action == "overload" || c.Trigger == "charged" || c.Scaling == "perCharge"));
             foreach (var combo in a.Combos)
             {
                 var action = ComboAction.Get(combo.Action);

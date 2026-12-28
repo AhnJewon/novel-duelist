@@ -114,11 +114,12 @@ namespace NovelDuelist.Core
             ReviveConceptKeywords(archetype);
         }
 
-        /// <summary>충전을 쓰기만 하면 잔고가 없어 늘 불발이다. 쌓는 연계를 짝으로 붙인다.</summary>
+        /// <summary>충전을 쓰기만 하면 잔고가 없어 늘 불발이다. 쌓는 연계를 짝으로 붙인다. 쌓기만 하는 카드군에는 터뜨리는 연계를 붙인다.</summary>
         private static void SupplyCharges(Archetype archetype, List<string> notes)
         {
             var combos = archetype.Combos;
             bool Produces(ArchetypeCombo c) => c.Action == "stockpile" || c.Action == "overload";
+            bool Spends(ArchetypeCombo c) => c.Action == "discharge" || c.Action == "overload" || (c.Action != "stockpile" && c.Trigger == "charged") || c.Scaling == "perCharge";
 
             var discharge = combos.Find(c => c.Action == "discharge");
             if (discharge != null && !combos.Any(Produces))
@@ -126,6 +127,14 @@ namespace NovelDuelist.Core
                 if (combos.Count < MaxCombos) combos.Insert(0, new ArchetypeCombo { Action = "stockpile" });
                 else discharge.Action = "overload";
                 notes?.Add("충전을 쌓을 방법이 없어 쌓는 연계를 더했습니다.");
+            }
+            // 🐛 수정: 쌓기만 하는 카드군은 충전이 가득 차도 아무 일이 없었다.
+            var stockpile = combos.Find(c => c.Action == "stockpile");
+            if (stockpile != null && !combos.Any(Spends))
+            {
+                if (combos.Count < MaxCombos) combos.Add(new ArchetypeCombo { Action = "discharge", Trigger = "charged" });
+                else stockpile.Action = "overload";
+                notes?.Add("쌓은 충전을 쓸 곳이 없어 터뜨리는 연계를 더했습니다.");
             }
             bool hasCharges = combos.Any(Produces);
             foreach (var combo in combos)
