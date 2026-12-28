@@ -16,6 +16,9 @@ namespace NovelDuelist.Tests
     {
         private readonly Queue<(HttpStatusCode Status, byte[] Body)> _answers = new Queue<(HttpStatusCode, byte[])>();
 
+        /// <summary>요청이 겹쳐 오는 테스트에서 주소를 보고 답을 고른다. null을 돌려주면 연결이 끊긴 것으로 친다.</summary>
+        public Func<string, string, CancellationToken, Task<byte[]>> Route;
+
         public readonly List<HttpRequestMessage> Requests = new List<HttpRequestMessage>();
         public readonly List<string> Bodies = new List<string>();
 
@@ -46,8 +49,17 @@ namespace NovelDuelist.Tests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
-            Requests.Add(request);
-            Bodies.Add(request.Content == null ? "" : await request.Content.ReadAsStringAsync());
+            string sent = request.Content == null ? "" : await request.Content.ReadAsStringAsync();
+            lock (Requests)
+            {
+                Requests.Add(request);
+                Bodies.Add(sent);
+            }
+            if (Route != null)
+            {
+                byte[] routed = await Route(request.RequestUri.ToString(), sent, cancel) ?? throw new HttpRequestException("연결 거부");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(routed) };
+            }
             if (_answers.Count == 0) throw new HttpRequestException("연결 거부");
             var (status, body) = _answers.Dequeue();
             return new HttpResponseMessage(status) { Content = new ByteArrayContent(body) };
