@@ -223,6 +223,28 @@ namespace NovelDuelist.Tests
             StringAssert.Contains("소환수", _root.Q<Label>("deckStats").text);
         }
 
+        [UnityTest]
+        public IEnumerator PackFileIsImportedWithoutTheWeb()
+        {
+            yield return OpenScene();
+            Click("collectionButton");
+            Click("openPackButton");
+            Assert.IsFalse(_root.Q("packPanel").ClassListContains("hidden"));
+
+            string file = Path.Combine(_saveFolder, "sea.js");
+            Directory.CreateDirectory(_saveFolder);
+            File.WriteAllText(file, "export default { label: NAME };");
+            _root.Q<TextField>("packPath").value = file;
+            Click("packButton");
+            StringAssert.Contains("1번째 줄", _root.Q<Label>("packError").text);
+
+            File.WriteAllText(file, "export default { label: '바다 팩', cardTypes: { unit: { name: '물고기' } } };");
+            Click("packButton");
+            Assert.IsTrue(_root.Q("packPanel").ClassListContains("hidden"));
+            Assert.AreEqual("바다 팩: 켜짐", _root.Q<Button>("flavorButton").text);
+            StringAssert.Contains("물고기", _root.Q<Label>("deckStats").text);
+        }
+
         private static IEnumerator WaitUntil(Func<bool> done)
         {
             float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
