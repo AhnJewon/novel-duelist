@@ -129,7 +129,9 @@ namespace NovelDuelist.Core
         /// </summary>
         private static Card Settle(Card plan, List<string> notes)
         {
-            bool Fits(Card card) => card.Cost == plan.Cost && (!card.IsStructure || card.Skill.PassiveEffect != null);
+            // 🐛 수정: 마나가 이미 등급의 끝이면 정산이 마나를 올리지 못해, 기동이 너무 센 건축물이 예산을 넘은 채 내구 4로 나왔다.
+            bool Fits(Card card) => card.Cost == plan.Cost && (!card.IsStructure || card.Skill.PassiveEffect != null)
+                && PowerBudget.Used(card) <= PowerBudget.Allowed(card.Rarity, card.Cost, card.CardType);
 
             var own = new List<string>();
             var settled = CardSettlement.Settle(plan, costLocked: true, own);
@@ -200,7 +202,7 @@ namespace NovelDuelist.Core
             if (settled.IsUnit || !string.IsNullOrWhiteSpace(brief.Request.EffectRequest) || (brief.Request.Concept ?? "").Any(char.IsDigit)) return settled;
             var best = settled;
             // 한 걸음씩 키우다가 예산을 넘으면 그 앞에서 멈춘다.
-            for (var next = best.Clone(); GrowOnce(next) && PowerBudget.Used(next) <= PowerBudget.Allowed(next.Rarity, next.Cost, next.CardType); next = best.Clone())
+            for (var next = Copy(best); GrowOnce(next) && PowerBudget.Used(next) <= PowerBudget.Allowed(next.Rarity, next.Cost, next.CardType); next = Copy(best))
                 best = next;
             if (best == settled) return settled;
             best = CardSettlement.Settle(best, costLocked: true);
@@ -209,6 +211,16 @@ namespace NovelDuelist.Core
                 || !Abilities(best).SequenceEqual(Abilities(settled))) return settled;
             notes.Add($"마나에 견주어 약해서 효과를 키웠습니다: {settled.Skill.Description} → {best.Skill.Description}");
             return best;
+        }
+
+        /// <summary>
+        /// 🐛 수정: Card.Clone은 효과를 함께 쓴다. 시험 삼아 키운 수치가 원본에 남아, 카드에는 13 피해라고 적히고 14가 들어갔다.
+        /// </summary>
+        private static Card Copy(Card card)
+        {
+            var copy = card.Clone();
+            copy.Skill = card.Skill.Clone();
+            return copy;
         }
 
         private static IEnumerable<string> Abilities(Card card) => EffectCatalog.AbilitiesIn(card.Skill).Select(e => e.Key);

@@ -582,6 +582,47 @@ namespace NovelDuelist.Tests
             Assert.AreEqual(common.Shield.Max, Forged(CardTypes.Spell, "방어막", new Skill { Shield = common.Shield.Min }).Shield);
         }
 
+        /// <summary>효과를 키우다 멈춘 카드도 글, 수치, 예산이 서로 맞아야 한다.</summary>
+        [Test]
+        public void Grown_cards_say_what_they_do_and_stay_in_budget()
+        {
+            foreach (string type in new[] { CardTypes.Spell, CardTypes.Trap, CardTypes.Structure })
+                for (int seed = 0; seed < 4000; seed++)
+                {
+                    var random = new Random(seed);
+                    var rarity = RarityRules.All[random.Next(RarityRules.All.Length)];
+                    var skill = new Skill
+                    {
+                        Damage = random.Next(3) == 0 ? 0 : random.Next(6, 30), Shield = random.Next(2) * random.Next(6, 27), Heal = random.Next(2) * random.Next(6, 27),
+                        DrawCards = random.Next(3), ManaGain = random.Next(3), MultiHit = random.Next(1, 4),
+                    };
+                    if (type == CardTypes.Structure)
+                        skill.PassiveEffect = new PassiveEffect { EndTurnShield = random.Next(2) * 20, Aura = new Aura { Scope = "all", AttackBonus = random.Next(1, 4) } };
+                    if (type == CardTypes.Structure && random.Next(2) == 0) skill.Activated = new Skill { Name = "가", Shield = random.Next(6, 27) };
+                    var request = new ForgeRequest { CardType = type, Rarity = rarity.Key, Cost = random.Next(1, rarity.MaxCost + 1) };
+                    var plan = new CardPlan { Card = new Card { Name = "가", Defense = random.Next(4, 19), Hp = random.Next(16, 43), Skill = skill } };
+                    var card = CardForge.Assemble(plan, DesignBrief.Roll(request, true, random), NoArchetypes, "a", random).Card;
+                    Assert.AreEqual(SkillText.Describe(card), card.Skill.Description, $"{type} {seed}");
+                    Assert.LessOrEqual(PowerBudget.Used(card), PowerBudget.Allowed(card.Rarity, card.Cost, card.CardType) + 0.001,
+                        $"{type} {seed} {card.Rarity} {card.Cost}: {card.Skill.Description}");
+                }
+        }
+
+        /// <summary>마나를 더 올릴 수 없는 카드도 예산을 넘지 않는다. 몸보다 기동을 먼저 내준다.</summary>
+        [Test]
+        public void Activated_effect_does_not_break_the_budget_at_the_highest_mana()
+        {
+            var skill = new Skill
+            {
+                PassiveEffect = new PassiveEffect { Aura = new Aura { Scope = "all", DefenseBonus = 1 } },
+                Activated = new Skill { Name = "가", AttackDown = 9 },
+            };
+            var plan = new CardPlan { Card = new Card { Name = "성채", Defense = 6, Hp = 24, Skill = skill } };
+            var card = Assembled(plan, new ForgeRequest { CardType = CardTypes.Structure, Rarity = "rare", Cost = RarityRules.Get("rare").MaxCost }).Card;
+            Assert.LessOrEqual(PowerBudget.Used(card), PowerBudget.Allowed(card.Rarity, card.Cost, card.CardType));
+            Assert.Greater(card.Hp, 4);
+        }
+
         // ── 태그 모델의 답 ───────────────────────────────────────
 
         [Test]
