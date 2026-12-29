@@ -695,7 +695,7 @@ namespace NovelDuelist.Tests
         public void ReferenceArtFrameMatchesCanvasAndPreservesOrientation()
         {
             byte[] landscape = MakeSplitPng(40, 20, new Color32(255, 0, 0, 255), new Color32(0, 0, 255, 255));
-            byte[] framedLandscape = ReferenceArt.Frame(landscape);
+            byte[] framedLandscape = ReferenceArt.Frame(landscape, new AiSettings());
             Assert.IsNotNull(framedLandscape);
             var tex = new Texture2D(2, 2);
             try
@@ -723,7 +723,7 @@ namespace NovelDuelist.Tests
 
             foreach (var sample in new[] { (20, 40, 1024, 1536), (32, 32, 1472, 1472) })
             {
-                byte[] framed = ReferenceArt.Frame(MakeSplitPng(sample.Item1, sample.Item2, Color.red, Color.blue));
+                byte[] framed = ReferenceArt.Frame(MakeSplitPng(sample.Item1, sample.Item2, Color.red, Color.blue), new AiSettings());
                 Assert.IsNotNull(framed);
                 var sizeTex = new Texture2D(2, 2);
                 try
@@ -738,7 +738,7 @@ namespace NovelDuelist.Tests
                 }
             }
 
-            Assert.IsNull(ReferenceArt.Frame(new byte[] { 1, 2, 3 }));
+            Assert.IsNull(ReferenceArt.Frame(new byte[] { 1, 2, 3 }, new AiSettings()));
         }
 
         [UnityTest]
@@ -775,12 +775,12 @@ namespace NovelDuelist.Tests
             var sourceChoice = _root.Q<DropdownField>("forgeRefSourceChoice");
             StringAssert.Contains("푸른 늑대왕", sourceChoice.choices[0]);
             var kindChoice = _root.Q<DropdownField>("forgeRefKindChoice");
-            CollectionAssert.AreEqual(ArtReference.Kinds.Select(k => k.Label).ToList(), kindChoice.choices);
+            CollectionAssert.AreEqual(ArtReference.KindsFor(new AiSettings()).Select(k => k.Label).ToList(), kindChoice.choices);
             Assert.AreEqual("인물", kindChoice.choices[kindChoice.index]);
             var strength = _root.Q<Slider>("forgeRefStrength");
             var fidelity = _root.Q<Slider>("forgeRefFidelity");
-            Assert.AreEqual(0.6f, strength.value, 0.001f);
-            Assert.AreEqual(0.5f, fidelity.value, 0.001f);
+            Assert.AreEqual(1f, strength.value, 0.001f);
+            Assert.AreEqual(1f, fidelity.value, 0.001f);
             StringAssert.DoesNotContain("Anlas", _root.Q<Label>("drawCost").text);
 
             refToggle.value = true;
@@ -789,7 +789,7 @@ namespace NovelDuelist.Tests
             StringAssert.Contains($"{ArtReference.Anlas} Anlas", costText);
             StringAssert.Contains("Opus", costText);
 
-            kindChoice.index = ArtReference.Kinds.ToList().FindIndex(k => k.Key == "style");
+            kindChoice.index = ArtReference.KindsFor(new AiSettings()).ToList().FindIndex(k => k.Key == "style");
             strength.value = 0.75f;
             fidelity.value = 0.8f;
             Click("drawButton");
@@ -807,14 +807,105 @@ namespace NovelDuelist.Tests
             yield return WaitUntil(() => server.PlanCalls > plansBefore && _root.Q("drawButton").enabledSelf);
             Assert.IsFalse(refToggle.value, "다시 기획하면 레퍼런스가 꺼져야 한다");
             Assert.IsTrue(_root.Q("forgeRefBody").ClassListContains("hidden"));
-            Assert.AreEqual(0.6f, strength.value, 0.001f);
-            Assert.AreEqual(0.5f, fidelity.value, 0.001f);
+            Assert.AreEqual(1f, strength.value, 0.001f);
+            Assert.AreEqual(1f, fidelity.value, 0.001f);
             StringAssert.DoesNotContain("Anlas", _root.Q<Label>("drawCost").text);
 
             refToggle.value = true;
             Click("saveForgedButton");
             Assert.IsFalse(refToggle.value, "저장하면 레퍼런스가 꺼져야 한다");
             StringAssert.DoesNotContain("Anlas", _root.Q<Label>("drawCost").text);
+        }
+
+        [Test]
+        public void ReferenceArtFillsTheCanvasOfFiveAndCutsTheMiddle()
+        {
+            // 40:10은 2048×512에 딱 맞고, 30:29는 정사각형을 채우며 옆이 조금 잘린다.
+            foreach (var sample in new[] { (40, 10, 2048, 512), (30, 29, 1024, 1024) })
+            {
+                byte[] framed = ReferenceArt.Frame(MakeSplitPng(sample.Item1, sample.Item2, Color.red, Color.blue),
+                    new AiSettings { NovelAiModel = "nai-diffusion-5-full" });
+                var tex = new Texture2D(2, 2);
+                try
+                {
+                    Assert.IsTrue(tex.LoadImage(framed));
+                    Assert.AreEqual((sample.Item3, sample.Item4), (tex.width, tex.height));
+                    foreach (int x in new[] { 2, tex.width - 3 })
+                    {
+                        Assert.Greater(tex.GetPixel(x, tex.height - 3).r, 0.8f, "검은 여백 없이 위쪽이 빨강이어야 한다");
+                        Assert.Greater(tex.GetPixel(x, 2).b, 0.8f, "검은 여백 없이 아래쪽이 파랑이어야 한다");
+                    }
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tex);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ForgeReferenceControlsFollowTheModel()
+        {
+            var server = new FakeReferenceServer();
+            BattleScreen.AiHandler = server;
+            var store = new CollectionStore(_saveFolder);
+            store.Save(new CollectionSave
+            {
+                Cards = new List<Card> { TestUnit("ref-art", "따를 카드", "common", 2, 6, 1, 12) },
+                Deck = new List<string>(),
+            });
+            store.SaveArt("ref-art", MakeSplitPng(32, 32, Color.green, Color.yellow));
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key", NovelAiModel = "nai-diffusion-5-full" });
+            yield return OpenScene();
+
+            Click("forgeButton");
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("drawButton").enabledSelf);
+
+            var refToggle = _root.Q<Toggle>("forgeRefToggle");
+            var strength = _root.Q<Slider>("forgeRefStrength");
+            var outfit = _root.Q<Toggle>("forgeRefOutfit");
+            var fidelityRow = _root.Q("forgeRefFidelityRow");
+            refToggle.value = true;
+            var kind = _root.Q<DropdownField>("forgeRefKindChoice");
+            CollectionAssert.Contains(kind.choices, "의상");
+            Assert.AreEqual(5f, strength.highValue, 0.001f);
+            Assert.IsTrue(fidelityRow.ClassListContains("hidden"), "5에는 엄격함이 없다");
+            Assert.IsFalse(outfit.ClassListContains("hidden"));
+            Assert.IsFalse(outfit.value);
+
+            kind.value = "인물과 그림체";
+            yield return null;
+            Assert.IsTrue(outfit.value, "인물과 그림체는 같은 옷이 켜진 채로 시작한다");
+            kind.value = "의상";
+            yield return null;
+            Assert.IsTrue(outfit.ClassListContains("hidden"));
+            kind.value = "인물";
+            yield return null;
+            Assert.IsFalse(outfit.value);
+            outfit.value = true;
+            strength.value = 2.5f;
+            Click("drawButton");
+            yield return WaitUntil(() => _root.Q("drawButton").enabledSelf);
+            Assert.AreEqual(1, server.ArtCalls);
+            StringAssert.Contains("\"base_caption\":\"character_mainoutfit\"", server.LastArtBody);
+            StringAssert.Contains("\"director_reference_strength_values\":[2.5]", server.LastArtBody);
+            StringAssert.Contains("\"director_reference_secondary_strength_values\":[0.0]", server.LastArtBody);
+
+            // 4.5로 바꾸면 5에만 있는 것이 사라진다.
+            kind.value = "의상";
+            yield return null;
+            Click("openSettingsButton");
+            _root.Q<TextField>("novelAiModel").value = "nai-diffusion-4-5-full";
+            Click("saveSettingsButton");
+            yield return null;
+            kind = _root.Q<DropdownField>("forgeRefKindChoice");
+            CollectionAssert.DoesNotContain(kind.choices, "의상");
+            Assert.AreEqual("인물", kind.value);
+            Assert.AreEqual(1f, strength.highValue, 0.001f);
+            Assert.AreEqual(1f, strength.value, 0.001f);
+            Assert.IsFalse(fidelityRow.ClassListContains("hidden"));
+            Assert.IsTrue(outfit.ClassListContains("hidden"));
         }
 
         [UnityTest]
@@ -829,7 +920,7 @@ namespace NovelDuelist.Tests
                 Deck = new List<string>(),
             });
             store.SaveArt("bad-art", new byte[] { 1, 2, 3 });
-            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key", NovelAiModel = "nai-diffusion-5-full" });
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key", NovelAiModel = "nai-diffusion-4-full" });
             yield return OpenScene();
 
             Click("forgeButton");

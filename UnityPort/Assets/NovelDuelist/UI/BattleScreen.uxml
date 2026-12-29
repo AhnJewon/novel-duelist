@@ -138,11 +138,12 @@
                             <ui:VisualElement name="forgeRefBody" class="forge-ref__body hidden">
                                 <ui:VisualElement name="forgeRefSourceRow" class="forge-ref__row" />
                                 <ui:VisualElement name="forgeRefKindRow" class="forge-ref__row" />
+                                <ui:Toggle name="forgeRefOutfit" text="같은 옷 우선" value="false" class="forge__toggle forge-ref__outfit" />
                                 <ui:VisualElement class="forge-ref__slider-row">
                                     <ui:Slider name="forgeRefStrength" label="세기" low-value="0" high-value="1" class="forge-ref__slider" />
                                     <ui:Label name="forgeRefStrengthValue" class="forge-ref__value" />
                                 </ui:VisualElement>
-                                <ui:VisualElement class="forge-ref__slider-row">
+                                <ui:VisualElement name="forgeRefFidelityRow" class="forge-ref__slider-row">
                                     <ui:Slider name="forgeRefFidelity" label="엄격함" low-value="0" high-value="1" class="forge-ref__slider" />
                                     <ui:Label name="forgeRefFidelityValue" class="forge-ref__value" />
                                 </ui:VisualElement>

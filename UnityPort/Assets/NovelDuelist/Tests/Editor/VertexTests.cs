@@ -178,16 +178,46 @@ namespace NovelDuelist.Tests
         [Test]
         public void A_model_without_references_is_refused_before_it_costs_anything()
         {
-            foreach (string model in new[] { "nai-diffusion-4-full", "nai-diffusion-5-full" })
-                StringAssert.Contains("4.5", Assert.Throws<AiException>(() => Draw(new ArtReference { Image = new byte[1] }, model)).Message);
+            foreach (string model in new[] { "nai-diffusion-4-full", "nai-diffusion-5-full-medium" })
+                StringAssert.Contains("레퍼런스", Assert.Throws<AiException>(() => Draw(new ArtReference { Image = new byte[1] }, model)).Message);
+            Assert.Throws<AiException>(() => Draw(new ArtReference { Image = new byte[1], Kind = ArtReference.Outfit }));
             Assert.IsEmpty(_server.Requests);
         }
 
-        [TestCase(640, 640, 1472, 1472)]
-        [TestCase(512, 768, 1024, 1536)]
-        [TestCase(1216, 832, 1536, 1024)]
-        public void The_canvas_follows_the_shape_of_the_picture(int width, int height, int canvasWidth, int canvasHeight) =>
-            Assert.AreEqual((canvasWidth, canvasHeight), ArtReference.CanvasFor(width, height));
+        private const string Five = "nai-diffusion-5-full";
+
+        [TestCase(ArtReference.Character, false, "character")]
+        [TestCase(ArtReference.Character, true, "character_mainoutfit")]
+        [TestCase(ArtReference.CharacterAndStyle, true, "character&style")]
+        [TestCase(ArtReference.CharacterAndStyle, false, "character&style_anyoutfit")]
+        [TestCase(ArtReference.Style, true, "style")]
+        [TestCase(ArtReference.Outfit, false, "costume")]
+        public void Five_puts_the_outfit_in_the_name_and_has_no_fidelity(string kind, bool sameOutfit, string sent)
+        {
+            var parameters = Draw(new ArtReference { Image = new byte[1], Kind = kind, SameOutfit = sameOutfit, Strength = 3.5f, Fidelity = 0.2f }, Five);
+            Assert.AreEqual(sent, (string)parameters.SelectToken("director_reference_descriptions[0].caption.base_caption"));
+            Assert.AreEqual(3.5, (double)parameters.SelectToken("director_reference_strength_values[0]"), 1e-9);
+            Assert.AreEqual(0, (double)parameters.SelectToken("director_reference_secondary_strength_values[0]"), 1e-9);
+            Assert.AreEqual(4, (int)parameters["params_version"]);
+        }
+
+        [Test]
+        public void What_only_five_has_does_not_reach_four_and_a_half()
+        {
+            var parameters = Draw(new ArtReference { Image = new byte[1], SameOutfit = true, Strength = 3.5f });
+            Assert.AreEqual("character", (string)parameters.SelectToken("director_reference_descriptions[0].caption.base_caption"));
+            Assert.AreEqual(1, (double)parameters.SelectToken("director_reference_strength_values[0]"), 1e-9);
+            Assert.AreEqual(3, (int)parameters["params_version"]);
+        }
+
+        [TestCase(null, 640, 640, 1472, 1472)]
+        [TestCase(null, 512, 768, 1024, 1536)]
+        [TestCase(null, 1216, 832, 1536, 1024)]
+        [TestCase(Five, 640, 640, 1024, 1024)]
+        [TestCase(Five, 832, 1216, 832, 1216)]
+        [TestCase(Five, 100, 5000, 256, 4096)]
+        public void The_canvas_follows_the_model_and_the_shape_of_the_picture(string model, int width, int height, int canvasWidth, int canvasHeight) =>
+            Assert.AreEqual((canvasWidth, canvasHeight, model == Five), ArtReference.CanvasFor(new AiSettings { NovelAiModel = model }, width, height));
 
         // ── 시험용 키 ────────────────────────────────────────────
 

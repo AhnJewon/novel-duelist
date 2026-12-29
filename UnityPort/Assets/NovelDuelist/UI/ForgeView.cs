@@ -64,6 +64,8 @@ namespace NovelDuelist.UI
         private readonly Label _refStrengthValue;
         private readonly Slider _refFidelity;
         private readonly Label _refFidelityValue;
+        private readonly VisualElement _refFidelityRow;
+        private readonly Toggle _refOutfit;
         private readonly Button _rewriteButton;
         private readonly Button _drawButton;
         private readonly Label _drawCost;
@@ -134,6 +136,8 @@ namespace NovelDuelist.UI
             _refStrengthValue = root.Q<Label>("forgeRefStrengthValue");
             _refFidelity = root.Q<Slider>("forgeRefFidelity");
             _refFidelityValue = root.Q<Label>("forgeRefFidelityValue");
+            _refFidelityRow = root.Q("forgeRefFidelityRow");
+            _refOutfit = root.Q<Toggle>("forgeRefOutfit");
             _rewriteButton = root.Q<Button>("rewriteArtButton");
             _drawButton = root.Q<Button>("drawButton");
             _drawCost = root.Q<Label>("drawCost");
@@ -143,7 +147,6 @@ namespace NovelDuelist.UI
             _name.maxLength = CardNaming.MaxLength;
             _evolveSearch.RegisterValueChangedCallback(_ => RenderEvolveList());
             _materialSearch.RegisterValueChangedCallback(_ => RenderMaterialList());
-            BuildReferenceKind();
             _refToggle.RegisterValueChangedCallback(evt =>
             {
                 if (evt.newValue && (ArtReference.ProblemWith(_settingsPanel.Current) != null || _refSources.Count == 0))
@@ -380,19 +383,41 @@ namespace NovelDuelist.UI
                 : baseText;
         }
 
-        private void BuildReferenceKind()
+        /// <summary>칸을 지금 모델이 받는 것에 맞춘다. 종류는 새 모델에도 있으면 그대로 둔다.</summary>
+        private void FitReferenceToModel()
         {
-            _refKindRow.Clear();
-            _refKind = new Choice<string>("종류", ArtReference.Kinds.Select(k => (k.Key, k.Label)).ToList()).With("filter");
-            _refKind.name = "forgeRefKindChoice";
-            _refKindRow.Add(_refKind);
+            var settings = _settingsPanel.Current;
+            _refStrength.highValue = ArtReference.MaxStrength(settings);
+            _refFidelityRow.EnableInClassList("hidden", !ArtReference.HasFidelity(settings));
+
+            var kinds = ArtReference.KindsFor(settings);
+            if (_refKind == null || _refKind.choices.Count != kinds.Count)
+            {
+                string previous = _refKind?.Selected;
+                _refKindRow.Clear();
+                _refKind = new Choice<string>("종류", kinds).With("filter");
+                _refKind.name = "forgeRefKindChoice";
+                if (previous != null) _refKind.Select(previous);
+                _refKind.RegisterValueChangedCallback(_ => UseOutfitOfKind());
+                _refKindRow.Add(_refKind);
+                UseOutfitOfKind();
+            }
+            _refOutfit.EnableInClassList("hidden", !ArtReference.AsksOutfit(settings, _refKind.Selected));
+        }
+
+        private void UseOutfitOfKind()
+        {
+            _refOutfit.SetValueWithoutNotify(ArtReference.SameOutfitByDefault(_refKind.Selected));
+            _refOutfit.EnableInClassList("hidden", !ArtReference.AsksOutfit(_settingsPanel.Current, _refKind.Selected));
         }
 
         private void ResetReference()
         {
             var defaults = new ArtReference();
             _refToggle.SetValueWithoutNotify(false);
+            FitReferenceToModel();
             _refKind.Select(defaults.Kind);
+            UseOutfitOfKind();
             _refStrength.SetValueWithoutNotify(defaults.Strength);
             _refFidelity.SetValueWithoutNotify(defaults.Fidelity);
             UpdateReferenceSliderLabels();
@@ -408,6 +433,7 @@ namespace NovelDuelist.UI
 
         private void RefreshReference(bool keepSelectedSource = true)
         {
+            FitReferenceToModel();
             string previousKey = keepSelectedSource ? _refSource?.Selected : null;
             _refSources.Clear();
 
@@ -463,6 +489,7 @@ namespace NovelDuelist.UI
             }
             _refSource?.SetEnabled(!busy);
             _refKind?.SetEnabled(!busy);
+            _refOutfit.SetEnabled(!busy);
             _refStrength.SetEnabled(!busy);
             _refFidelity.SetEnabled(!busy);
         }
@@ -569,7 +596,7 @@ namespace NovelDuelist.UI
                     _status.text = "고른 레퍼런스 그림을 찾지 못했습니다.";
                     return;
                 }
-                byte[] framed = ReferenceArt.Frame(raw);
+                byte[] framed = ReferenceArt.Frame(raw, _settingsPanel.Current);
                 if (framed == null)
                 {
                     _status.text = "고른 레퍼런스 그림을 읽지 못했습니다.";
@@ -581,6 +608,7 @@ namespace NovelDuelist.UI
                     Kind = _refKind.Selected,
                     Strength = _refStrength.value,
                     Fidelity = _refFidelity.value,
+                    SameOutfit = _refOutfit.value,
                 };
             }
 

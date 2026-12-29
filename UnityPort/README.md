@@ -112,7 +112,9 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 다른 카드의 그림을 보고 같은 인물이나 같은 그림체로 그리게 한다(NovelAI Precise Reference). 구도와 자세는 프롬프트를 따른다.
 
 - 그림 한 장마다 5 Anlas가 더 든다. Opus 구독도 마찬가지다. 그래서 늘 꺼진 채로 시작하고, 켠 것을 저장하지 않는다.
-- NovelAI 4.5 모델에서만 쓴다. V5에도 이 기능이 있지만 요청의 모양이 달라 옮기지 않았다. 다른 모델이면 보내지 않고 알린다.
+- NovelAI 4.5와 5에서 쓰고, 고를 수 있는 것이 모델에 따라 바뀐다. 다른 모델이면 보내지 않고 알린다.
+  - 4.5: 인물, 인물과 그림체, 그림체. 세기(0~1)와 엄격함(0~1).
+  - 5: 거기에 의상. 세기(0~5)와 같은 옷 우선. 엄격함은 없다. `nai-diffusion-5-full-medium`은 레퍼런스를 받지 않는다.
 - `ArtReference`가 종류와 세기를, `ReferenceArt`가 NovelAI가 받는 크기로 맞추는 일을, `NovelAiClient.Draw`가 요청을 맡는다.
 
 ### TIPO

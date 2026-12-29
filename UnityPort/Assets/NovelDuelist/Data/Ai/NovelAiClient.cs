@@ -39,6 +39,8 @@ namespace NovelDuelist.Data
         {
             if (string.IsNullOrWhiteSpace(settings.NovelAiKey)) throw new AiException("NovelAI 키가 없습니다. 설정에서 넣어 주세요.");
             if (reference != null && ArtReference.ProblemWith(settings) is string problem) throw new AiException(problem);
+            if (reference != null && ArtReference.KindsFor(settings).All(kind => kind.Key != reference.Kind))
+                throw new AiException("고른 레퍼런스 종류는 지금 모델에서 쓸 수 없습니다.");
             var size = ArtSizes.Get(settings.ArtSize);
             var body = new JObject
             {
@@ -47,7 +49,8 @@ namespace NovelDuelist.Data
                 ["action"] = "generate",
                 ["parameters"] = new JObject
                 {
-                    ["params_version"] = 3,
+                    // 5의 웹 화면은 4를 보낸다.
+                    ["params_version"] = ArtReference.Is5(settings) ? 4 : 3,
                     ["width"] = size.Width,
                     ["height"] = size.Height,
                     ["scale"] = 5.0,
@@ -66,21 +69,22 @@ namespace NovelDuelist.Data
                     ["v4_negative_prompt"] = new JObject { ["caption"] = Caption(negative), ["legacy_uc"] = false },
                 },
             };
-            if (reference != null) AddReference((JObject)body["parameters"], reference);
+            if (reference != null) AddReference((JObject)body["parameters"], settings, reference);
             var request = AiTransport.Post(Endpoint, body);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.NovelAiKey.Trim());
             return FirstFile(await AiTransport.Send(_http, request, Label, cancel));
         }
 
         /// <summary>다섯 배열은 같은 자리끼리 그림 한 장을 이룬다.</summary>
-        private static void AddReference(JObject parameters, ArtReference reference)
+        private static void AddReference(JObject parameters, AiSettings settings, ArtReference reference)
         {
-            double Fraction(float value) => Math.Round(Math.Max(0, Math.Min(1, (double)value)), 2);
+            double Within(float value, float max) => Math.Round(Math.Max(0, Math.Min(max, (double)value)), 2);
             parameters["director_reference_images"] = new JArray(Convert.ToBase64String(reference.Image));
-            parameters["director_reference_descriptions"] = new JArray(new JObject { ["caption"] = Caption(reference.Kind), ["legacy_uc"] = false });
-            parameters["director_reference_strength_values"] = new JArray(Fraction(reference.Strength));
-            // NovelAI는 엄격함을 거꾸로 받는다. 웹 화면의 1이 여기서는 0이다.
-            parameters["director_reference_secondary_strength_values"] = new JArray(Math.Round(1 - Fraction(reference.Fidelity), 2));
+            parameters["director_reference_descriptions"] = new JArray(new JObject { ["caption"] = Caption(reference.CaptionFor(settings)), ["legacy_uc"] = false });
+            parameters["director_reference_strength_values"] = new JArray(Within(reference.Strength, ArtReference.MaxStrength(settings)));
+            // NovelAI는 엄격함을 거꾸로 받는다. 웹 화면의 1이 여기서는 0이다. 엄격함이 없는 5에는 늘 0을 보낸다.
+            double fidelity = ArtReference.HasFidelity(settings) ? Within(reference.Fidelity, 1) : 1;
+            parameters["director_reference_secondary_strength_values"] = new JArray(Math.Round(1 - fidelity, 2));
             parameters["director_reference_information_extracted"] = new JArray(1);
         }
 
