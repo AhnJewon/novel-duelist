@@ -19,7 +19,7 @@ namespace NovelDuelist.UI
     public sealed class BattleScreen : MonoBehaviour
     {
         private const int MaxLogLines = 200;
-        private const string DetailHint = "카드나 소환수에 마우스를 올리면 여기에 설명이 나옵니다. 내 소환수를 누르면 공격할 대상을 고릅니다.";
+        private const string DetailHint = "카드나 소환수에 마우스를 올리면 여기에 설명이 나옵니다. 내 소환수를 누르면 공격할 대상을 고릅니다. 우클릭하면 용어 설명이 열립니다.";
 
         [SerializeField] private TextAsset cardLibrary;
         [SerializeField, Min(0f)] private float bossStepSeconds = 0.6f;
@@ -42,6 +42,7 @@ namespace NovelDuelist.UI
         private DuelMatch _match;
         private bool _surrenderAsked;
         private CardDetail _detail;
+        private KeywordWindow _keywordWindow;
         private BossDefinition _boss;
         private BoardView _myBoard;
         private BoardView _foeBoard;
@@ -100,7 +101,8 @@ namespace NovelDuelist.UI
             _forgeRoot = root.Q("forge");
             _bossForgeRoot = root.Q("bossForge");
             _boosterRoot = root.Q("booster");
-            _detail = new CardDetail(root.Q("detail"));
+            _detail = new CardDetail(root.Q("detail"), OpenCardKeywords);
+            _keywordWindow = new KeywordWindow(root.Q("keywordPanel"));
             _handView = root.Q("hand");
             _logView = root.Q<ScrollView>("log");
             _turnLabel = root.Q<Label>("turnLabel");
@@ -116,7 +118,9 @@ namespace NovelDuelist.UI
             root.Q<Button>("retryButton").clicked += () => StartBattle(_boss, NewSeed());
             root.Q("bossPanel").RegisterCallback<ClickEvent>(_ => Pick(TargetSpec.Face));
             root.Q("playerPanel").RegisterCallback<ClickEvent>(_ => Pick(TargetSpec.SelfFace));
-            _screen.RegisterCallback<KeyDownEvent>(OnKeyDown);
+            KeywordWindow.BindRightClick(root.Q("bossPanel"), () => _keywordWindow.OpenSide(Battle?.Foe));
+            KeywordWindow.BindRightClick(root.Q("playerPanel"), () => _keywordWindow.OpenSide(Battle?.Me));
+            _screen.RegisterCallback<KeyDownEvent>(OnKeyDown, TrickleDown.TrickleDown);
             // 🐛 수정: 줄을 더한 직후에 내리면 새 줄의 높이가 정해지기 전이라 마지막 줄이 잘렸다. 배치가 끝날 때마다 내린다.
             _logView.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => ScrollLogToEnd());
 
@@ -124,17 +128,17 @@ namespace NovelDuelist.UI
             _store = new CollectionStore(folder);
             var flavors = new FlavorStore(folder);
             _collection = new CardCollection(CardJson.ParseLibrary(cardLibrary.text), _store.Load(out string warning));
-            _collectionView = new CollectionView(_collectionRoot, _collection, _store, flavors, UseFlavor, ShowBossSelect);
+            _collectionView = new CollectionView(_collectionRoot, _collection, _store, flavors, UseFlavor, ShowBossSelect, OpenCardKeywords);
             root.Q<Button>("collectionButton").clicked += ShowCollection;
             _aiHttp = AiHandler == null ? new HttpClient() : new HttpClient(AiHandler, disposeHandler: false);
             _aiHttp.Timeout = TimeSpan.FromMinutes(10);
             _settingsPanel = new AiSettingsPanel(root.Q("settingsPanel"), new AiSettingsStore(folder), new LlmClient(_aiHttp), OnAiSettingsSaved);
-            _forgeView = new ForgeView(_forgeRoot, _collection, _store, _settingsPanel, AiHandler, ShowBossSelect);
+            _forgeView = new ForgeView(_forgeRoot, _collection, _store, _settingsPanel, AiHandler, ShowBossSelect, OpenCardKeywords);
             root.Q<Button>("forgeButton").clicked += ShowForge;
             _bossForgeView = new BossForgeView(_bossForgeRoot, _collection, _store, _settingsPanel, AiHandler,
                 BuildBossList, boss => StartBattle(boss, NewSeed()), ShowBossSelect);
             root.Q<Button>("bossForgeButton").clicked += ShowBossForge;
-            _packView = new PackView(_boosterRoot, _collection, _store, _settingsPanel, AiHandler, ShowBossSelect);
+            _packView = new PackView(_boosterRoot, _collection, _store, _settingsPanel, AiHandler, ShowBossSelect, OpenCardKeywords);
             root.Q<Button>("boosterButton").clicked += ShowBooster;
             _lobby = new DuelLobby(root.Q("duelPanel"), _collection, StartDuel);
             root.Q<Button>("duelButton").clicked += _lobby.Open;
@@ -343,6 +347,7 @@ namespace NovelDuelist.UI
 
         private void ShowOnly(VisualElement view)
         {
+            _keywordWindow?.Close();
             _lobby.Close();
             _settingsPanel.Close();
             _bossSelectView.EnableInClassList("hidden", view != _bossSelectView);
@@ -423,6 +428,14 @@ namespace NovelDuelist.UI
         {
             view.RegisterCallback<ClickEvent>(_ => OnEntityClicked(entity));
             view.RegisterCallback<PointerEnterEvent>(_ => ShowDetail(entity));
+            KeywordWindow.BindRightClick(view, () => OpenCardKeywords(entity, Battle.ArchetypeOf(entity)));
+        }
+
+        internal void OpenCardKeywords(Card card, Archetype archetype)
+        {
+            // 상대 손패와 엎어 둔 함정은 숨은 정보다.
+            if (Battle != null && (Battle.Foe.Hand.Contains(card) || Battle.Foe.Traps.Contains(card))) return;
+            _keywordWindow.OpenCard(card, archetype, _collection.Cards);
         }
 
         private void OnEntityClicked(Entity entity)
@@ -525,7 +538,14 @@ namespace NovelDuelist.UI
 
         private void OnKeyDown(KeyDownEvent evt)
         {
-            if (evt.keyCode == KeyCode.Escape && _selection != null) CancelSelection();
+            if (evt.keyCode != KeyCode.Escape) return;
+            if (_keywordWindow != null && _keywordWindow.IsOpen)
+            {
+                _keywordWindow.Close();
+                evt.StopPropagation();
+                return;
+            }
+            if (_selection != null) CancelSelection();
         }
 
         // ── 보스 턴 ──────────────────────────────────────────────
@@ -595,6 +615,7 @@ namespace NovelDuelist.UI
                 view.EnableInClassList("is-playable", PlayerCanAct && Battle.CanPlay(Battle.Me, card).Ok);
                 view.RegisterCallback<ClickEvent>(_ => OnCardClicked(index, view));
                 view.RegisterCallback<PointerEnterEvent>(_ => ShowDetail(card));
+                KeywordWindow.BindRightClick(view, () => OpenCardKeywords(card, Battle.ArchetypeOf(card)));
                 _handView.Add(view);
             }
         }

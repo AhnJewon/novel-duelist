@@ -36,6 +36,12 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 
 저장 위치는 윈도우에서 `%USERPROFILE%\AppData\LocalLow\Novel Duelist\Novel Duelist`이다. `collection.json`에는 가져온 카드와 덱만 적고 기본 카드는 적지 않는다. 그래야 기본 카드를 고쳤을 때 저장된 옛 값이 이기지 않는다.
 
+## 키워드 설명 창
+
+카드, 전장의 소환수와 건축물, 본체의 정보 줄을 우클릭하면 거기에 나오는 낱말의 뜻이 열린다. 카드 설명 칸의 `용어 설명` 버튼으로도 연다. 전투, 보관함, 카드 연성, 카드팩에서 모두 된다. 닫기 버튼, Esc, 창 밖을 눌러 닫는다. 상대의 손패와 엎어 둔 함정에서는 열리지 않는다.
+
+글은 `Core/KeywordGuide.cs`에 있다. 상태이상의 글은 정의 표에서, 수치는 `BattleRules`에서 만든다. 웹의 글은 실제 규칙과 다른 곳이 있어 옮기지 않았다(DECISIONS #283). 새 효과를 만들면 여기에도 한 줄을 더한다. 빠지면 `KeywordGuideTests`가 실패한다.
+
 ## 카드 연성
 
 첫 화면의 `카드 연성`에서 만들고 싶은 카드를 적고 기획하게 한 뒤, 그림을 그려 보관함에 넣는다.
