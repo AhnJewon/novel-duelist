@@ -292,6 +292,16 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
+        public void LongIdeasEndWithAnEllipsis()
+        {
+            var ledger = new EffectLedger();
+            ledger.Record(new EffectIdea { Name = new string('a', 80), Note = new string('b', 200) }, "카드", DateTime.UtcNow);
+            var entry = ledger.Entries.Single();
+            Assert.AreEqual(new string('a', 59) + "…", entry.Label);
+            Assert.AreEqual(new string('b', 159) + "…", entry.Samples.Single().Note);
+        }
+
+        [Test]
         public void A_full_ledger_drops_the_least_wanted()
         {
             var ledger = new EffectLedger();

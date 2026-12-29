@@ -1894,6 +1894,10 @@
     background-color: #361f21;
 }
 
+.deck__actions > #drawButton {
+    margin-left: 8px;
+}
+
 .forge__result .unity-scroll-view__content-container {
     padding-right: 6px;
 }

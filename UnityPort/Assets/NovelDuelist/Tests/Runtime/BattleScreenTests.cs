@@ -799,6 +799,7 @@ namespace NovelDuelist.Tests
             int price = Dust.PriceOf(savedCard);
             Assert.Greater(price, 0);
             Assert.AreEqual(startDust - price, after.Dust);
+            StringAssert.Contains($"가루 {price}개를 냈습니다", _root.Q<Label>("forgeStatus").text);
             Assert.AreEqual($"보유 가루 {startDust - price}", _root.Q<Label>("forgeDust").text);
 
             Click("closeForgeButton");

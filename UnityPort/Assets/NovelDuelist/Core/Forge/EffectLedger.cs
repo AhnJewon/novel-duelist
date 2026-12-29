@@ -71,13 +71,13 @@ namespace NovelDuelist.Core
                 // 한 번 나온 것이 오래된 순서로 밀려난다. 새로 온 것을 버리면 장부가 찬 뒤로는 아무것도 적히지 않는다.
                 if (_entries.Count >= MaxEntries)
                     _entries.Remove(_entries.OrderBy(e => e.Value.Count).ThenBy(e => e.Value.LastSeen, StringComparer.Ordinal).First().Key);
-                _entries[key] = entry = new Entry { Key = key, Label = Cut(idea.Name.Trim(), 60), FirstSeen = time };
+                _entries[key] = entry = new Entry { Key = key, Label = Shorten(idea.Name.Trim(), 60), FirstSeen = time };
             }
             entry.Count++;
             entry.LastSeen = time;
             if (!entry.Sources.Contains(idea.Source)) entry.Sources.Add(idea.Source);
             if (entry.Samples.Count < MaxSamples)
-                entry.Samples.Add(new Sample { Card = Cut(cardName, 40), Note = Cut(idea.Note, 160), Value = Cut(idea.Value, 120) });
+                entry.Samples.Add(new Sample { Card = Shorten(cardName, 40), Note = Shorten(idea.Note, 160), Value = Shorten(idea.Value, 120) });
         }
 
         /// <summary>만들었거나 만들지 않기로 한 것을 지운다.</summary>
@@ -87,6 +87,9 @@ namespace NovelDuelist.Core
 
         /// <summary>띄어쓰기나 대소문자만 다른 요청을 한 줄로 모은다.</summary>
         private static string KeyOf(string name) => Cut(string.Concat((name ?? "").Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant(), 60);
+
+        /// <summary>사람이 읽는 글은 잘린 것이 보이게 줄임표로 끝낸다.</summary>
+        private static string Shorten(string text, int length) => text != null && text.Length > length ? Cut(text, length - 1) + "…" : text ?? "";
 
         private static string Cut(string text, int length) => text == null ? "" : text.Length <= length ? text : text.Substring(0, length);
     }

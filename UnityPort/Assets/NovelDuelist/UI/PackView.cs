@@ -460,7 +460,7 @@ namespace NovelDuelist.UI
                 lines.Add($"새 카드군 [{pulled.Archetype.Name}]\n{pulled.Archetype.Concept}");
             if (pulled.NewRace != null) lines.Add($"새 종족 [{pulled.NewRace.Name}]");
             if (ownedBefore >= CardCollection.MaxCopies)
-                lines.Add($"이미 {CardCollection.MaxCopies}장을 모두 가지고 있어, 고르면 가루 {dustValue}로 바뀝니다. (현재 {ownedBefore}/{CardCollection.MaxCopies}장 보유)");
+                lines.Add($"이미 {CardCollection.MaxCopies}장을 모두 가지고 있어, 고르면 가루 {dustValue}개로 바뀝니다. (현재 {ownedBefore}/{CardCollection.MaxCopies}장 보유)");
             else if (pulled.IsDuplicate)
                 lines.Add($"이미 가진 카드입니다. (현재 {ownedBefore}/{CardCollection.MaxCopies}장 보유)");
             if (pulled.EvolvedFrom != null)
@@ -610,7 +610,7 @@ namespace NovelDuelist.UI
             var parts = new List<string>();
             if (result.Added.Count > 0) parts.Add($"새 카드 {result.Added.Count}장");
             if (result.Copied.Count > 0) parts.Add($"보유 수 +1 {result.Copied.Count}장");
-            if (result.Full.Count > 0) parts.Add($"이미 3장이라 가루 {result.Dust}로 바뀐 카드 {result.Full.Count}장");
+            if (result.Full.Count > 0) parts.Add($"이미 3장이라 가루 {result.Dust}개로 바뀐 카드 {result.Full.Count}장");
             string summary = parts.Count > 0 ? $"보관함에 반영했습니다: {string.Join(", ", parts)}." : "바뀐 카드가 없습니다.";
             if (result.InDeck > 0) summary += $" 출전 덱에도 {result.InDeck}장 넣었습니다.";
             var keptArchetypes = newArchetypes.Where(a => result.Added.Any(c => c.ThemeId == a.Id)).Select(a => a.Name).ToList();

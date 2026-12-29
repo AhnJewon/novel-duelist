@@ -233,7 +233,7 @@ namespace NovelDuelist.Core
         {
             int price = Core.Dust.PriceOf(forged.Card);
             return price <= Dust ? PlayCheck.Allowed
-                : PlayCheck.Denied($"가루가 모자랍니다. 예산을 넘긴 만큼 가루 {price}이 드는데 {Dust}만 있습니다.");
+                : PlayCheck.Denied($"가루가 모자랍니다. 예산을 넘긴 만큼 가루 {price}개가 드는데 {Dust}개만 있습니다.");
         }
 
         /// <summary>연성한 카드를 보관함에 넣고 가루를 낸다. 함께 만든 카드군과 종족도 더한다.</summary>

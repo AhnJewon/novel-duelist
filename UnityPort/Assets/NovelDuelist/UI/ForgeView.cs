@@ -420,8 +420,8 @@ namespace NovelDuelist.UI
             {
                 var check = _collection.CanKeep(_forged);
                 string saveText = check.Ok
-                    ? $"예산을 넘긴 카드입니다. 저장할 때 가루 {price}이 듭니다 (보유 {_collection.Dust})."
-                    : $"드는 가루 {price} / 보유 가루 {_collection.Dust}\n{check.Reason}";
+                    ? $"예산을 넘긴 카드입니다. 저장할 때 가루 {price}개가 듭니다 (보유 {_collection.Dust}개)."
+                    : check.Reason;
                 _drawDust.text = check.Ok ? saveText : $"{saveText}\n그림은 크레딧이 들 수 있으니 먼저 확인하세요.";
                 _saveDust.text = saveText;
                 _drawDust.EnableInClassList("is-short", !check.Ok);
@@ -520,6 +520,8 @@ namespace NovelDuelist.UI
                 RefreshDust();
                 return;
             }
+            int paid = Dust.PriceOf(card);
+            string spent = paid > 0 ? $" 가루 {paid}개를 냈습니다." : "";
             string deck = "";
             if (_toDeck.value)
             {
@@ -535,7 +537,7 @@ namespace NovelDuelist.UI
             {
                 if (_art != null) _store.SaveArt(card.Id, _art);
                 _store.Save(_collection.ToSave());
-                _status.text = $"[{card.Name}] 보관함에 저장했습니다.{deck}";
+                _status.text = $"[{card.Name}] 보관함에 저장했습니다.{spent}{deck}";
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
