@@ -76,9 +76,13 @@ namespace NovelDuelist.UI
             root.Q<Button>("openImportButton").clicked += OpenImport;
             root.Q<Button>("cancelImportButton").clicked += CloseImport;
             root.Q<Button>("importButton").clicked += () => Import(_importPath.value);
+            FilePicker.Bind(root.Q<Button>("browseImportButton"), new FilePicker.Kind("웹 카드 가져오기", "웹에서 내보낸 파일", "*.json"),
+                () => _importPath.value, path => ShowPicked(_importPath, _importError, path), error => _importError.text = error);
             root.Q<Button>("openPackButton").clicked += OpenPack;
             root.Q<Button>("cancelPackButton").clicked += ClosePack;
             root.Q<Button>("packButton").clicked += () => ImportPack(_packPath.value);
+            FilePicker.Bind(root.Q<Button>("browsePackButton"), new FilePicker.Kind("플레이버 팩 가져오기", "플레이버 팩", "*.js"),
+                () => _packPath.value, path => ShowPicked(_packPath, _packError, path), error => _packError.text = error);
         }
 
         public void Open()
@@ -325,6 +329,13 @@ namespace NovelDuelist.UI
             {
                 _importError.text = e.Message;
             }
+        }
+
+        /// <summary>고르기만 해서는 가져오지 않는다. 무엇을 골랐는지 보고 가져오기를 누른다.</summary>
+        private static void ShowPicked(TextField field, Label error, string path)
+        {
+            field.value = path;
+            error.text = "";
         }
 
         /// <summary>탐색기의 "경로로 복사"는 앞뒤에 따옴표를 붙인다.</summary>

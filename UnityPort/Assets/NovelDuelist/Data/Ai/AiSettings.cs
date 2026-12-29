@@ -52,7 +52,7 @@ namespace NovelDuelist.Data
             {
                 Key = Vertex, Label = "Google Vertex AI", Url = "https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/google",
                 Model = "gemini-3.8-flash", KeyHint = "서비스 계정 JSON 파일의 경로",
-                Setup = "구글 클라우드에서 Vertex AI를 켜고, Vertex AI 사용자 역할만 가진 서비스 계정의 JSON 키를 내려받아 그 파일의 경로를 적어 주세요. "
+                Setup = "구글 클라우드에서 Vertex AI를 켜고, Vertex AI 사용자 역할만 가진 서비스 계정의 JSON 키를 내려받아 그 파일을 골라 주세요. "
                     + "주소의 PROJECT는 파일에 적힌 프로젝트로 채웁니다. JSON에는 개인키가 들어 있으니 남에게 주지 마세요. "
                     + "한 시간짜리 액세스 토큰을 적어도 되고, 그때는 PROJECT를 직접 바꿔야 합니다.",
             },

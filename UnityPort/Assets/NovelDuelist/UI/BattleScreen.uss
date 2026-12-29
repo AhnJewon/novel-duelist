@@ -1111,8 +1111,24 @@
     white-space: normal;
 }
 
+.import__row {
+    flex-direction: row;
+    align-items: center;
+}
+
 .import__path {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
     margin: 0;
+}
+
+.import__browse {
+    flex-shrink: 0;
+    height: 36px;
+    margin: 0 0 0 8px;
+    padding: 0 14px;
+    font-size: 16px;
 }
 
 .import__error {
@@ -1838,8 +1854,23 @@
     background-color: var(--ink-raised);
 }
 
+.forge-ref__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .forge-ref__toggle {
+    flex-shrink: 1;
     margin: 0;
+}
+
+.forge-ref__browse {
+    flex-shrink: 0;
+    height: 30px;
+    margin: 0 0 0 8px;
+    padding: 0 12px;
+    font-size: 14px;
 }
 
 .forge-ref__warning {

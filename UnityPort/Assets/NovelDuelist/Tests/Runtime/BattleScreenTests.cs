@@ -52,6 +52,7 @@ namespace NovelDuelist.Tests
             Time.timeScale = 1f;
             BattleScreen.SaveFolder = null;
             BattleScreen.AiHandler = null;
+            FilePicker.Restore();
         }
 
         [Test]
@@ -245,6 +246,140 @@ namespace NovelDuelist.Tests
             Assert.IsTrue(_root.Q("packPanel").ClassListContains("hidden"));
             Assert.AreEqual("바다 팩: 켜짐", _root.Q<Button>("flavorButton").text);
             StringAssert.Contains("물고기", _root.Q<Label>("deckStats").text);
+        }
+
+        [UnityTest]
+        public IEnumerator PickedFilesFillThePathFields()
+        {
+            yield return OpenScene();
+            Directory.CreateDirectory(_saveFolder);
+            string pack = Path.Combine(_saveFolder, "sea.js");
+            File.WriteAllText(pack, "export default { label: '바다 팩' };");
+            string answer = null, folder = null;
+            FilePicker.Show = (_, start) =>
+            {
+                folder = start;
+                return answer;
+            };
+
+            Click("collectionButton");
+            Click("openPackButton");
+            var packPath = _root.Q<TextField>("packPath");
+            packPath.value = Path.Combine(_saveFolder, "old.js");
+            Click("browsePackButton");
+            Assert.AreEqual(Path.GetFullPath(_saveFolder), folder, "적혀 있던 파일의 폴더에서 열어야 한다");
+            StringAssert.EndsWith("old.js", packPath.value, "취소하면 적혀 있던 경로가 남아야 한다");
+
+            answer = pack;
+            Click("browsePackButton");
+            Assert.AreEqual(pack, packPath.value);
+            Assert.IsFalse(_root.Q("packPanel").ClassListContains("hidden"), "고르기만 해서는 가져오지 않는다");
+            Click("packButton");
+            Assert.AreEqual("바다 팩: 켜짐", _root.Q<Button>("flavorButton").text);
+            Assert.AreEqual(Path.GetFullPath(pack), new FlavorStore(_saveFolder).Load().Source, "다음에 켤 때 읽을 경로가 남아야 한다");
+
+            Click("openImportButton");
+            FilePicker.Show = (_, start) => throw new IOException("창을 열지 못했습니다.");
+            Click("browseImportButton");
+            Assert.AreEqual("창을 열지 못했습니다.", _root.Q<Label>("importError").text);
+            FilePicker.Show = (_, start) => pack;
+            Click("browseImportButton");
+            Assert.AreEqual(pack, _root.Q<TextField>("importPath").value);
+            Assert.AreEqual("", _root.Q<Label>("importError").text);
+        }
+
+        [UnityTest]
+        public IEnumerator ServiceAccountFileIsPickedOnlyForVertex()
+        {
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { Provider = LlmProvider.Vertex });
+            yield return OpenScene();
+            string key = Path.Combine(_saveFolder, "account.json");
+            FilePicker.Show = (_, start) => key;
+
+            Click("forgeButton");
+            Click("openSettingsButton");
+            Assert.IsFalse(_root.Q("browseKeyButton").ClassListContains("hidden"));
+            Click("browseKeyButton");
+            StringAssert.Contains("account.json", _root.Q<Label>("settingsMessage").text);
+            Click("saveSettingsButton");
+            Assert.AreEqual(key, new AiSettingsStore(_saveFolder).Load().Target().ApiKey);
+
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { Provider = LlmProvider.OpenAi });
+            yield return OpenScene();
+            Click("forgeButton");
+            Click("openSettingsButton");
+            Assert.IsTrue(_root.Q("browseKeyButton").ClassListContains("hidden"));
+        }
+
+        [UnityTest]
+        public IEnumerator PickedPictureBecomesTheReference()
+        {
+            var server = new FakeReferenceServer();
+            BattleScreen.AiHandler = server;
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key", NovelAiModel = "nai-diffusion-4-5-full" });
+            yield return OpenScene();
+            string picture = Path.Combine(_saveFolder, "내 그림.png"), broken = Path.Combine(_saveFolder, "broken.png");
+            File.WriteAllBytes(picture, MakeSplitPng(40, 60, Color.red, Color.blue));
+            File.WriteAllBytes(broken, new byte[] { 1, 2, 3 });
+
+            Click("forgeButton");
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("drawButton").enabledSelf);
+            var toggle = _root.Q<Toggle>("forgeRefToggle");
+            Assert.IsFalse(toggle.enabledSelf, "따라 그릴 그림이 아직 없다");
+
+            FilePicker.Show = (_, start) => broken;
+            Click("forgeRefBrowseButton");
+            StringAssert.Contains("PNG나 JPEG", _root.Q<Label>("forgeStatus").text);
+            Assert.IsFalse(toggle.value);
+
+            FilePicker.Show = (_, start) => picture;
+            Click("forgeRefBrowseButton");
+            Assert.IsTrue(toggle.value);
+            Assert.IsTrue(_root.Q("forgeRefWarning").ClassListContains("hidden"));
+            var source = _root.Q<DropdownField>("forgeRefSourceChoice");
+            StringAssert.Contains("내 그림.png", source.choices[source.index]);
+            StringAssert.Contains($"{ArtReference.Anlas} Anlas", _root.Q<Label>("drawCost").text);
+            Assert.AreEqual(0, server.ArtCalls, "고르기만 해서는 그리지 않는다");
+
+            Click("drawButton");
+            yield return WaitUntil(() => _root.Q("drawButton").enabledSelf);
+            Assert.AreEqual(1, server.ArtCalls);
+            string sent = Convert.ToBase64String(ReferenceArt.Frame(File.ReadAllBytes(picture), new AiSettings { NovelAiModel = "nai-diffusion-4-5-full" }));
+            StringAssert.Contains(sent, server.LastArtBody);
+        }
+
+        [UnityTest]
+        public IEnumerator OwnPictureIsSavedAsTheCardArt()
+        {
+            var server = new FakeReferenceServer();
+            BattleScreen.AiHandler = server;
+            yield return OpenScene();
+            Directory.CreateDirectory(_saveFolder);
+            string picture = Path.Combine(_saveFolder, "mine.png"), broken = Path.Combine(_saveFolder, "broken.png");
+            File.WriteAllBytes(picture, MakeSplitPng(1200, 600, Color.red, Color.blue));
+            File.WriteAllBytes(broken, new byte[] { 1, 2, 3 });
+
+            Click("forgeButton");
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("ownArtButton").enabledSelf);
+            FilePicker.Show = (_, start) => picture;
+            Click("ownArtButton");
+            StringAssert.Contains("mine.png", _root.Q<Label>("forgeStatus").text);
+            FilePicker.Show = (_, start) => broken;
+            Click("ownArtButton");
+            StringAssert.Contains("PNG나 JPEG", _root.Q<Label>("forgeStatus").text);
+
+            Click("saveForgedButton");
+            var store = new CollectionStore(_saveFolder);
+            byte[] saved = store.LoadArt(store.Load(out _).Cards.Single(c => c.Name == "서리 기사").Id);
+            Assert.IsNotNull(saved, "잘못된 파일을 골라도 앞서 붙인 그림은 남아야 한다");
+            var texture = new Texture2D(2, 2);
+            Assert.IsTrue(texture.LoadImage(saved));
+            Assert.AreEqual((640, 320), (texture.width, texture.height));
+            Assert.Greater(texture.GetPixel(320, 300).r, 0.8f, "위아래가 뒤집히지 않아야 한다");
+            UnityEngine.Object.DestroyImmediate(texture);
+            Assert.AreEqual(0, server.ArtCalls);
         }
 
         [UnityTest]
