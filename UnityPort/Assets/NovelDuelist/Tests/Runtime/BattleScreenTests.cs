@@ -726,6 +726,7 @@ namespace NovelDuelist.Tests
             Assert.IsFalse(items[0].ClassListContains("is-chosen"));
             Assert.IsTrue(items[1].ClassListContains("is-chosen"));
             Assert.AreNotEqual(firstName, _root.Q<Label>("keywordName").text);
+            Assert.AreSame(_root.Q("screen"), _root.focusController.focusedElement, "포커스가 화면에 있어야 Esc가 온다");
 
             // Esc 닫기
             SendEscape(_root.Q("screen"));

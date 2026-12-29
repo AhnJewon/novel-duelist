@@ -118,6 +118,8 @@ namespace NovelDuelist.UI
             root.Q<Button>("retryButton").clicked += () => StartBattle(_boss, NewSeed());
             root.Q("bossPanel").RegisterCallback<ClickEvent>(_ => Pick(TargetSpec.Face));
             root.Q("playerPanel").RegisterCallback<ClickEvent>(_ => Pick(TargetSpec.SelfFace));
+            KeywordWindow.BindRightClick(root.Q("bossPanel"), () => _keywordWindow.OpenSide(Battle?.Foe));
+            KeywordWindow.BindRightClick(root.Q("playerPanel"), () => _keywordWindow.OpenSide(Battle?.Me));
             _screen.RegisterCallback<KeyDownEvent>(OnKeyDown, TrickleDown.TrickleDown);
             // 🐛 수정: 줄을 더한 직후에 내리면 새 줄의 높이가 정해지기 전이라 마지막 줄이 잘렸다. 배치가 끝날 때마다 내린다.
             _logView.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => ScrollLogToEnd());
@@ -402,8 +404,6 @@ namespace NovelDuelist.UI
             var root = _screen;
             _foePanel = new SidePanel(root.Q("bossPanel"), Battle, Battle.Foe, _bossBattleArt);
             _myPanel = new SidePanel(root.Q("playerPanel"), Battle, Battle.Me);
-            KeywordWindow.BindRightClick(_foePanel.Root, () => _keywordWindow.OpenSide(Battle.Foe));
-            KeywordWindow.BindRightClick(_myPanel.Root, () => _keywordWindow.OpenSide(Battle.Me));
             _foeBoard = new BoardView(root.Q("bossBoard"), Battle, Battle.Foe, WatchEntity, _ => { });
             _myBoard = new BoardView(root.Q("playerBoard"), Battle, Battle.Me, WatchEntity, Activate);
             _logView.Clear();

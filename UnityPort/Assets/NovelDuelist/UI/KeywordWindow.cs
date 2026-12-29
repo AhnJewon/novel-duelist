@@ -86,6 +86,7 @@ namespace NovelDuelist.UI
 
             Select(0);
             _panel.RemoveFromClassList("hidden");
+            KeepKeys();
         }
 
         public void Select(int index)
@@ -102,7 +103,15 @@ namespace NovelDuelist.UI
             _body.scrollOffset = Vector2.zero;
         }
 
-        public void Close() => _panel.AddToClassList("hidden");
+        public void Close()
+        {
+            if (!IsOpen) return;
+            _panel.AddToClassList("hidden");
+            KeepKeys();
+        }
+
+        /// <summary>Esc는 포커스가 화면 안에 있을 때만 온다. 창을 여닫으면 누른 버튼이 사라져 포커스를 잃으므로 화면에 돌려준다.</summary>
+        private void KeepKeys() => _panel.parent.Focus();
 
         /// <summary>오른쪽 클릭은 ClickEvent로 오지 않아 공격이나 대상 선택을 일으키지 않는다.</summary>
         public static void BindRightClick(VisualElement element, Action onOpen)
