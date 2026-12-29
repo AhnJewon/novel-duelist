@@ -68,7 +68,7 @@ namespace NovelDuelist.Data
             }
         }
 
-        private static Uri Address(string url) =>
+        public static Uri Address(string url) =>
             Uri.TryCreate(url, UriKind.Absolute, out var address) && (address.Scheme == "http" || address.Scheme == "https")
                 ? address
                 : throw new AiException($"주소가 올바르지 않습니다: {url}");
@@ -93,7 +93,7 @@ namespace NovelDuelist.Data
             try
             {
                 var json = JObject.Parse(Encoding.UTF8.GetString(body));
-                message = (json["error"] is JObject error ? error["message"] : json["error"] ?? json["message"])?.ToString();
+                message = (json["error"] is JObject error ? error["message"] : json["error_description"] ?? json["error"] ?? json["message"])?.ToString();
             }
             catch (JsonException)
             {

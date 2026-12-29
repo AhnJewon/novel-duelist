@@ -77,8 +77,11 @@
             <ui:VisualElement name="packPanel" class="result hidden">
                 <ui:VisualElement class="result__panel import__panel">
                     <ui:Label text="플레이버 팩 가져오기" class="import__title" />
-                    <ui:Label text="웹 게임에서 쓰는 팩 파일을 바로 읽습니다. 웹 게임을 켜거나 내보낼 필요가 없습니다. 팩 파일이나 팩이 든 폴더의 경로를 적어 주세요. 한 번 가져오면 게임을 켤 때마다 그 파일을 새로 읽습니다." class="import__text" />
-                    <ui:TextField name="packPath" class="import__path" />
+                    <ui:Label text="웹 게임에서 쓰는 팩 파일을 바로 읽습니다. 웹 게임을 켜거나 내보낼 필요가 없습니다. 팩 파일(flavor.local.js나 pack.js)을 골라 주세요. 한 번 가져오면 게임을 켤 때마다 그 파일을 새로 읽습니다." class="import__text" />
+                    <ui:VisualElement class="import__row">
+                        <ui:TextField name="packPath" class="import__path" />
+                        <ui:Button name="browsePackButton" text="파일 고르기" class="button import__browse" />
+                    </ui:VisualElement>
                     <ui:Label name="packError" class="import__error" />
                     <ui:Button name="packButton" text="가져오기" class="button button--primary" />
                     <ui:Button name="cancelPackButton" text="취소" class="button" />
@@ -87,8 +90,11 @@
             <ui:VisualElement name="importPanel" class="result hidden">
                 <ui:VisualElement class="result__panel import__panel">
                     <ui:Label text="웹 카드 가져오기" class="import__title" />
-                    <ui:Label text="웹 게임의 보관함에서 &quot;유니티로 내보내기&quot;를 누르면 다운로드 폴더에 파일이 생깁니다. 가장 최근 파일을 찾아 두었습니다. 다른 파일이면 경로를 바꿔 주세요." class="import__text" />
-                    <ui:TextField name="importPath" class="import__path" />
+                    <ui:Label text="웹 게임의 보관함에서 &quot;유니티로 내보내기&quot;를 누르면 다운로드 폴더에 파일이 생깁니다. 가장 최근 파일을 찾아 두었습니다. 다른 파일이면 직접 골라 주세요." class="import__text" />
+                    <ui:VisualElement class="import__row">
+                        <ui:TextField name="importPath" class="import__path" />
+                        <ui:Button name="browseImportButton" text="파일 고르기" class="button import__browse" />
+                    </ui:VisualElement>
                     <ui:Label name="importError" class="import__error" />
                     <ui:Button name="importButton" text="가져오기" class="button button--primary" />
                     <ui:Button name="cancelImportButton" text="취소" class="button" />
@@ -139,12 +145,33 @@
                             <ui:Label name="forgeNotes" class="forge__notes" />
                         </ui:VisualElement>
                         <ui:TextField name="artPrompt" label="그림 프롬프트 (적힌 그대로 보냅니다)" multiline="true" vertical-scroller-visibility="Auto" class="field field--tall" />
+                        <ui:VisualElement name="forgeRef" class="forge-ref">
+                            <ui:VisualElement class="forge-ref__head">
+                                <ui:Toggle name="forgeRefToggle" text="레퍼런스 그림 따라 그리기" value="false" class="forge__toggle forge-ref__toggle" />
+                                <ui:Button name="forgeRefBrowseButton" text="내 컴퓨터에서 고르기" class="button forge-ref__browse" />
+                            </ui:VisualElement>
+                            <ui:Label name="forgeRefWarning" class="forge-ref__warning hidden" />
+                            <ui:VisualElement name="forgeRefBody" class="forge-ref__body hidden">
+                                <ui:VisualElement name="forgeRefSourceRow" class="forge-ref__row" />
+                                <ui:VisualElement name="forgeRefKindRow" class="forge-ref__row" />
+                                <ui:Toggle name="forgeRefOutfit" text="같은 옷 우선" value="false" class="forge__toggle forge-ref__outfit" />
+                                <ui:VisualElement class="forge-ref__slider-row">
+                                    <ui:Slider name="forgeRefStrength" label="세기" low-value="0" high-value="1" class="forge-ref__slider" />
+                                    <ui:Label name="forgeRefStrengthValue" class="forge-ref__value" />
+                                </ui:VisualElement>
+                                <ui:VisualElement name="forgeRefFidelityRow" class="forge-ref__slider-row">
+                                    <ui:Slider name="forgeRefFidelity" label="엄격함" low-value="0" high-value="1" class="forge-ref__slider" />
+                                    <ui:Label name="forgeRefFidelityValue" class="forge-ref__value" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
                         <ui:Label name="forgeDrawDust" class="forge-dust-notice hidden" />
                         <ui:VisualElement class="deck__actions">
                             <ui:Button name="rewriteArtButton" text="프롬프트 다시 만들기" class="button" />
                             <ui:Button name="drawButton" text="그림 그리기" class="button" />
                         </ui:VisualElement>
                         <ui:Label name="drawCost" class="forge__note" />
+                        <ui:Button name="ownArtButton" text="내 컴퓨터의 그림 넣기" class="button" />
                         <ui:Label name="forgeSaveDust" class="forge-dust-notice hidden" />
                         <ui:Toggle name="forgeToDeck" text="출전 덱에도 넣기" value="true" class="forge__toggle" />
                         <ui:Button name="saveForgedButton" text="보관함에 저장" class="button button--primary" />
@@ -267,6 +294,7 @@
                     <ui:Label text="카드 기획" class="settings__heading" />
                     <ui:VisualElement name="llmOptions" class="filters" />
                     <ui:TextField name="llmKey" label="API 키" class="field" />
+                    <ui:Button name="browseKeyButton" text="서비스 계정 JSON 파일 고르기" class="button settings__browse hidden" />
                     <ui:TextField name="llmModel" label="모델" class="field" />
                     <ui:TextField name="llmUrl" label="주소" class="field" />
                     <ui:Button name="listModelsButton" text="쓸 수 있는 모델 불러오기" class="button" />

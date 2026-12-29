@@ -1111,8 +1111,24 @@
     white-space: normal;
 }
 
+.import__row {
+    flex-direction: row;
+    align-items: center;
+}
+
 .import__path {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
     margin: 0;
+}
+
+.import__browse {
+    flex-shrink: 0;
+    height: 36px;
+    margin: 0 0 0 8px;
+    padding: 0 14px;
+    font-size: 16px;
 }
 
 .import__error {
@@ -1404,6 +1420,11 @@
     margin: 14px 0 6px 0;
     font-size: 20px;
     color: var(--gold);
+}
+
+/* 아래 칸의 이름이 버튼에 붙지 않게 한다. */
+.settings__browse {
+    margin-bottom: 12px;
 }
 
 /* ── 카드팩 열기 ── */
@@ -1826,6 +1847,97 @@
     border-width: 0;
     border-radius: 4px;
     background-color: var(--ink-line);
+}
+
+/* ── 레퍼런스 그림 (ND-010) ── */
+.forge-ref {
+    margin: 0 0 10px 0;
+    padding: 8px 12px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 6px;
+    background-color: var(--ink-raised);
+}
+
+.forge-ref__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.forge-ref__toggle {
+    flex-shrink: 1;
+    margin: 0;
+}
+
+.forge-ref__browse {
+    flex-shrink: 0;
+    height: 30px;
+    margin: 0 0 0 8px;
+    padding: 0 12px;
+    font-size: 14px;
+}
+
+.forge-ref__warning {
+    margin-top: 4px;
+    font-size: 14px;
+    color: #f2a09a;
+    white-space: normal;
+}
+
+.forge-ref__body {
+    margin-top: 8px;
+}
+
+.forge-ref__row {
+    margin-bottom: 6px;
+}
+
+.forge-ref__row > .filter {
+    width: 100%;
+    margin: 0;
+}
+
+.forge-ref__row > .filter > .unity-label {
+    min-width: 56px;
+    width: 56px;
+    font-size: 14px;
+}
+
+.forge-ref__outfit {
+    margin: 0 0 6px 0;
+    font-size: 14px;
+}
+
+.forge-ref__slider-row {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.forge-ref__slider {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin: 0;
+}
+
+.forge-ref__slider > .unity-label {
+    min-width: 56px;
+    width: 56px;
+    padding: 0;
+    font-size: 14px;
+    color: var(--text-dim);
+    -unity-text-align: middle-left;
+}
+
+.forge-ref__value {
+    width: 44px;
+    margin-left: 8px;
+    font-size: 14px;
+    color: var(--gold);
+    -unity-text-align: middle-right;
+    -unity-font-definition: var(--bold);
 }
 
 /* ── 키워드 설명 창 (ND-008) ── */

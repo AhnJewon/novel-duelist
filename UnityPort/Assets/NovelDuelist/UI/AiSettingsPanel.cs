@@ -30,6 +30,7 @@ namespace NovelDuelist.UI
         private readonly TextField _artists;
         private readonly TextField _tipoUrl;
         private readonly Button _listButton;
+        private readonly Button _browseKeyButton;
         private readonly Label _message;
         private Choice<string> _provider;
         private Choice<string> _artSize;
@@ -58,6 +59,13 @@ namespace NovelDuelist.UI
             _tipoUrl = root.Q<TextField>("tipoUrl");
             _listButton = root.Q<Button>("listModelsButton");
             _message = root.Q<Label>("settingsMessage");
+            _browseKeyButton = root.Q<Button>("browseKeyButton");
+            FilePicker.Bind(_browseKeyButton, new FilePicker.Kind("서비스 계정 JSON 고르기", "서비스 계정 JSON", "*.json"), () => _key.value, path =>
+            {
+                _key.value = path;
+                // 키 칸은 글자를 가리므로 무엇을 골랐는지 따로 알린다.
+                ShowMessage($"{Path.GetFileName(path)}을 골랐습니다. 저장을 누르면 이 파일의 경로만 설정에 남습니다.");
+            }, ShowError);
             _key.isPasswordField = _novelAiKey.isPasswordField = true;
             root.Q<Label>("settingsWarning").text = Warning;
 
@@ -107,6 +115,7 @@ namespace NovelDuelist.UI
             _key.value = target.ApiKey ?? "";
             _key.label = target.Provider.KeyHint == null ? "API 키" : $"API 키 ({target.Provider.KeyHint})";
             _key.EnableInClassList("hidden", target.Provider.KeyHint == null);
+            _browseKeyButton.EnableInClassList("hidden", target.Provider.Key != LlmProvider.Vertex);
             _model.value = target.Model;
             _url.value = target.Url;
             ShowMessage(target.Provider.Setup ?? "");

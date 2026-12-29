@@ -19,6 +19,9 @@ namespace NovelDuelist.UI
     internal sealed class ForgeView : IDisposable
     {
         private const string Hint = "어떤 카드를 만들고 싶은지 적고 기획하기를 누르세요. 고르지 않은 것은 AI와 추첨이 정합니다.";
+        private const string CurrentArtKey = "__current__";
+        private const string PickedArtKey = "__picked__";
+        private const string UnreadablePicture = "읽을 수 없는 그림입니다. PNG나 JPEG 파일을 골라 주세요.";
 
         /// <summary>내 컴퓨터의 큰 모델은 몇 분이 걸리기도 한다.</summary>
         private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(10);
@@ -57,6 +60,19 @@ namespace NovelDuelist.UI
         private readonly VisualElement _cardSlot;
         private readonly Label _notes;
         private readonly TextField _artPrompt;
+        private readonly Toggle _refToggle;
+        private readonly Label _refWarning;
+        private readonly VisualElement _refBody;
+        private readonly VisualElement _refSourceRow;
+        private readonly VisualElement _refKindRow;
+        private readonly Slider _refStrength;
+        private readonly Label _refStrengthValue;
+        private readonly Slider _refFidelity;
+        private readonly Label _refFidelityValue;
+        private readonly VisualElement _refFidelityRow;
+        private readonly Toggle _refOutfit;
+        private readonly Button _refBrowse;
+        private readonly Button _ownArtButton;
         private readonly Label _drawDust;
         private readonly Button _rewriteButton;
         private readonly Button _drawButton;
@@ -75,6 +91,9 @@ namespace NovelDuelist.UI
         private Choice<int?> _cost;
         private Choice<(Affiliation Kind, Archetype Archetype)> _affiliation;
         private Choice<string> _evolveCondition;
+        private Choice<string> _refSource;
+        private Choice<string> _refKind;
+        private readonly List<(string Key, string Label)> _refSources = new List<(string Key, string Label)>();
 
         private List<Card> _evolveChoices = new List<Card>();
         private List<Card> _materialChoices = new List<Card>();
@@ -85,6 +104,9 @@ namespace NovelDuelist.UI
         private string _forgedConcept;
         private string _artNegative;
         private byte[] _art;
+
+        /// <summary>내 컴퓨터에서 고른 레퍼런스 그림. 게임을 끄면 잊는다.</summary>
+        private (string Name, byte[] File)? _pickedArt;
         private Texture2D _artTexture;
         private CancellationTokenSource _work;
 
@@ -124,6 +146,19 @@ namespace NovelDuelist.UI
             _cardSlot = root.Q("forgeCard");
             _notes = root.Q<Label>("forgeNotes");
             _artPrompt = root.Q<TextField>("artPrompt");
+            _refToggle = root.Q<Toggle>("forgeRefToggle");
+            _refWarning = root.Q<Label>("forgeRefWarning");
+            _refBody = root.Q("forgeRefBody");
+            _refSourceRow = root.Q("forgeRefSourceRow");
+            _refKindRow = root.Q("forgeRefKindRow");
+            _refStrength = root.Q<Slider>("forgeRefStrength");
+            _refStrengthValue = root.Q<Label>("forgeRefStrengthValue");
+            _refFidelity = root.Q<Slider>("forgeRefFidelity");
+            _refFidelityValue = root.Q<Label>("forgeRefFidelityValue");
+            _refFidelityRow = root.Q("forgeRefFidelityRow");
+            _refOutfit = root.Q<Toggle>("forgeRefOutfit");
+            _refBrowse = root.Q<Button>("forgeRefBrowseButton");
+            _ownArtButton = root.Q<Button>("ownArtButton");
             _drawDust = root.Q<Label>("forgeDrawDust");
             _rewriteButton = root.Q<Button>("rewriteArtButton");
             _drawButton = root.Q<Button>("drawButton");
@@ -140,6 +175,25 @@ namespace NovelDuelist.UI
             _name.maxLength = CardNaming.MaxLength;
             _evolveSearch.RegisterValueChangedCallback(_ => RenderEvolveList());
             _materialSearch.RegisterValueChangedCallback(_ => RenderMaterialList());
+            _refToggle.RegisterValueChangedCallback(evt =>
+            {
+                if (evt.newValue && (ArtReference.ProblemWith(_settingsPanel.Current) != null || _refSources.Count == 0))
+                {
+                    _refToggle.SetValueWithoutNotify(false);
+                    _refBody.AddToClassList("hidden");
+                    UpdateDrawCost();
+                    return;
+                }
+                _refBody.EnableInClassList("hidden", !evt.newValue);
+                UpdateDrawCost();
+            });
+            _refStrength.RegisterValueChangedCallback(_ => UpdateReferenceSliderLabels());
+            _refFidelity.RegisterValueChangedCallback(_ => UpdateReferenceSliderLabels());
+            FilePicker.Bind(_refBrowse, new FilePicker.Kind("따라 그릴 그림 고르기", "그림", "*.png;*.jpg;*.jpeg"),
+                () => null, UseReferenceFile, error => _status.text = error);
+            FilePicker.Bind(_ownArtButton, new FilePicker.Kind("카드 그림 고르기", "그림", "*.png;*.jpg;*.jpeg"),
+                () => null, UseArtFile, error => _status.text = error);
+            ResetReference();
             _planButton.clicked += () => Run(Plan);
             _rewriteButton.clicked += () => Run(WriteArtPrompt);
             _drawButton.clicked += () => Run(Draw);
@@ -353,15 +407,178 @@ namespace NovelDuelist.UI
 
         internal void ShowCosts()
         {
+            RefreshReference();
             var target = _settingsPanel.Current.Target();
             _planCost.text = target.Model.Length == 0
                 ? $"{target.Provider.Label}에서 쓸 모델을 AI 설정에서 골라 주세요."
                 : target.Provider.IsLocal
                 ? $"{target.Provider.Label}의 {target.Model} 모델을 씁니다. 요금은 들지 않습니다."
                 : $"{target.Provider.Label}의 {target.Model} 모델을 씁니다. 누를 때마다 그 계정에 요금이 청구되고, 어긋난 답이 오면 한 번 더 묻습니다.";
-            _drawCost.text = string.IsNullOrWhiteSpace(_settingsPanel.Current.NovelAiKey)
+            UpdateDrawCost();
+        }
+
+        private void UpdateDrawCost()
+        {
+            string baseText = string.IsNullOrWhiteSpace(_settingsPanel.Current.NovelAiKey)
                 ? "그림을 그리려면 AI 설정에 NovelAI 키를 넣어 주세요. 그림 없이도 저장할 수 있습니다."
                 : $"{ArtSizes.Get(_settingsPanel.Current.ArtSize).Label}. Opus 구독이면 크레딧이 들지 않는 크기이고, 다른 구독은 누를 때마다 크레딧이 듭니다.";
+            _drawCost.text = _refToggle.value
+                ? $"{baseText} 레퍼런스 그림을 켜서 한 장마다 {ArtReference.Anlas} Anlas가 더 듭니다(Opus 구독도 마찬가지)."
+                : baseText;
+        }
+
+        /// <summary>칸을 지금 모델이 받는 것에 맞춘다. 종류는 새 모델에도 있으면 그대로 둔다.</summary>
+        private void FitReferenceToModel()
+        {
+            var settings = _settingsPanel.Current;
+            _refStrength.highValue = ArtReference.MaxStrength(settings);
+            _refFidelityRow.EnableInClassList("hidden", !ArtReference.HasFidelity(settings));
+
+            var kinds = ArtReference.KindsFor(settings);
+            if (_refKind == null || _refKind.choices.Count != kinds.Count)
+            {
+                string previous = _refKind?.Selected;
+                _refKindRow.Clear();
+                _refKind = new Choice<string>("종류", kinds).With("filter");
+                _refKind.name = "forgeRefKindChoice";
+                if (previous != null) _refKind.Select(previous);
+                _refKind.RegisterValueChangedCallback(_ => UseOutfitOfKind());
+                _refKindRow.Add(_refKind);
+                UseOutfitOfKind();
+            }
+            _refOutfit.EnableInClassList("hidden", !ArtReference.AsksOutfit(settings, _refKind.Selected));
+        }
+
+        private void UseOutfitOfKind()
+        {
+            _refOutfit.SetValueWithoutNotify(ArtReference.SameOutfitByDefault(_refKind.Selected));
+            _refOutfit.EnableInClassList("hidden", !ArtReference.AsksOutfit(_settingsPanel.Current, _refKind.Selected));
+        }
+
+        private void ResetReference()
+        {
+            var defaults = new ArtReference();
+            _refToggle.SetValueWithoutNotify(false);
+            FitReferenceToModel();
+            _refKind.Select(defaults.Kind);
+            UseOutfitOfKind();
+            _refStrength.SetValueWithoutNotify(defaults.Strength);
+            _refFidelity.SetValueWithoutNotify(defaults.Fidelity);
+            UpdateReferenceSliderLabels();
+            RefreshReference(keepSelectedSource: false);
+            UpdateDrawCost();
+        }
+
+        private void UpdateReferenceSliderLabels()
+        {
+            _refStrengthValue.text = _refStrength.value.ToString("0.00");
+            _refFidelityValue.text = _refFidelity.value.ToString("0.00");
+        }
+
+        private void RefreshReference(bool keepSelectedSource = true)
+        {
+            FitReferenceToModel();
+            string previousKey = keepSelectedSource ? _refSource?.Selected : null;
+            _refSources.Clear();
+
+            if (_pickedArt is (string name, _))
+                _refSources.Add((PickedArtKey, $"{name} (내 컴퓨터)"));
+
+            Card evolveCard = _evolvesTo;
+            if (evolveCard == null && !string.IsNullOrEmpty(_forged?.Card?.EvolvesTo))
+                evolveCard = _collection.Cards.FirstOrDefault(c => c.Name == _forged.Card.EvolvesTo);
+            if (evolveCard != null && _store.HasArt(evolveCard.Id))
+                _refSources.Add((evolveCard.Id, $"{evolveCard.Name} (진화형)"));
+
+            if (_art != null)
+                _refSources.Add((CurrentArtKey, "방금 그린 그림"));
+
+            foreach (var card in _collection.Cards)
+            {
+                if (evolveCard != null && card.Id == evolveCard.Id) continue;
+                if (_store.HasArt(card.Id))
+                    _refSources.Add((card.Id, card.Name));
+            }
+
+            _refSourceRow.Clear();
+            var options = _refSources.Count > 0 ? _refSources : new List<(string Key, string Label)> { (null, "그림 없음") };
+            _refSource = new Choice<string>("그림", options).With("filter");
+            _refSource.name = "forgeRefSourceChoice";
+            if (previousKey != null && _refSources.Any(s => s.Key == previousKey))
+                _refSource.Select(previousKey);
+            _refSourceRow.Add(_refSource);
+
+            UpdateReferenceState();
+        }
+
+        /// <summary>고른 그림을 목록의 맨 앞에 두고 켠다. 크레딧은 그리기를 눌러야 든다.</summary>
+        private void UseReferenceFile(string path)
+        {
+            byte[] file = ReadPicture(path);
+            if (file == null) return;
+            var texture = CardArt.Load(file);
+            if (texture == null)
+            {
+                _status.text = UnreadablePicture;
+                return;
+            }
+            UnityEngine.Object.Destroy(texture);
+            _pickedArt = (Path.GetFileName(path), file);
+            RefreshReference(keepSelectedSource: false);
+            _refToggle.value = true;
+            _status.text = "";
+        }
+
+        /// <summary>열지 못하면 알리고 null을 준다.</summary>
+        private byte[] ReadPicture(string path)
+        {
+            try
+            {
+                return File.ReadAllBytes(path);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                _status.text = $"그림을 열지 못했습니다: {e.Message}";
+                return null;
+            }
+        }
+
+        private byte[] LoadReference(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            if (key == CurrentArtKey) return _art;
+            return key == PickedArtKey ? _pickedArt?.File : _store.LoadArt(key);
+        }
+
+        private void UpdateReferenceState()
+        {
+            string problem = ArtReference.ProblemWith(_settingsPanel.Current);
+            bool busy = _work != null;
+            string warning = problem ?? (_refSources.Count == 0
+                ? "따라 그릴 그림이 없습니다. 내 컴퓨터에서 고르거나, 먼저 그림을 그려 주세요."
+                : null);
+
+            if (warning != null)
+            {
+                _refWarning.text = warning;
+                _refWarning.RemoveFromClassList("hidden");
+                _refToggle.SetValueWithoutNotify(false);
+                _refToggle.SetEnabled(false);
+                _refBody.AddToClassList("hidden");
+            }
+            else
+            {
+                _refWarning.text = "";
+                _refWarning.AddToClassList("hidden");
+                _refToggle.SetEnabled(!busy);
+                _refBody.EnableInClassList("hidden", !_refToggle.value);
+            }
+            _refBrowse.SetEnabled(!busy && problem == null);
+            _refSource?.SetEnabled(!busy);
+            _refKind?.SetEnabled(!busy);
+            _refOutfit.SetEnabled(!busy);
+            _refStrength.SetEnabled(!busy);
+            _refFidelity.SetEnabled(!busy);
         }
 
         // ── AI에게 시키기 ────────────────────────────────────────
@@ -405,8 +622,10 @@ namespace NovelDuelist.UI
             _planButton.SetEnabled(!busy);
             _rewriteButton.SetEnabled(!busy);
             _drawButton.SetEnabled(!busy);
+            _ownArtButton.SetEnabled(!busy);
             _saveButton.SetEnabled(!busy && CanKeepCurrent());
             _stopButton.EnableInClassList("hidden", !busy);
+            UpdateReferenceState();
         }
 
         private bool CanKeepCurrent() => _forged == null || _collection.CanKeep(_forged).Ok;
@@ -450,6 +669,7 @@ namespace NovelDuelist.UI
             _forgedConcept = concept;
             _artPrompt.value = "";
             _artNegative = null;
+            ResetReference();
             _cardSlot.Clear();
             var cardView = new CardView(forged.Card, forged.Archetype);
             if (_onKeywords != null)
@@ -486,20 +706,67 @@ namespace NovelDuelist.UI
 
         private async Task Draw(CancellationToken cancel)
         {
+            ArtReference reference = null;
+            if (_refToggle.value)
+            {
+                if (ArtReference.ProblemWith(_settingsPanel.Current) is string problem) throw new AiException(problem);
+                byte[] raw = LoadReference(_refSource?.Selected);
+                if (raw == null)
+                {
+                    _status.text = "고른 레퍼런스 그림을 찾지 못했습니다.";
+                    return;
+                }
+                byte[] framed = ReferenceArt.Frame(raw, _settingsPanel.Current);
+                if (framed == null)
+                {
+                    _status.text = "고른 레퍼런스 그림을 읽지 못했습니다.";
+                    return;
+                }
+                reference = new ArtReference
+                {
+                    Image = framed,
+                    Kind = _refKind.Selected,
+                    Strength = _refStrength.value,
+                    Fidelity = _refFidelity.value,
+                    SameOutfit = _refOutfit.value,
+                };
+            }
+
             var flavor = CardText.Flavor.ActiveForge;
             string prompt = ArtPlanner.Allow(_artPrompt.value, flavor, out var removed);
             // 칸에는 늘 실제로 보낸 글이 남는다.
             _artPrompt.value = prompt;
             _status.text = "NovelAI가 그림을 그리고 있습니다…";
-            byte[] png = await _novelAi.Draw(_settingsPanel.Current, prompt, _artNegative ?? ArtPrompt.NegativeWith(flavor), _random.Next(), cancel);
+            byte[] png = await _novelAi.Draw(_settingsPanel.Current, prompt, _artNegative ?? ArtPrompt.NegativeWith(flavor), _random.Next(), cancel, reference);
             cancel.ThrowIfCancellationRequested();
             byte[] jpeg = CardArt.Shrink(png) ?? throw new AiException("NovelAI가 보낸 그림을 읽지 못했습니다.");
+            UseArt(jpeg);
+            _status.text = "그림을 붙였습니다. 다시 누르면 새로 그립니다."
+                + (removed.Count > 0 ? $" 팩이 걸러 낸 태그: {string.Join(", ", removed)}" : "");
+        }
+
+        private void UseArt(byte[] jpeg)
+        {
             DropArt();
             _art = jpeg;
             _artTexture = CardArt.Load(jpeg);
-            _status.text = "그림을 붙였습니다. 다시 누르면 새로 그립니다."
-                + (removed.Count > 0 ? $" 팩이 걸러 낸 태그: {string.Join(", ", removed)}" : "");
+            RefreshReference();
             ShowDetail();
+        }
+
+        /// <summary>그리는 대신 내 컴퓨터의 그림을 카드에 붙인다. 크레딧이 들지 않는다.</summary>
+        private void UseArtFile(string path)
+        {
+            byte[] file = ReadPicture(path);
+            if (file == null) return;
+            byte[] jpeg = CardArt.Shrink(file);
+            if (jpeg == null)
+            {
+                _status.text = UnreadablePicture;
+                return;
+            }
+            UseArt(jpeg);
+            _status.text = $"{Path.GetFileName(path)} 그림을 붙였습니다. 보관함에 저장하면 카드와 함께 남습니다.";
         }
 
         private void ShowDetail() => _detail.Show(_forged.Card, _forged.Archetype, _artTexture);
@@ -555,6 +822,7 @@ namespace NovelDuelist.UI
             _result.AddToClassList("hidden");
             _detail.Show(Hint);
             BuildOptions();
+            ResetReference();
             RefreshDust();
         }
 

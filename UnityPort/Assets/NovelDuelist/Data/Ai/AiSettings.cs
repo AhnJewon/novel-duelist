@@ -14,6 +14,7 @@ namespace NovelDuelist.Data
         public const string LmStudio = "lmstudio";
         public const string OpenAi = "openai";
         public const string Gemini = "gemini";
+        public const string Vertex = "vertex";
         public const string Anthropic = "anthropic";
         public const string Gateway = "gateway";
 
@@ -47,6 +48,14 @@ namespace NovelDuelist.Data
             new LlmProvider { Key = Anthropic, Label = "Anthropic", Url = "https://api.anthropic.com/v1", Model = "claude-opus-5-6", KeyHint = "sk-ant-로 시작하는 키" },
             new LlmProvider { Key = OpenAi, Label = "OpenAI", Url = "https://api.openai.com/v1", Model = "gpt-6-luna", KeyHint = "sk-로 시작하는 키" },
             new LlmProvider { Key = Gemini, Label = "Google Gemini", Url = "https://generativelanguage.googleapis.com/v1beta", Model = "gemini-flash-latest", KeyHint = "AI Studio 키" },
+            new LlmProvider
+            {
+                Key = Vertex, Label = "Google Vertex AI", Url = "https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/google",
+                Model = "gemini-3.8-flash", KeyHint = "서비스 계정 JSON 파일의 경로",
+                Setup = "구글 클라우드에서 Vertex AI를 켜고, Vertex AI 사용자 역할만 가진 서비스 계정의 JSON 키를 내려받아 그 파일을 골라 주세요. "
+                    + "주소의 PROJECT는 파일에 적힌 프로젝트로 채웁니다. JSON에는 개인키가 들어 있으니 남에게 주지 마세요. "
+                    + "한 시간짜리 액세스 토큰을 적어도 되고, 그때는 PROJECT를 직접 바꿔야 합니다.",
+            },
             new LlmProvider { Key = Gateway, Label = "Vercel AI Gateway", Url = "https://ai-gateway.vercel.sh/v1", Model = "openai/gpt-6-luna", KeyHint = "AI Gateway 키" },
         };
 

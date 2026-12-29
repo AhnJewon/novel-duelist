@@ -102,6 +102,8 @@ namespace NovelDuelist.Data
             File.WriteAllBytes(ArtPath(cardId), jpeg);
         }
 
+        public bool HasArt(string cardId) => File.Exists(ArtPath(cardId));
+
         /// <summary>그림이 없으면 null이다.</summary>
         public byte[] LoadArt(string cardId)
         {
