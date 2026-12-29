@@ -30,15 +30,17 @@ namespace NovelDuelist.Data
         /// <summary>4 이후의 모델은 작가 이름 앞에 artist:를 붙인 태그로 배웠다.</summary>
         public static bool PrefixesArtists(AiSettings settings) => !ModelOf(settings).StartsWith("nai-diffusion-3", StringComparison.Ordinal);
 
-        private static string ModelOf(AiSettings settings) =>
+        internal static string ModelOf(AiSettings settings) =>
             string.IsNullOrWhiteSpace(settings.NovelAiModel) ? DefaultModel : settings.NovelAiModel.Trim();
 
+        /// <param name="reference">따라 그릴 그림. 넣으면 ArtReference.Anlas만큼 크레딧이 더 든다.</param>
         /// <returns>PNG 파일.</returns>
-        public async Task<byte[]> Draw(AiSettings settings, string prompt, string negative, int seed, CancellationToken cancel)
+        public async Task<byte[]> Draw(AiSettings settings, string prompt, string negative, int seed, CancellationToken cancel, ArtReference reference = null)
         {
             if (string.IsNullOrWhiteSpace(settings.NovelAiKey)) throw new AiException("NovelAI 키가 없습니다. 설정에서 넣어 주세요.");
+            if (reference != null && ArtReference.ProblemWith(settings) is string problem) throw new AiException(problem);
             var size = ArtSizes.Get(settings.ArtSize);
-            var request = AiTransport.Post(Endpoint, new JObject
+            var body = new JObject
             {
                 ["input"] = prompt,
                 ["model"] = ModelOf(settings),
@@ -63,9 +65,23 @@ namespace NovelDuelist.Data
                     ["v4_prompt"] = new JObject { ["caption"] = Caption(prompt), ["use_coords"] = false, ["use_order"] = true },
                     ["v4_negative_prompt"] = new JObject { ["caption"] = Caption(negative), ["legacy_uc"] = false },
                 },
-            });
+            };
+            if (reference != null) AddReference((JObject)body["parameters"], reference);
+            var request = AiTransport.Post(Endpoint, body);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.NovelAiKey.Trim());
             return FirstFile(await AiTransport.Send(_http, request, Label, cancel));
+        }
+
+        /// <summary>다섯 배열은 같은 자리끼리 그림 한 장을 이룬다.</summary>
+        private static void AddReference(JObject parameters, ArtReference reference)
+        {
+            double Fraction(float value) => Math.Round(Math.Max(0, Math.Min(1, (double)value)), 2);
+            parameters["director_reference_images"] = new JArray(Convert.ToBase64String(reference.Image));
+            parameters["director_reference_descriptions"] = new JArray(new JObject { ["caption"] = Caption(reference.Kind), ["legacy_uc"] = false });
+            parameters["director_reference_strength_values"] = new JArray(Fraction(reference.Strength));
+            // NovelAI는 엄격함을 거꾸로 받는다. 웹 화면의 1이 여기서는 0이다.
+            parameters["director_reference_secondary_strength_values"] = new JArray(Math.Round(1 - Fraction(reference.Fidelity), 2));
+            parameters["director_reference_information_extracted"] = new JArray(1);
         }
 
         private static JObject Caption(string text) => new JObject { ["base_caption"] = text, ["char_captions"] = new JArray() };

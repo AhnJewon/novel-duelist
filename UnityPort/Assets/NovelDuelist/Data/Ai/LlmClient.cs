@@ -50,21 +50,25 @@ namespace NovelDuelist.Data
         private const int OllamaContext = 16384;
 
         private readonly HttpClient _http;
+        private readonly GcpAuth _gcp;
 
         public LlmClient(HttpClient http)
         {
             _http = http;
+            _gcp = new GcpAuth(http);
         }
 
         public async Task<LlmAnswer> Ask(LlmTarget target, string system, string user, CancellationToken cancel)
         {
             RequireKey(target);
             if (string.IsNullOrEmpty(target.Model)) throw new AiException($"{target.Provider.Label}에서 쓸 모델을 AI 설정에서 골라 주세요.");
+            if (target.Provider.Key == LlmProvider.Vertex) target = await _gcp.Resolve(target, cancel);
             LlmAnswer answer;
             switch (target.Provider.Key)
             {
                 case LlmProvider.Ollama: answer = await AskOllama(target, system, user, cancel); break;
                 case LlmProvider.Anthropic: answer = await AskAnthropic(target, system, user, cancel); break;
+                case LlmProvider.Vertex:
                 case LlmProvider.Gemini: answer = await AskGemini(target, system, user, cancel); break;
                 default: answer = await AskOpenAi(target, system, user, cancel); break;
             }
@@ -78,6 +82,7 @@ namespace NovelDuelist.Data
         public async Task<List<string>> ListModels(LlmTarget target, CancellationToken cancel)
         {
             RequireKey(target);
+            if (target.Provider.Key == LlmProvider.Vertex) return await ListVertexModels(await _gcp.Resolve(target, cancel), cancel);
             bool ollama = target.Provider.Key == LlmProvider.Ollama;
             var json = await Send(target, AiTransport.Get(target.Url + (ollama ? "/api/tags" : "/models")), cancel);
             var items = (json["models"] ?? json["data"]) as JArray ?? new JArray();
@@ -86,6 +91,24 @@ namespace NovelDuelist.Data
                 // LM Studio는 글을 쓰지 못하는 임베딩 모델도 함께 알려 준다.
                 .Where(n => !n.StartsWith("text-embedding-", StringComparison.Ordinal) && !TipoClient.IsHelper(n))
                 .OrderBy(n => n, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>구글이 공개한 모든 모델이 나온다. 프로젝트나 지역에 따라 쓰지 못하는 것도 섞여 있다.</summary>
+        private async Task<List<string>> ListVertexModels(LlmTarget target, CancellationToken cancel)
+        {
+            const int maxPages = 20;
+            string url = new Uri(target.Url).GetLeftPart(UriPartial.Authority) + "/v1beta1/publishers/google/models";
+            var names = new List<string>();
+            string page = null;
+            for (int i = 0; i < maxPages; i++)
+            {
+                var json = await Send(target, AiTransport.Get(page == null ? url : $"{url}?pageToken={Uri.EscapeDataString(page)}"), cancel);
+                names.AddRange((json["publisherModels"] as JArray ?? new JArray()).Select(m => ((string)m["name"] ?? "").Split('/').Last()));
+                page = (string)json["nextPageToken"];
+                if (string.IsNullOrEmpty(page)) break;
+            }
+            // 그림이나 번역 모델도 함께 온다. 카드를 기획할 수 있는 것은 Gemini다.
+            return names.Where(n => n.StartsWith("gemini-", StringComparison.Ordinal)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
         }
 
         private static void RequireKey(LlmTarget target)
@@ -187,7 +210,17 @@ namespace NovelDuelist.Data
                 ["contents"] = new JArray(question),
                 ["generationConfig"] = new JObject { ["responseMimeType"] = "application/json" },
             };
-            var json = await Send(target, AiTransport.Post($"{target.Url}/models/{target.Model}:generateContent", body), cancel);
+            string url = $"{target.Url}/models/{target.Model}:generateContent";
+            JObject json;
+            try
+            {
+                json = await Send(target, AiTransport.Post(url, body), cancel);
+            }
+            catch (AiException e) when (e.Status == 404 && target.Provider.Key == LlmProvider.Vertex && url.Contains("/v1/"))
+            {
+                // Vertex의 새 모델은 한동안 v1beta1에만 있다.
+                json = await Send(target, AiTransport.Post(url.Replace("/v1/", "/v1beta1/"), body), cancel);
+            }
             string reason = (string)json.SelectToken("candidates[0].finishReason");
             RefuseIf(json.SelectToken("promptFeedback.blockReason") != null || reason == "SAFETY" || reason == "PROHIBITED_CONTENT", target);
             var parts = json.SelectToken("candidates[0].content.parts") as JArray ?? new JArray();

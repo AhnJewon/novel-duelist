@@ -40,9 +40,10 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 
 첫 화면의 `카드 연성`에서 만들고 싶은 카드를 적고 기획하게 한 뒤, 그림을 그려 보관함에 넣는다.
 
-- 기획은 Ollama(기본, 내 컴퓨터에서 무료), llama.cpp와 LM Studio(내 컴퓨터에서 무료), Anthropic, OpenAI, Gemini, Vercel AI Gateway 중에서 고른다. 그림은 NovelAI를 쓴다. 둘 다 연성 화면의 `AI 설정`에서 바꾼다.
+- 기획은 Ollama(기본, 내 컴퓨터에서 무료), llama.cpp와 LM Studio(내 컴퓨터에서 무료), Anthropic, OpenAI, Gemini, Google Vertex AI, Vercel AI Gateway 중에서 고른다. 그림은 NovelAI를 쓴다. 둘 다 연성 화면의 `AI 설정`에서 바꾼다.
 - llama.cpp는 `llama-server --models-dir 모델폴더 --port 8080 -c 16384 -np 1`로 켜고, `AI 설정`에서 모델을 불러와 고른다. 폴더에 있는 GGUF가 모두 목록에 나온다.
 - LM Studio는 로컬 서버를 켜고 모델의 컨텍스트 길이를 16384 이상으로 올린 뒤, `AI 설정`에서 모델을 불러와 고른다.
+- Vertex AI는 `Vertex AI 사용자` 역할만 가진 서비스 계정의 JSON 키를 내려받고, `AI 설정`의 키 칸에 그 파일의 경로를 적는다. 설정 파일에는 경로만 남는다. 주소의 `PROJECT`는 파일에 적힌 프로젝트로 채운다. 한 시간짜리 액세스 토큰을 적어도 되지만, 그때는 `PROJECT`를 직접 바꾼다.
 - 요금이 드는 요청은 버튼을 눌렀을 때만 나간다. 기획은 답이 규칙에 어긋나면 한 번 더 묻는다.
 - 키는 저장 폴더의 `ai-settings.json`에 암호 없이 저장된다. 이 파일을 남에게 주거나 저장소에 올리지 않는다.
 - 새 카드군을 만들 때는 이미 있는 카드군과 사실상 같은지도 AI가 함께 판단한다. 같으면 새로 만들지 않고 거기에 넣는다. 작은 모델에는 묻지 않고 이름과 키워드만 견준다.
@@ -55,7 +56,7 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 순서는 `DesignBrief`(추첨) → `ForgePrompt`(지시문) → `LlmClient` → `PlanReader` → `PlanReview`(검토) → `CardForge`(조립과 정산)이고, `CardPlanner`가 이것을 잇는다.
 테스트는 가짜 서버(`FakeAiServer`)만 부른다.
 
-웹의 연성소에 있지만 여기 없는 것: Vertex 인증, 자연어 태그 사전, 레퍼런스 그림, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 미구현 효과 장부.
+웹의 연성소에 있지만 여기 없는 것: 자연어 태그 사전, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 미구현 효과 장부.
 
 ### 진화와 합체 연결
 
@@ -99,6 +100,14 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 - **TIPO가 고른 작가**(기본): 카드의 태그에 어울리는 작가 한 명을 TIPO가 고른다. 쓸 만한 이름이 나오지 않으면 화풍을 무작위로 고른다.
 - **작가 직접 적기**: 적은 작가 가운데 한 명을 쓴다.
 - **화풍 무작위**, 또는 유화나 수채화 같은 화풍 하나.
+
+### 레퍼런스 그림
+
+다른 카드의 그림을 보고 같은 인물이나 같은 그림체로 그리게 한다(NovelAI Precise Reference). 구도와 자세는 프롬프트를 따른다.
+
+- 그림 한 장마다 5 Anlas가 더 든다. Opus 구독도 마찬가지다. 그래서 늘 꺼진 채로 시작하고, 켠 것을 저장하지 않는다.
+- NovelAI 4.5 모델에서만 쓴다. V5에도 이 기능이 있지만 요청의 모양이 달라 옮기지 않았다. 다른 모델이면 보내지 않고 알린다.
+- `ArtReference`가 종류와 세기를, `ReferenceArt`가 NovelAI가 받는 크기로 맞추는 일을, `NovelAiClient.Draw`가 요청을 맡는다.
 
 ### TIPO
 
