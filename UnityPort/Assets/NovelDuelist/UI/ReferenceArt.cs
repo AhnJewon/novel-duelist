@@ -15,6 +15,8 @@ namespace NovelDuelist.UI
         {
             var source = CardArt.Load(file);
             if (source == null) return null;
+            // 기본값(Repeat)이면 늘릴 때 맨 위 가장자리에 맨 아래 색이 섞인다.
+            source.wrapMode = TextureWrapMode.Clamp;
             var size = ArtReference.CanvasFor(settings, source.width, source.height);
             float across = size.Width / (float)source.width, down = size.Height / (float)source.height;
             float scale = size.Fill ? Mathf.Max(across, down) : Mathf.Min(across, down);
