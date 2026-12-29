@@ -129,7 +129,7 @@ namespace NovelDuelist.Core
             if (place.Count == 0 && !card.IsStructure) place = Some(scene.Places, 1, random).ToList();
             if (pose.Count == 0) pose = Some(composition, 2, random).Concat(Some(action, 1, random)).ToList();
             var baseTags = People(card, forged.Subjects, $"{forged.ArtSeeds}, {forged.ArtPose}")
-                .Concat((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).SelectMany(flavor.ArtTagsOf))
+                .Concat((card.Races ?? new List<string>()).Select(key => Races.Find(key, forged.Races)).Where(r => r != null).SelectMany(flavor.ArtTagsOf))
                 // 앞에 적을수록 크게 나온다. 장소를 생김새 뒤에 두면 등대가 점처럼 작아진다.
                 .Concat(place).Concat(pose).Concat(Phrases(forged.ArtSeeds))
                 .Distinct().ToList();

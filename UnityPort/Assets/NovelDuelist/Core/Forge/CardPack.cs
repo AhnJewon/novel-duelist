@@ -85,6 +85,12 @@ namespace NovelDuelist.Core
         private readonly Archetype _chosen;
         private readonly int _foundingSlot = -1;
         private readonly int _evolveSlot = -1;
+
+        /// <summary>
+        /// 게임에 없는 효과를 하나 제안할 칸. 적어도 된다고만 하면 AI는 늘 비워 두고, 모든 칸에 시키면 쓸모없는 제안이 쌓인다.
+        /// </summary>
+        private readonly int _ideaSlot;
+        private readonly List<RaceSpec> _newRaces = new List<RaceSpec>();
         private readonly List<string> _usedInspirations = new List<string>();
         private readonly List<string> _duplicates = new List<string>();
 
@@ -99,6 +105,7 @@ namespace NovelDuelist.Core
             _order = order;
             _collection = collection;
             _random = random;
+            _ideaSlot = random.Next(Size);
             if (order.Theme.PicksArchetype)
             {
                 _chosen = order.Archetype ?? FavoriteArchetype(collection);
@@ -118,6 +125,9 @@ namespace NovelDuelist.Core
         public IReadOnlyList<Archetype> Archetypes =>
             _founded == null || _collection.Archetypes.Any(a => a.Id == _founded.Id) ? _collection.Archetypes : _collection.Archetypes.Append(_founded).ToList();
 
+        /// <summary>보관함의 종족과 이 팩에서 만든 종족.</summary>
+        public IReadOnlyList<RaceSpec> CustomRaces => _collection.CustomRaces.Concat(_newRaces).ToList();
+
         /// <summary>고르지 않았을 때의 카드군. 카드를 가장 많이 가진 것이다.</summary>
         public static Archetype FavoriteArchetype(CardCollection collection) =>
             collection.Archetypes.OrderByDescending(a => collection.Cards.Count(c => c.ThemeId == a.Id)).FirstOrDefault();
@@ -133,6 +143,7 @@ namespace NovelDuelist.Core
             if ((forged == null) != (slot.Duplicate != null)) throw new ArgumentException("칸에 맞지 않는 카드입니다.", nameof(forged));
             if (slot.FoundsArchetype) _founded = forged.Archetype;
             if (slot.EvolveCondition != null) _evolveBase = forged;
+            if (forged?.NewRace != null) _newRaces.Add(forged.NewRace);
             if (slot.EvolvesFrom != null)
             {
                 // 이름은 만든 뒤에도 고쳐지므로, AI에게 맞추게 하지 않고 둘 다 끝난 여기서 잇는다.
@@ -236,7 +247,7 @@ namespace NovelDuelist.Core
             IsStaple = !slot.FoundsArchetype && slot.Archetype == null && slot.EvolveCondition == null && slot.EvolvesFrom == null,
             GrowsLater = slot.EvolveCondition != null, EvolvesFrom = slot.EvolvesFrom,
             Inspiration = slot.Archetype != null || slot.EvolvesFrom != null ? null : NextInspiration(slot.CardType),
-            Flavor = _order.Flavor,
+            Flavor = _order.Flavor, CustomRaces = CustomRaces, AsksForIdea = slot.Index == _ideaSlot,
         };
 
         /// <summary>한 팩에서 같은 소재를 두 번 주지 않는다. 다 썼으면 AI에게 맡긴다.</summary>

@@ -968,6 +968,219 @@ namespace NovelDuelist.Tests
         }
 
         [UnityTest]
+        public IEnumerator NewRaceFieldOnlyShowsForUnitsAndPersistsCreatedRace()
+        {
+            const string lavaJson = "{\"name\":\"용암 투사\",\"element\":\"fire\",\"visualSeeds\":\"molten brute\",\"place\":\"volcano\",\"pose\":\"full body\","
+                + "\"attack\":12,\"defense\":5,\"hp\":24,\"newRace\":{\"key\":\"magma_kin\",\"name\":\"용암족\",\"tags\":[\"molten skin\",\"lava cracks\"]},"
+                + "\"skill\":{\"name\":\"분출\",\"damage\":14}}";
+            var server = new FakeCustomServer(lavaJson);
+            BattleScreen.AiHandler = server;
+            yield return OpenScene();
+
+            Click("forgeButton");
+            var newRace = _root.Q<TextField>("forgeNewRace");
+            Assert.IsFalse(newRace.ClassListContains("hidden"));
+            Assert.AreEqual(Races.MaxNameLength, newRace.maxLength);
+
+            var typeChoice = _root.Q("forgeOptions").Q<DropdownField>();
+            foreach (string nonUnit in new[] { "주문", "함정", "건축물" })
+            {
+                typeChoice.index = typeChoice.choices.IndexOf(nonUnit);
+                Assert.IsTrue(newRace.ClassListContains("hidden"), $"{nonUnit}에서는 새 종족 칸이 숨겨져야 한다");
+            }
+            typeChoice.index = typeChoice.choices.IndexOf("소환수");
+            Assert.IsFalse(newRace.ClassListContains("hidden"));
+
+            newRace.value = "용암족";
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("saveForgedButton").enabledSelf);
+            StringAssert.Contains("newRace", server.LastChatRequest);
+            StringAssert.Contains("용암족", server.LastChatRequest);
+            StringAssert.Contains("새 종족 [용암족]", _root.Q<Label>("forgeNotes").text);
+
+            Click("saveForgedButton");
+            Assert.AreEqual("", newRace.value, "저장 뒤에는 새 종족 칸이 비워져야 한다");
+
+            var saved = new CollectionStore(_saveFolder).Load(out _);
+            Assert.AreEqual("용암족", saved.Races.Single().Name);
+            CollectionAssert.AreEqual(new[] { "molten skin", "lava cracks" }, saved.Races.Single().ArtTags);
+        }
+
+        [UnityTest]
+        public IEnumerator OverBudgetCardShowsDustCostBlocksSaveWhenShortAndSpendsDustWhenAffordable()
+        {
+            const string greedyJson = "{\"name\":\"탐욕의 창\",\"element\":\"fire\",\"visualSeeds\":\"spear\","
+                + "\"skill\":{\"name\":\"꿰뚫기\",\"damage\":22,\"targetScope\":\"all\",\"drawCards\":2,\"shield\":14,\"pierceShield\":true}}";
+            BattleScreen.AiHandler = new FakeCustomServer(greedyJson);
+            yield return OpenScene();
+
+            Click("forgeButton");
+            var toggle = _root.Q<Toggle>("forgeOverBudget");
+            Assert.IsFalse(toggle.value, "예산 넘기기는 꺼진 채로 시작해야 한다");
+            StringAssert.Contains("대전에서는 예산에 맞춰 줄어듭니다", _root.Q<Label>("forgeOverBudgetNote").text);
+            Assert.AreEqual("보유 가루 0", _root.Q<Label>("forgeDust").text);
+
+            var filters = _root.Q("forgeOptions").Query<DropdownField>().ToList();
+            filters[0].index = filters[0].choices.IndexOf("주문");
+            filters[2].index = filters[2].choices.IndexOf("에픽");
+            filters[3].index = filters[3].choices.IndexOf("1");
+            toggle.value = true;
+
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("planButton").enabledSelf);
+
+            var drawDust = _root.Q<Label>("forgeDrawDust");
+            var saveDust = _root.Q<Label>("forgeSaveDust");
+            Assert.IsFalse(drawDust.ClassListContains("hidden"));
+            Assert.IsFalse(saveDust.ClassListContains("hidden"));
+            Assert.IsTrue(drawDust.ClassListContains("is-short"));
+            Assert.IsTrue(saveDust.ClassListContains("is-short"));
+            StringAssert.Contains("가루가 모자랍니다", drawDust.text);
+            StringAssert.Contains("가루가 모자랍니다", saveDust.text);
+            StringAssert.Contains("크레딧", drawDust.text);
+            Assert.IsFalse(_root.Q<Button>("saveForgedButton").enabledSelf, "가루가 모자라면 저장 버튼을 막아야 한다");
+
+            // 비활성 버튼이라 클릭이 무시되고, 카드와 부족 안내는 화면에 그대로 남는다.
+            Click("saveForgedButton");
+            Assert.IsFalse(_root.Q("forgeResult").ClassListContains("hidden"), "가루가 모자라면 카드가 화면에 남아야 한다");
+            StringAssert.Contains("가루가 모자랍니다", saveDust.text);
+            Assert.IsNull(new CollectionStore(_saveFolder).Load(out _), "가루가 모자라면 저장 파일이 생기지 않아야 한다");
+
+            // 가루가 넉넉하면 저장되며 가루가 줄고 값이 표시된다.
+            const int startDust = 500;
+            new CollectionStore(_saveFolder).Save(new CollectionSave { Dust = startDust });
+            yield return OpenScene();
+
+            Click("forgeButton");
+            Assert.AreEqual($"보유 가루 {startDust}", _root.Q<Label>("forgeDust").text);
+            filters = _root.Q("forgeOptions").Query<DropdownField>().ToList();
+            filters[0].index = filters[0].choices.IndexOf("주문");
+            filters[2].index = filters[2].choices.IndexOf("에픽");
+            filters[3].index = filters[3].choices.IndexOf("1");
+            _root.Q<Toggle>("forgeOverBudget").value = true;
+
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("planButton").enabledSelf);
+            Assert.IsTrue(_root.Q<Button>("saveForgedButton").enabledSelf);
+            Assert.IsFalse(_root.Q<Label>("forgeSaveDust").ClassListContains("is-short"));
+            StringAssert.Contains(startDust.ToString(), _root.Q<Label>("forgeDrawDust").text);
+
+            yield return null;
+            AssertFitsViewport(_root.Q("forgeResult"));
+
+            Click("saveForgedButton");
+            Assert.IsFalse(_root.Q<Toggle>("forgeOverBudget").value, "저장 뒤에는 예산 넘기기가 다시 꺼져야 한다");
+            var after = new CollectionStore(_saveFolder).Load(out _);
+            var savedCard = after.Cards.Single(c => c.Name == "탐욕의 창");
+            int price = Dust.PriceOf(savedCard);
+            Assert.Greater(price, 0);
+            Assert.AreEqual(startDust - price, after.Dust);
+            StringAssert.Contains($"가루 {price}개를 냈습니다", _root.Q<Label>("forgeStatus").text);
+            Assert.AreEqual($"보유 가루 {startDust - price}", _root.Q<Label>("forgeDust").text);
+
+            Click("closeForgeButton");
+            Click("collectionButton");
+            Assert.AreEqual($"보유 가루 {startDust - price}", _root.Q<Label>("collectionDust").text);
+        }
+
+        [UnityTest]
+        public IEnumerator BoosterPackPreselectsMaxOwnedCardAndTurnsItIntoDust()
+        {
+            // 어느 종류와 속성으로 뽑혀도 이름이 바뀌지 않고, 카드군 없는 카드만 뽑아 100% 같은 이름으로 맞춘다.
+            const string cardName = "별빛의 기록";
+            var maxed = TestUnit("max-owned-dust", cardName, "rare", 2, 6, 2, 14);
+            maxed.Copies = CardCollection.MaxCopies;
+            new CollectionStore(_saveFolder).Save(new CollectionSave { Cards = new List<Card> { maxed } });
+
+            string sameNameJson = "{\"name\":\"" + cardName + "\",\"element\":\"fire\",\"visualSeeds\":\"hero\","
+                + "\"attack\":8,\"hp\":16,\"skill\":{\"damage\":8}}";
+            BattleScreen.AiHandler = new FakeCustomServer(sameNameJson);
+            yield return OpenScene();
+
+            Click("boosterButton");
+            Assert.AreEqual("보유 가루 0", _root.Q<Label>("boosterDust").text);
+            Click("theme_archetype_focus");
+            var focusChoice = _root.Q("boosterFocus").Q<DropdownField>();
+            focusChoice.index = focusChoice.choices.IndexOf("카드군 없는 카드만");
+
+            Click("boosterOpenButton");
+            yield return WaitUntil(() => _root.Q<Button>("boosterOpenButton").text == "개봉 완료");
+
+            int dustSlot = Enumerable.Range(0, CardPack.Size)
+                .First(i => _root.Q($"packSlot_{i}").Q(className: "pack-badge--dust") != null);
+            Assert.IsTrue(_root.Q($"packSlot_{dustSlot}").ClassListContains("is-picked-slot"), "이미 3장 가진 카드도 처음부터 골라 둬야 한다");
+
+            // 그 카드가 보이게 눌러 상세 설명의 가루 안내를 확인한다 (토글되므로 두 번 누른다).
+            Click(_root.Q($"packSlot_{dustSlot}").Q<Button>($"packPick_{dustSlot}"));
+            Click(_root.Q($"packSlot_{dustSlot}").Q<Button>($"packPick_{dustSlot}"));
+            int expectedDust = Dust.ValueOf(maxed.Rarity);
+            StringAssert.Contains($"가루 {expectedDust}", _root.Q<Label>("boosterNotes").text);
+
+            for (int i = 0; i < CardPack.Size; i++)
+                if (i != dustSlot) Click($"packPick_{i}");
+            Assert.AreEqual("고른 1장 보관함에 저장", _root.Q<Button>("boosterKeepButton").text);
+            Click("boosterKeepButton");
+
+            StringAssert.Contains($"가루 {expectedDust}", _root.Q<Label>("boosterStatus").text);
+            Assert.AreEqual($"보유 가루 {expectedDust}", _root.Q<Label>("boosterDust").text);
+            Assert.AreEqual(expectedDust, new CollectionStore(_saveFolder).Load(out _).Dust);
+        }
+
+        [UnityTest]
+        public IEnumerator LedgerModalShowsSortedEntriesWithoutRichTextRemovesEntryAndFitsViewport()
+        {
+            var store = new CollectionStore(_saveFolder);
+            var ledger = new EffectLedger();
+            var now = new DateTime(2026, 12, 29, 6, 0, 0, DateTimeKind.Utc);
+            ledger.Record(new EffectIdea { Name = "rareIdea", Note = "적은 요청", Source = EffectIdea.Proposed }, "카드A", now);
+            ledger.Record(new EffectIdea { Name = "<color=red><b>steal</b></color>", Note = "<i>상대 카드 훔치기</i>", Source = EffectIdea.Proposed }, "<b>도둑</b>", now);
+            ledger.Record(new EffectIdea { Name = "<color=red><b>steal</b></color>", Note = "두 번째", Source = EffectIdea.UnknownField, Value = "2" }, "카드B", now.AddMinutes(1));
+            store.SaveLedger(ledger);
+            yield return OpenScene();
+
+            Click("forgeButton");
+            Click("openLedgerButton");
+            var panel = _root.Q("ledgerPanel");
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            Assert.AreEqual("총 2건", _root.Q<Label>("ledgerSummary").text);
+
+            var rows = _root.Q("ledgerList").Query(className: "ledger-row").ToList();
+            Assert.AreEqual(2, rows.Count);
+            var topName = rows[0].Q<Label>(className: "ledger-row__name");
+            Assert.AreEqual("<color=red><b>steal</b></color>", topName.text);
+            Assert.IsFalse(topName.enableRichText, "AI가 쓴 이름은 리치 텍스트를 꺼야 한다");
+            Assert.AreEqual("2회", rows[0].Q<Label>(className: "ledger-row__count").text);
+            var firstSample = rows[0].Q<Label>(className: "ledger-row__sample");
+            StringAssert.Contains("<b>도둑</b>", firstSample.text);
+            StringAssert.Contains("<i>상대 카드 훔치기</i>", firstSample.text);
+            Assert.IsFalse(firstSample.enableRichText, "AI가 쓴 설명은 리치 텍스트를 꺼야 한다");
+            Assert.AreEqual("rareIdea", rows[1].Q<Label>(className: "ledger-row__name").text);
+
+            yield return null;
+            AssertFitsViewport(panel.Q(className: "ledger__panel"));
+            AssertFitsViewport(_root.Q("forgeForm"));
+
+            Click(rows[0].Q<Button>(className: "ledger-row__remove"));
+            Assert.AreEqual("총 1건", _root.Q<Label>("ledgerSummary").text);
+            Assert.AreEqual("rareidea", store.LoadLedger().Entries.Single().Key);
+
+            Click("closeLedgerButton");
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+        }
+
+        private void AssertFitsViewport(VisualElement element)
+        {
+            var view = _root.worldBound;
+            var box = element.worldBound;
+            Assert.Greater(box.width, 100f, $"{element.name} 폭이 너무 작다");
+            Assert.Greater(box.height, 100f, $"{element.name} 높이가 너무 작다");
+            Assert.GreaterOrEqual(box.xMin, view.xMin - 1f, $"{element.name} 왼쪽이 화면 밖이다 ({box} / {view})");
+            Assert.GreaterOrEqual(box.yMin, view.yMin - 1f, $"{element.name} 위쪽이 화면 밖이다 ({box} / {view})");
+            Assert.LessOrEqual(box.xMax, view.xMax + 1f, $"{element.name} 오른쪽이 화면 밖이다 ({box} / {view})");
+            Assert.LessOrEqual(box.yMax, view.yMax + 1f, $"{element.name} 아래쪽이 화면 밖이다 ({box} / {view})");
+        }
+
+        [UnityTest]
         public IEnumerator KeywordWindowOpensAcrossScreensAndSwitchesKeywords()
         {
             var server = new FakePackServer();
@@ -1215,6 +1428,27 @@ namespace NovelDuelist.Tests
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("{\"message\":{\"content\":\"" + Card + "\"},\"done_reason\":\"stop\"}"),
+            };
+        }
+    }
+
+    /// <summary>원하는 카드 JSON을 돌려주고 보낸 요청을 기록하는 가짜 서버.</summary>
+    internal sealed class FakeCustomServer : HttpMessageHandler
+    {
+        private readonly string _escapedJson;
+
+        public string LastChatRequest { get; private set; }
+
+        public FakeCustomServer(string cardJson) =>
+            _escapedJson = cardJson.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync();
+            if (request.RequestUri.AbsolutePath.Contains("chat")) LastChatRequest = body;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"message\":{\"content\":\"" + _escapedJson + "\"},\"done_reason\":\"stop\"}", Encoding.UTF8, "application/json"),
             };
         }
     }

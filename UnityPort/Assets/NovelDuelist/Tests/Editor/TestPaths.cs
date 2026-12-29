@@ -16,6 +16,10 @@ namespace NovelDuelist.Tests
         public static string StarterLibrary =>
             Path.Combine(SourceFolder(), "..", "..", "Data", "card-library.json");
 
+        /// <summary>웹판이 쌓은 미구현 효과 장부.</summary>
+        public static string WebEffectRequests =>
+            Path.GetFullPath(Path.Combine(SourceFolder(), "..", "..", "..", "..", "..", "_verify", "effect-requests.json"));
+
         private static string SourceFolder([CallerFilePath] string path = null) => Path.GetDirectoryName(Path.GetFullPath(path));
     }
 }

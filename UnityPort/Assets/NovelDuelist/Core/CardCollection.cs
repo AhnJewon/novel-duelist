@@ -20,6 +20,11 @@ namespace NovelDuelist.Core
 
         /// <summary>출전 덱의 카드 id. null이면 아직 손대지 않은 것이라 시작 덱을 쓴다.</summary>
         public List<string> Deck;
+
+        public int Dust;
+
+        /// <summary>새로 만든 종족. 기본 종족은 넣지 않는다.</summary>
+        public List<RaceSpec> Races = new List<RaceSpec>();
     }
 
     public sealed class ImportResult
@@ -37,7 +42,7 @@ namespace NovelDuelist.Core
         /// <summary>이미 있는 카드라 매수가 늘었다.</summary>
         Copy,
 
-        /// <summary>이미 가질 수 있는 만큼 가져서 얻지 못했다.</summary>
+        /// <summary>이미 가질 수 있는 만큼 가져서 가루가 됐다.</summary>
         Full,
     }
 
@@ -54,6 +59,7 @@ namespace NovelDuelist.Core
         private List<Archetype> _importedArchetypes;
         private List<string> _deck;
         private readonly List<BossDefinition> _forgedBosses;
+        private readonly List<RaceSpec> _customRaces;
 
         /// <summary>최근에 얻은 카드가 앞이고 기본 카드가 뒤다.</summary>
         public IReadOnlyList<Card> Cards { get; private set; }
@@ -65,12 +71,22 @@ namespace NovelDuelist.Core
         /// <summary>연성한 보스. 최근에 만든 것이 앞이다. 기본 보스는 들어 있지 않다.</summary>
         public IReadOnlyList<BossDefinition> ForgedBosses => _forgedBosses;
 
+        /// <summary>가진 가루. 더 가질 수 없는 카드가 나올 때 쌓이고, 예산을 넘긴 카드를 저장할 때 쓴다.</summary>
+        public int Dust { get; private set; }
+
+        /// <summary>새로 만든 종족. 기본 종족은 Races.All에 있다.</summary>
+        public IReadOnlyList<RaceSpec> CustomRaces => _customRaces;
+
         public CardCollection(CardLibrary shipped, CollectionSave save = null)
         {
             _shipped = shipped;
             _imported = save?.Cards ?? new List<Card>();
             _importedArchetypes = save?.Archetypes ?? new List<Archetype>();
             _forgedBosses = (save?.Bosses ?? new List<BossDefinition>()).Select(BossForge.Admit).Where(b => b != null).ToList();
+            _customRaces = (save?.Races ?? new List<RaceSpec>())
+                .Where(r => !string.IsNullOrEmpty(r?.Key) && !string.IsNullOrEmpty(r.Name) && r.ArtTags != null && Races.Get(r.Key) == null)
+                .GroupBy(r => r.Key).Select(same => same.First()).ToList();
+            Dust = Math.Max(0, save?.Dust ?? 0);
             Merge();
             _starterDeck = Playable(shipped.StarterDeck);
             _deck = save?.Deck != null ? Playable(save.Deck) : _starterDeck.ToList();
@@ -95,6 +111,8 @@ namespace NovelDuelist.Core
             Archetypes = _importedArchetypes,
             Bosses = _forgedBosses,
             Deck = _deck.SequenceEqual(_starterDeck) ? null : _deck,
+            Dust = Dust,
+            Races = _customRaces,
         };
 
         public Card Find(string id) => Cards.FirstOrDefault(c => c.Id == id);
@@ -210,10 +228,35 @@ namespace NovelDuelist.Core
             return result;
         }
 
-        /// <summary>카드 한 장을 얻는다. 같은 카드군에 같은 이름이 이미 있으면 그 카드가 한 장 는다 (원본 card-copies.js).</summary>
+        /// <summary>연성한 카드를 저장할 수 있는가. 예산을 넘긴 카드는 그만큼 가루가 있어야 한다.</summary>
+        public PlayCheck CanKeep(ForgedCard forged)
+        {
+            int price = Core.Dust.PriceOf(forged.Card);
+            return price <= Dust ? PlayCheck.Allowed
+                : PlayCheck.Denied($"가루가 모자랍니다. 예산을 넘긴 만큼 가루 {price}개가 드는데 {Dust}개만 있습니다.");
+        }
+
+        /// <summary>연성한 카드를 보관함에 넣고 가루를 낸다. 함께 만든 카드군과 종족도 더한다.</summary>
+        /// <returns>가루가 모자라면 아무것도 바꾸지 않고 false.</returns>
+        public bool Keep(ForgedCard forged)
+        {
+            if (!CanKeep(forged).Ok) return false;
+            Dust -= Core.Dust.PriceOf(forged.Card);
+            AddRacesOf(forged.Card, new[] { forged.NewRace });
+            Import(new[] { forged.Card }, forged.IsNewArchetype ? new[] { forged.Archetype } : new Archetype[0], new string[0]);
+            return true;
+        }
+
+        /// <summary>카드의 종족 가운데 보관함이 아직 모르는 것을 더한다.</summary>
+        /// <param name="created">함께 만든 종족들. null이 섞여 있어도 된다.</param>
+        internal void AddRacesOf(Card card, IEnumerable<RaceSpec> created) => _customRaces.AddRange(created
+            .Where(r => r != null && card.Races?.Contains(r.Key) == true && Races.Find(r.Key, _customRaces) == null).ToList());
+
+        /// <summary>카드 한 장을 얻는다. 더 가질 수 없으면 가루가 된다. 같은 카드군에 같은 이름이 이미 있으면 그 카드가 한 장 는다 (원본 card-copies.js).</summary>
         /// <param name="archetype">카드의 카드군. 보관함에 없으면 함께 더한다.</param>
+        /// <param name="races">함께 만든 종족들. 카드가 쓰는 것만 더한다.</param>
         /// <param name="owned">보관함에 있는 카드. 이미 있던 카드면 넘긴 것과 다를 수 있다.</param>
-        public Acquired Acquire(Card card, Archetype archetype, out Card owned)
+        public Acquired Acquire(Card card, Archetype archetype, out Card owned, IEnumerable<RaceSpec> races = null)
         {
             string theme = card.ThemeId ?? "";
             owned = Find(card.Id) ?? Cards.FirstOrDefault(c => c.Name == card.Name && (c.ThemeId ?? "") == theme);
@@ -221,10 +264,15 @@ namespace NovelDuelist.Core
             {
                 owned = card;
                 var archetypes = archetype == null || Archetypes.Any(a => a.Id == archetype.Id) ? new Archetype[0] : new[] { archetype };
+                AddRacesOf(card, races ?? new RaceSpec[0]);
                 Import(new[] { card }, archetypes, new string[0]);
                 return Acquired.New;
             }
-            if (Owned(owned) >= MaxCopies) return Acquired.Full;
+            if (Owned(owned) >= MaxCopies)
+            {
+                Dust += Core.Dust.ValueOf(owned.Rarity);
+                return Acquired.Full;
+            }
             int copies = Owned(owned) + 1;
             if (!IsImported(owned))
             {
@@ -241,6 +289,8 @@ namespace NovelDuelist.Core
         {
             if (!_imported.Remove(card)) return false;
             Merge();
+            // 아무도 쓰지 않는 종족이 자리를 차지하면 언젠가 새 종족을 만들 수 없게 된다.
+            _customRaces.RemoveAll(r => !Cards.Any(c => c.Races?.Contains(r.Key) == true) && !Archetypes.Any(a => a.Races.Contains(r.Key)));
             _deck = Playable(_deck);
             return true;
         }

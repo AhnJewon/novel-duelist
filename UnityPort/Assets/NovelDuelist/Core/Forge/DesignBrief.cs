@@ -38,6 +38,15 @@ namespace NovelDuelist.Core
         /// <summary>합체 재료가 될 카드. 셋까지 쓴다(ForgeLinks.MaterialChoices). 소환수를 만들 때만 읽는다.</summary>
         public IReadOnlyList<Card> FusionMaterials;
 
+        /// <summary>새로 만들 종족의 이름. 비우면 가끔 추첨으로만 새 종족이 나온다. 소환수를 만들 때만 읽는다.</summary>
+        public string NewRace;
+
+        /// <summary>지금까지 만든 종족(CardCollection.CustomRaces). 이것을 주어야 AI가 그 종족을 다시 쓴다.</summary>
+        public IReadOnlyList<RaceSpec> CustomRaces = new RaceSpec[0];
+
+        /// <summary>적은 것을 예산에 맞춰 깎지 않는다. 마나를 올려도 넘치는 만큼은 저장할 때 가루로 낸다(Dust.PriceOf).</summary>
+        public bool AllowOverBudget;
+
         internal bool IsFusion => FusionMaterials != null && FusionMaterials.Count > 0;
 
         // ── 카드팩이 정하는 것 ───────────────────────────────────
@@ -57,8 +66,16 @@ namespace NovelDuelist.Core
         /// <summary>이 카드로 진화하는 앞 단계의 카드.</summary>
         public ForgedCard EvolvesFrom;
 
+        /// <summary>게임에 없는 효과를 하나 제안하게 할 카드인가. 큰 모델만 따른다.</summary>
+        public bool AsksForIdea;
+
+        internal RaceSpec FindRace(string key) => Races.Find(key, CustomRaces);
+
         internal ForgeRequest Clone() => (ForgeRequest)MemberwiseClone();
     }
+
+    /// <summary>게임에 없는 효과를 AI가 적을 수 있는가.</summary>
+    public enum IdeaAsk { No, Welcome, Required }
 
     public enum EffectRole { Free, Vanilla, Defensive, Utility, Offensive }
 
@@ -78,6 +95,12 @@ namespace NovelDuelist.Core
         /// <summary>뽑힌 종족. null이면 종족이 없거나, RaceIsOpen일 때는 AI가 고른다.</summary>
         public string Race { get; private set; }
         public bool RaceIsOpen { get; private set; }
+
+        /// <summary>이 카드와 함께 새 종족을 만든다.</summary>
+        public bool FoundsRace { get; private set; }
+
+        /// <summary>작은 모델은 쓸 줄 모르는 칸이 늘면 다른 칸까지 틀려서 묻지 않는다.</summary>
+        public IdeaAsk Idea { get; private set; }
 
         /// <summary>그림에 나오는 인물의 수.</summary>
         public int Subjects { get; private set; }
@@ -114,7 +137,7 @@ namespace NovelDuelist.Core
         internal double PowerForEffect => EffectRoom / MaxEffects;
 
         /// <summary>몸을 가장 작게 잡았을 때 효과에 쓸 수 있는 힘.</summary>
-        internal double EffectRoom => Math.Max(0, Allowance - PowerBudget.StatPower(BodyUpto(0)));
+        internal double EffectRoom => Request.AllowOverBudget ? RoomWithoutBudget : Math.Max(0, Allowance - PowerBudget.StatPower(BodyUpto(0)));
 
         /// <summary>
         /// 이 마나로 담을 수 있는 몸의 범위.
@@ -140,6 +163,7 @@ namespace NovelDuelist.Core
         {
             get
             {
+                if (Request.AllowOverBudget) return 1;
                 double left = Allowance - (Role == EffectRole.Vanilla ? 0 : MaxEffects * PowerPerEffect);
                 double share = 1;
                 while (share > 0 && PowerBudget.StatPower(BodyUpto(share)) > left) share -= 0.1;
@@ -148,6 +172,11 @@ namespace NovelDuelist.Core
         }
 
         private const double PowerPerEffect = 2.5;
+
+        /// <summary>예산을 넘겨도 되는 카드가 효과에 쓰는 힘. 등급이 허락하는 어떤 효과보다 크다.</summary>
+        private const double RoomWithoutBudget = 100;
+
+        private const double NewRaceChance = 0.15;
 
         private double Allowance => PowerBudget.Allowed(Rarity, Cost, CardType) / PowerBudget.FusionDiscount(Request.FusionMaterials?.Count ?? 0);
 
@@ -180,6 +209,9 @@ namespace NovelDuelist.Core
             var (attack, defense, hp) = FullBody;
             return new Card { CardType = CardType, Attack = attack.Upto(share).Max, Defense = defense.Upto(share).Max, Hp = hp.Upto(share).Max };
         }
+
+        /// <summary>종족 추첨에서 "새로 만든다"가 뽑혔다는 표시.</summary>
+        private const string NewRaceRoll = "+";
 
         private static readonly double[] CostWeights = { 18, 22, 20, 15, 12, 8 };
 
@@ -228,7 +260,8 @@ namespace NovelDuelist.Core
             // 🐛 수정: 컨셉이 있어도 성향을 뽑아서, 갑옷을 고쳐 주는 대장장이가 적을 때리고 인형을 고치는 장인은 효과가 없었다.
             // 큰 모델은 컨셉에 맞는 효과를 스스로 고른다. 작은 모델은 맡기면 늘 피해만 골라서 성향을 뽑아 준다.
             var role = Pick(random, RoleWeights[request.CardType].Where(r => !hasConcept || r.Item1 != EffectRole.Vanilla).ToArray());
-            brief.Role = hasEffectRequest || (hasConcept && largeModel) ? EffectRole.Free : role;
+            // 예산을 넘겨도 된다고 한 카드에서 성향에 맞지 않는다고 효과를 빼면, 깎지 않는다는 약속이 거짓이 된다.
+            brief.Role = hasEffectRequest || (hasConcept && largeModel) || request.AllowOverBudget ? EffectRole.Free : role;
             if (request.CardType == CardTypes.Trap) brief.RollTrap(random);
             if (request.CardType == CardTypes.Unit) brief.RollRace(hasConcept, random);
             // 🐛 수정: 컨셉이 "첫 제자" 한 명인데 두 명이 뽑혀 그대로 그려졌다.
@@ -242,6 +275,8 @@ namespace NovelDuelist.Core
             // 새 카드군의 첫 카드는 뒤따를 카드의 본보기라 늘 담는다.
             brief.KeywordInName = request.Affiliation == Affiliation.New || random.NextDouble() < 0.7;
             brief.NewKeywordCount = Pick(random, (1, 72), (2, 21), (3, 7));
+            brief.Idea = !largeModel ? IdeaAsk.No : request.AsksForIdea ? IdeaAsk.Required
+                : hasConcept || !string.IsNullOrWhiteSpace(request.EffectRequest) ? IdeaAsk.Welcome : IdeaAsk.No;
             brief.NewElementCount = Pick(random, (1, 60), (2, 30), (Elements.All.Length, 10));
             return brief;
         }
@@ -304,18 +339,30 @@ namespace NovelDuelist.Core
 
         private void RollRace(bool hasConcept, Random random)
         {
+            if (!string.IsNullOrWhiteSpace(Request.NewRace))
+            {
+                FoundsRace = true;
+                return;
+            }
             var same = Request.EvolvesFrom?.Card ?? Request.EvolvesTo;
             if (same != null)
             {
                 // 자라도 같은 존재다.
-                Race = same.Races?.FirstOrDefault(r => Races.Get(r) != null);
+                Race = same.Races?.FirstOrDefault(r => Request.FindRace(r) != null);
                 return;
             }
-            var own = Request.Archetype?.Races.Where(r => Races.Get(r) != null).ToList();
+            var own = Request.Archetype?.Races.Where(r => Request.FindRace(r) != null).ToList();
             if (own != null && own.Count > 0) Race = own[random.Next(own.Count)];
             // 컨셉에 "드래곤"이라고 적었는데 다른 종족이 뽑히면 안 된다.
             else if (hasConcept || !string.IsNullOrWhiteSpace(Request.ArchetypeConcept)) RaceIsOpen = true;
-            else Race = Pick(random, Races.All.Select(r => (r.Key, (double)r.Weight)).Append((null, 6)).ToArray());
+            else
+            {
+                var known = Races.AllWith(Request.CustomRaces).Select(r => (r.Key, (double)r.Weight)).Append((null, 6)).ToList();
+                double newRace = known.Count > Races.MaxKinds ? 0 : known.Sum(r => r.Item2) * NewRaceChance / (1 - NewRaceChance);
+                Race = Pick(random, known.Append((NewRaceRoll, newRace)).ToArray());
+                FoundsRace = Race == NewRaceRoll;
+                if (FoundsRace) Race = null;
+            }
         }
 
         private static int RollSubjects(string cardType, Random random)

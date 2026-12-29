@@ -29,6 +29,7 @@ namespace NovelDuelist.UI
         private readonly ScrollView _grid;
         private readonly ScrollView _deckList;
         private readonly Label _title;
+        private readonly Label _dustLabel;
         private readonly Label _status;
         private readonly Label _deckTitle;
         private readonly Label _deckStats;
@@ -58,6 +59,7 @@ namespace NovelDuelist.UI
             _grid = root.Q<ScrollView>("cardGrid");
             _deckList = root.Q<ScrollView>("deckList");
             _title = root.Q<Label>("collectionTitle");
+            _dustLabel = root.Q<Label>("collectionDust");
             _status = root.Q<Label>("collectionStatus");
             _deckTitle = root.Q<Label>("deckTitle");
             _deckStats = root.Q<Label>("deckStats");
@@ -177,6 +179,7 @@ namespace NovelDuelist.UI
             _title.text = _tiles.Count == _collection.Cards.Count
                 ? $"보관함 {_collection.Cards.Count}장"
                 : $"보관함 {_collection.Cards.Count}장 중 {_tiles.Count}장";
+            _dustLabel.text = $"보유 가루 {_collection.Dust}";
             RefreshDeck();
         }
 

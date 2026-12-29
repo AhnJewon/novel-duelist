@@ -45,11 +45,18 @@ namespace NovelDuelist.Core
             };
         }
 
-        public void Fit(bool costLocked)
+        /// <param name="overBudget">마나를 올려도 넘치는 것은 깎지 않고 둔다. 규칙에 어긋난 것은 그래도 뺀다.</param>
+        public void Fit(bool costLocked, bool overBudget = false)
         {
             NormalizeStatus();
             NormalizeActivated();
             RemoveAboveRarity();
+            if (overBudget)
+            {
+                FillEmptyCard();
+                if (!costLocked) RaiseCost();
+                return;
+            }
             if (!costLocked) MoveCost();
 
             var target = Skill.TargetScope;

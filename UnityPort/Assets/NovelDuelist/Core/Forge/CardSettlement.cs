@@ -29,7 +29,8 @@ namespace NovelDuelist.Core
 
         /// <param name="costLocked">마나를 움직이지 않고 내용을 깎아 맞춘다. 마나를 먼저 정한 카드가 이렇다.</param>
         /// <param name="notes">무엇을 바꿨는지 적는다. 필요 없으면 null.</param>
-        public static Card Settle(Card plan, bool costLocked, List<string> notes = null)
+        /// <param name="overBudget">예산을 넘긴 만큼 깎지 않고 PowerDebt에 적는다.</param>
+        public static Card Settle(Card plan, bool costLocked, List<string> notes = null, bool overBudget = false)
         {
             var card = plan.Clone();
             var rules = RarityRules.Get(card.Rarity);
@@ -39,7 +40,7 @@ namespace NovelDuelist.Core
             ClampStats(card, rules);
             ClampSkill(card, rules);
 
-            new BudgetFitter(card, rules, notes).Fit(costLocked);
+            new BudgetFitter(card, rules, notes).Fit(costLocked, overBudget);
             if (notes != null) NoteNumbers(plan, card, notes);
 
             var skill = card.Skill;
@@ -53,6 +54,7 @@ namespace NovelDuelist.Core
             }
             else skill.DamageTarget = skill.DamageTarget ?? "any";
             SettleLinks(card);
+            card.PowerDebt = overBudget ? PowerBudget.Debt(card) : 0;
             WriteTexts(card);
             return card;
         }

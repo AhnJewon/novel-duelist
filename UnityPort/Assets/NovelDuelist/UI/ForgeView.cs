@@ -45,11 +45,14 @@ namespace NovelDuelist.UI
         private readonly VisualElement _materialChips;
         private readonly TextField _materialSearch;
         private readonly ScrollView _materialList;
+        private readonly TextField _newRace;
         private readonly TextField _name;
         private readonly TextField _effect;
+        private readonly Toggle _overBudget;
         private readonly Button _planButton;
         private readonly Button _stopButton;
         private readonly Label _planCost;
+        private readonly Label _dustLabel;
         private readonly Label _status;
         private readonly VisualElement _result;
         private readonly VisualElement _cardSlot;
@@ -66,11 +69,17 @@ namespace NovelDuelist.UI
         private readonly Label _refFidelityValue;
         private readonly VisualElement _refFidelityRow;
         private readonly Toggle _refOutfit;
+        private readonly Label _drawDust;
         private readonly Button _rewriteButton;
         private readonly Button _drawButton;
         private readonly Label _drawCost;
+        private readonly Label _saveDust;
         private readonly Toggle _toDeck;
         private readonly Button _saveButton;
+        private readonly VisualElement _ledgerPanel;
+        private readonly Label _ledgerSummary;
+        private readonly ScrollView _ledgerList;
+        private readonly Label _ledgerError;
 
         private Choice<string> _type;
         private Choice<string> _element;
@@ -117,11 +126,14 @@ namespace NovelDuelist.UI
             _materialChips = root.Q("forgeMaterialChips");
             _materialSearch = root.Q<TextField>("materialSearch");
             _materialList = root.Q<ScrollView>("materialList");
+            _newRace = root.Q<TextField>("forgeNewRace");
             _name = root.Q<TextField>("forgeName");
             _effect = root.Q<TextField>("forgeEffect");
+            _overBudget = root.Q<Toggle>("forgeOverBudget");
             _planButton = root.Q<Button>("planButton");
             _stopButton = root.Q<Button>("stopButton");
             _planCost = root.Q<Label>("forgeCost");
+            _dustLabel = root.Q<Label>("forgeDust");
             _status = root.Q<Label>("forgeStatus");
             _result = root.Q("forgeResult");
             _cardSlot = root.Q("forgeCard");
@@ -138,12 +150,19 @@ namespace NovelDuelist.UI
             _refFidelityValue = root.Q<Label>("forgeRefFidelityValue");
             _refFidelityRow = root.Q("forgeRefFidelityRow");
             _refOutfit = root.Q<Toggle>("forgeRefOutfit");
+            _drawDust = root.Q<Label>("forgeDrawDust");
             _rewriteButton = root.Q<Button>("rewriteArtButton");
             _drawButton = root.Q<Button>("drawButton");
             _drawCost = root.Q<Label>("drawCost");
+            _saveDust = root.Q<Label>("forgeSaveDust");
             _toDeck = root.Q<Toggle>("forgeToDeck");
             _saveButton = root.Q<Button>("saveForgedButton");
+            _ledgerPanel = root.Q("ledgerPanel");
+            _ledgerSummary = root.Q<Label>("ledgerSummary");
+            _ledgerList = root.Q<ScrollView>("ledgerList");
+            _ledgerError = root.Q<Label>("ledgerError");
 
+            _newRace.maxLength = Races.MaxNameLength;
             _name.maxLength = CardNaming.MaxLength;
             _evolveSearch.RegisterValueChangedCallback(_ => RenderEvolveList());
             _materialSearch.RegisterValueChangedCallback(_ => RenderMaterialList());
@@ -167,6 +186,12 @@ namespace NovelDuelist.UI
             _drawButton.clicked += () => Run(Draw);
             _stopButton.clicked += Stop;
             _saveButton.clicked += Save;
+            root.Q<Button>("openLedgerButton").clicked += OpenLedger;
+            root.Q<Button>("closeLedgerButton").clicked += CloseLedger;
+            _ledgerPanel.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.target == _ledgerPanel) CloseLedger();
+            });
             root.Q<Button>("openSettingsButton").clicked += _settingsPanel.Open;
             root.Q<Button>("closeForgeButton").clicked += () =>
             {
@@ -179,8 +204,10 @@ namespace NovelDuelist.UI
         {
             _status.text = "";
             _settingsPanel.Close();
+            CloseLedger();
             BuildOptions();
             ShowCosts();
+            RefreshDust();
             if (_forged == null) _detail.Show(Hint);
         }
 
@@ -245,6 +272,7 @@ namespace NovelDuelist.UI
         {
             bool isUnit = _type.Selected == CardTypes.Unit;
             _linkSection.EnableInClassList("hidden", !isUnit);
+            _newRace.EnableInClassList("hidden", !isUnit);
             _evolveConditionRow.EnableInClassList("hidden", !isUnit || _evolvesTo == null);
         }
 
@@ -354,7 +382,10 @@ namespace NovelDuelist.UI
                 Archetype = _affiliation.Selected.Archetype,
                 Name = _name.value,
                 EffectRequest = _effect.value,
+                NewRace = isUnit ? _newRace.value : null,
+                AllowOverBudget = _overBudget.value,
                 Flavor = CardText.Flavor.ActiveForge,
+                CustomRaces = _collection.CustomRaces,
                 EvolvesTo = isUnit ? _evolvesTo : null,
                 EvolveCondition = isUnit && _evolvesTo != null ? _evolveCondition.Selected : null,
                 FusionMaterials = isUnit && _materials.Count > 0 ? _materials.ToList() : null,
@@ -535,15 +566,46 @@ namespace NovelDuelist.UI
             _planButton.SetEnabled(!busy);
             _rewriteButton.SetEnabled(!busy);
             _drawButton.SetEnabled(!busy);
-            _saveButton.SetEnabled(!busy);
+            _saveButton.SetEnabled(!busy && CanKeepCurrent());
             _stopButton.EnableInClassList("hidden", !busy);
             UpdateReferenceState();
+        }
+
+        private bool CanKeepCurrent() => _forged == null || _collection.CanKeep(_forged).Ok;
+
+        private void RefreshDust()
+        {
+            _dustLabel.text = $"보유 가루 {_collection.Dust}";
+            int price = _forged == null ? 0 : Dust.PriceOf(_forged.Card);
+            bool show = price > 0;
+            _drawDust.EnableInClassList("hidden", !show);
+            _saveDust.EnableInClassList("hidden", !show);
+            if (show)
+            {
+                var check = _collection.CanKeep(_forged);
+                string saveText = check.Ok
+                    ? $"예산을 넘긴 카드입니다. 저장할 때 가루 {price}개가 듭니다 (보유 {_collection.Dust}개)."
+                    : check.Reason;
+                _drawDust.text = check.Ok ? saveText : $"{saveText}\n그림은 크레딧이 들 수 있으니 먼저 확인하세요.";
+                _saveDust.text = saveText;
+                _drawDust.EnableInClassList("is-short", !check.Ok);
+                _saveDust.EnableInClassList("is-short", !check.Ok);
+            }
+            else
+            {
+                _drawDust.text = "";
+                _saveDust.text = "";
+                _drawDust.RemoveFromClassList("is-short");
+                _saveDust.RemoveFromClassList("is-short");
+            }
+            _saveButton.SetEnabled(_work == null && CanKeepCurrent());
         }
 
         private async Task Plan(CancellationToken cancel)
         {
             string concept = _concept.value;
             var forged = await _planner.Forge(ReadRequest(), _settingsPanel.Current, _collection.Archetypes, text => _status.text = text, cancel);
+            _store.RecordIdeas(forged.Ideas, forged.Card.Name);
             cancel.ThrowIfCancellationRequested();
             DropArt();
             _forged = forged;
@@ -558,6 +620,7 @@ namespace NovelDuelist.UI
             _cardSlot.Add(cardView);
             _notes.text = Describe(forged);
             _result.RemoveFromClassList("hidden");
+            RefreshDust();
             ShowDetail();
             await WriteArtPrompt(cancel);
             _status.text = "기획이 끝났습니다. 마음에 들면 저장하고, 아니면 다시 기획하세요. " + _status.text;
@@ -579,6 +642,7 @@ namespace NovelDuelist.UI
         {
             var lines = new List<string>();
             if (forged.IsNewArchetype) lines.Add($"새 카드군 [{forged.Archetype.Name}]\n{forged.Archetype.Concept}");
+            if (forged.NewRace != null) lines.Add($"새 종족 [{forged.NewRace.Name}]");
             if (forged.Notes.Count > 0) lines.Add("규칙에 맞추며 바꾼 것\n" + string.Join("\n", forged.Notes.Distinct().Select(n => "· " + CardText.Flavor.Text(n))));
             return lines.Count > 0 ? string.Join("\n\n", lines) : "AI의 기획을 그대로 썼습니다.";
         }
@@ -643,9 +707,17 @@ namespace NovelDuelist.UI
 
         private void Save()
         {
+            if (_forged == null) return;
             var card = _forged.Card;
-            var archetypes = _forged.IsNewArchetype ? new[] { _forged.Archetype } : new Archetype[0];
-            _collection.Import(new[] { card }, archetypes, new string[0]);
+            if (!_collection.Keep(_forged))
+            {
+                // 카드를 버리지 않는다. 가루를 모아 오거나 다시 기획할 수 있다.
+                _status.text = _collection.CanKeep(_forged).Reason;
+                RefreshDust();
+                return;
+            }
+            int paid = Dust.PriceOf(card);
+            string spent = paid > 0 ? $" 가루 {paid}개를 냈습니다." : "";
             string deck = "";
             if (_toDeck.value)
             {
@@ -661,18 +733,95 @@ namespace NovelDuelist.UI
             {
                 if (_art != null) _store.SaveArt(card.Id, _art);
                 _store.Save(_collection.ToSave());
-                _status.text = $"[{card.Name}] 보관함에 저장했습니다.{deck}";
+                _status.text = $"[{card.Name}] 보관함에 저장했습니다.{spent}{deck}";
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 _status.text = $"보관함에는 넣었지만 파일로 저장하지 못했습니다: {e.Message}";
             }
             _forged = null;
+            _newRace.SetValueWithoutNotify("");
+            _overBudget.SetValueWithoutNotify(false);
             DropArt();
             _result.AddToClassList("hidden");
             _detail.Show(Hint);
             BuildOptions();
             ResetReference();
+            RefreshDust();
+        }
+
+        // ── 미구현 효과 장부 ─────────────────────────────────────
+
+        private void OpenLedger()
+        {
+            _ledgerError.text = "";
+            RenderLedger();
+            _ledgerPanel.RemoveFromClassList("hidden");
+        }
+
+        private void CloseLedger() => _ledgerPanel.AddToClassList("hidden");
+
+        private void RenderLedger()
+        {
+            _ledgerList.Clear();
+            var entries = _store.LoadLedger().Entries;
+            _ledgerSummary.text = entries.Count == 0 ? "아직 기록된 효과가 없습니다." : $"총 {entries.Count}건";
+            if (entries.Count == 0)
+            {
+                _ledgerList.Add(new Label("카드를 만들 때 AI가 제안하거나 모르는 칸에 적은 효과가 여기에 쌓입니다.").With("ledger__empty"));
+                return;
+            }
+            foreach (var entry in entries)
+            {
+                var row = new VisualElement().With("ledger-row");
+                var head = new VisualElement().With("ledger-row__head");
+                // AI가 쓴 글이라 리치 텍스트로 읽히지 않게 막는다.
+                head.Add(new Label(entry.Label) { enableRichText = false }.With("ledger-row__name"));
+                head.Add(new Label($"{entry.Count}회").With("ledger-row__count"));
+                string key = entry.Key;
+                head.Add(new Button(() => RemoveLedgerEntry(key)) { name = $"removeLedger_{key}", text = "지우기" }.With("button", "ledger-row__remove"));
+                row.Add(head);
+
+                var sampleLines = entry.Samples
+                    .Select(FormatSample)
+                    .Where(line => line.Length > 0)
+                    .ToList();
+                if (sampleLines.Count > 0)
+                {
+                    var samples = new VisualElement().With("ledger-row__samples");
+                    foreach (string line in sampleLines)
+                        samples.Add(new Label(line) { enableRichText = false }.With("ledger-row__sample"));
+                    row.Add(samples);
+                }
+                _ledgerList.Add(row);
+            }
+        }
+
+        private static string FormatSample(EffectLedger.Sample sample)
+        {
+            if (sample == null) return "";
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(sample.Card)) parts.Add($"[{sample.Card}]");
+            if (!string.IsNullOrWhiteSpace(sample.Note)) parts.Add(sample.Note);
+            if (!string.IsNullOrWhiteSpace(sample.Value)) parts.Add($"값: {sample.Value}");
+            return string.Join(" ", parts);
+        }
+
+        private void RemoveLedgerEntry(string key)
+        {
+            try
+            {
+                var ledger = _store.LoadLedger();
+                ledger.Remove(key);
+                _store.SaveLedger(ledger);
+                _ledgerError.text = "";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                _ledgerError.text = $"장부를 저장하지 못했습니다: {e.Message}";
+                return;
+            }
+            RenderLedger();
         }
     }
 
