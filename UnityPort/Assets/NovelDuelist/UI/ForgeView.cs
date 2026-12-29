@@ -412,7 +412,7 @@ namespace NovelDuelist.UI
             Card evolveCard = _evolvesTo;
             if (evolveCard == null && !string.IsNullOrEmpty(_forged?.Card?.EvolvesTo))
                 evolveCard = _collection.Cards.FirstOrDefault(c => c.Name == _forged.Card.EvolvesTo);
-            if (evolveCard != null && _store.LoadArt(evolveCard.Id) != null)
+            if (evolveCard != null && _store.HasArt(evolveCard.Id))
                 _refSources.Add((evolveCard.Id, $"{evolveCard.Name} (진화형)"));
 
             if (_art != null)
@@ -421,7 +421,7 @@ namespace NovelDuelist.UI
             foreach (var card in _collection.Cards)
             {
                 if (evolveCard != null && card.Id == evolveCard.Id) continue;
-                if (_store.LoadArt(card.Id) != null)
+                if (_store.HasArt(card.Id))
                     _refSources.Add((card.Id, card.Name));
             }
 
