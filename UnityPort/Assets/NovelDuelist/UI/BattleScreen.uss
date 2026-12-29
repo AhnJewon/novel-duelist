@@ -1422,6 +1422,11 @@
     color: var(--gold);
 }
 
+/* 아래 칸의 이름이 버튼에 붙지 않게 한다. */
+.settings__browse {
+    margin-bottom: 12px;
+}
+
 /* ── 카드팩 열기 ── */
 .booster-themes {
     flex-direction: row;

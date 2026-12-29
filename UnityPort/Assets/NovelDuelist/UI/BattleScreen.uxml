@@ -294,7 +294,7 @@
                     <ui:Label text="카드 기획" class="settings__heading" />
                     <ui:VisualElement name="llmOptions" class="filters" />
                     <ui:TextField name="llmKey" label="API 키" class="field" />
-                    <ui:Button name="browseKeyButton" text="서비스 계정 JSON 파일 고르기" class="button hidden" />
+                    <ui:Button name="browseKeyButton" text="서비스 계정 JSON 파일 고르기" class="button settings__browse hidden" />
                     <ui:TextField name="llmModel" label="모델" class="field" />
                     <ui:TextField name="llmUrl" label="주소" class="field" />
                     <ui:Button name="listModelsButton" text="쓸 수 있는 모델 불러오기" class="button" />
