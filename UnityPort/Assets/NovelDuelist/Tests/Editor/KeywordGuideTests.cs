@@ -51,6 +51,13 @@ namespace NovelDuelist.Tests
         }
 
         [Test]
+        public void PierceIsCalledWhatTheCardCallsIt()
+        {
+            var card = new Card { CardType = CardTypes.Spell, Skill = new Skill { Damage = 5, PierceShield = true } };
+            StringAssert.Contains(KeywordGuide.Get("pierceShield").Name, SkillText.Describe(card));
+        }
+
+        [Test]
         public void CardListsEverythingWrittenOnIt()
         {
             var card = new Card

@@ -62,7 +62,8 @@ namespace NovelDuelist.Core
             Effect("directAttack", "상대 전장에 소환수가 있어도 상대 본체를 공격할 수 있습니다."),
             Effect("isAoeSpell", "대상을 고르지 않고 그 편의 소환수와 건축물 전부에 닿습니다. 본체에 줄 수 있는 효과면 본체에도 닿습니다."),
             Effect("lifestealPercent", "이 카드가 실제로 준 피해에 비례해 내 본체의 체력을 회복합니다. 방어력이나 방어막에 막힌 피해는 세지 않습니다."),
-            Effect("pierceShield",
+            // 카드에는 "방어막 관통"이라고 적힌다. 표의 이름을 쓰면 같은 효과가 두 이름으로 보인다.
+            new KeywordNote("pierceShield", "방어막 관통", EffectKind,
                 "이 카드의 피해가 소환수나 건축물에 닿으면 방어력과 방어막을 무시합니다. "
                 + "상대 본체의 방어막은 이 카드가 아니라 그다음에 본체를 때리는 한 번이 무시합니다."),
             Effect("executeThreshold",
