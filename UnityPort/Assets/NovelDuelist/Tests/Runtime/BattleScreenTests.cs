@@ -904,6 +904,199 @@ namespace NovelDuelist.Tests
             Assert.LessOrEqual(box.yMax, view.yMax + 1f, $"{element.name} 아래쪽이 화면 밖이다 ({box} / {view})");
         }
 
+        [UnityTest]
+        public IEnumerator KeywordWindowOpensAcrossScreensAndSwitchesKeywords()
+        {
+            var server = new FakePackServer();
+            BattleScreen.AiHandler = server;
+            yield return OpenScene();
+
+            var panel = _root.Q("keywordPanel");
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+
+            // 전투: 카드 우클릭, 항목 전환, 닫기 버튼, 설명 칸 버튼, Esc, 바탕 클릭
+            _screen.StartBattle(0, 7);
+            yield return null;
+            Assert.AreEqual(0, CardText.Keywords(_screen.Battle.Me).Count);
+            RightClick(_root.Q("playerPanel"));
+            Assert.IsTrue(panel.ClassListContains("hidden"), "표시할 키워드가 없으면 본체 창이 열리지 않아야 한다");
+
+            _screen.Battle.Me.SetShield(12);
+            RightClick(_root.Q("playerPanel"));
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            StringAssert.Contains("방어막", _root.Q<Label>("keywordName").text);
+            Click("closeKeywordButton");
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+
+            var firstHandCard = _root.Q("hand")[0];
+            RightClick(firstHandCard);
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            var items = _root.Q("keywordList").Query<Button>().ToList();
+            Assert.GreaterOrEqual(items.Count, 2);
+            Assert.IsTrue(items[0].ClassListContains("is-chosen"));
+            string firstName = _root.Q<Label>("keywordName").text;
+            Click(items[1]);
+            Assert.IsFalse(items[0].ClassListContains("is-chosen"));
+            Assert.IsTrue(items[1].ClassListContains("is-chosen"));
+            Assert.AreNotEqual(firstName, _root.Q<Label>("keywordName").text);
+            Assert.AreSame(_root.Q("screen"), _root.focusController.focusedElement, "포커스가 화면에 있어야 Esc가 온다");
+
+            // Esc 닫기
+            SendEscape(_root.Q("screen"));
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+
+            // 설명 칸 버튼으로 열기 + 창 밖 클릭으로 닫기
+            Hover(firstHandCard);
+            Click(_root.Q("detail").Q<Button>("detailKeywordButton"));
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            using (var click = ClickEvent.GetPooled())
+            {
+                click.target = panel;
+                panel.SendEvent(click);
+            }
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+
+            // 보관함: 타일 우클릭과 설명 칸 버튼
+            Click("leaveButton");
+            Click("collectionButton");
+            var firstTile = _root.Q("cardGrid").Q(className: "tile");
+            RightClick(firstTile);
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            Click("closeKeywordButton");
+            Hover(firstTile);
+            Click(_root.Q("cardDetail").Q<Button>("detailKeywordButton"));
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            Click("closeKeywordButton");
+
+            // 카드 연성: 미리보기 카드 우클릭
+            Click("closeCollectionButton");
+            Click("forgeButton");
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("saveForgedButton").enabledSelf);
+            RightClick(_root.Q("forgeCard")[0]);
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            Click("closeKeywordButton");
+
+            // 카드팩: 엎어진 칸에서는 안 열리고, 열린 뒤에는 열린다.
+            Click("closeForgeButton");
+            Click("boosterButton");
+            RightClick(_root.Q("packSlot_0").Q(className: "pack-slot__stage"));
+            Assert.IsTrue(panel.ClassListContains("hidden"), "아직 열리지 않은 팩 카드에서는 열리지 않아야 한다");
+            Click("boosterOpenButton");
+            yield return WaitUntil(() => _root.Q<Button>("boosterOpenButton").text == "개봉 완료");
+            RightClick(_root.Q("packSlot_0").Q(className: "pack-slot__stage"));
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            Click("closeKeywordButton");
+        }
+
+        [UnityTest]
+        public IEnumerator KeywordWindowPreservesSelectionBlocksHiddenInfoAndFitsScreen()
+        {
+            var longArchetype = new Archetype
+            {
+                Id = "arch-long", Name = "긴 설명 카드군", Concept = "테스트용",
+                Combos = new List<ArchetypeCombo>
+                {
+                    new ArchetypeCombo { Trigger = "always", Action = "damage", Scaling = "flat" },
+                    new ArchetypeCombo { Trigger = "always", Action = "shield", Scaling = "flat" },
+                    new ArchetypeCombo { Trigger = "always", Action = "heal", Scaling = "flat" },
+                    new ArchetypeCombo { Trigger = "always", Action = "draw", Scaling = "flat" },
+                },
+            };
+            var spell = new Card
+            {
+                Id = "target-spell", Name = "조준 화살", CardType = CardTypes.Spell, Element = "fire", Rarity = "common",
+                Cost = 1, Copies = 3, ThemeId = longArchetype.Id,
+                Skill = new Skill { Damage = 10, DamageTarget = "any", TargetSide = "foe", TargetScope = "single" },
+            };
+            var foeTrap = new Card
+            {
+                Id = "hidden-trap", Name = "비밀 덫", CardType = CardTypes.Trap, Element = "dark", Rarity = "rare",
+                Cost = 2, Copies = 1, Skill = new Skill { TrapTrigger = "foePlaysUnit", Damage = 12 },
+            };
+            new CollectionStore(_saveFolder).Save(new CollectionSave
+            {
+                Archetypes = new List<Archetype> { longArchetype },
+                Cards = new List<Card> { spell },
+                Deck = new List<string> { spell.Id, spell.Id, spell.Id, spell.Id },
+            });
+            yield return OpenScene();
+
+            _screen.StartBattle(0, 7);
+            yield return null;
+
+            // 숨은 정보(상대 손패, 엎어 둔 함정)에서는 열리지 않는다.
+            var panel = _root.Q("keywordPanel");
+            _screen.Battle.Foe.Traps.Add(foeTrap);
+            _screen.OpenCardKeywords(foeTrap, null);
+            Assert.IsTrue(panel.ClassListContains("hidden"), "상대의 엎어 둔 함정에서는 열리지 않아야 한다");
+            _screen.OpenCardKeywords(_screen.Battle.Foe.Hand[0], null);
+            Assert.IsTrue(panel.ClassListContains("hidden"), "상대 손패에서는 열리지 않아야 한다");
+            _screen.Battle.Foe.SetShield(0);
+            Assert.AreEqual(0, CardText.Keywords(_screen.Battle.Foe).Count);
+            RightClick(_root.Q("bossPanel"));
+            Assert.IsTrue(panel.ClassListContains("hidden"), "본체에 표시된 상태가 없으면 함정이 있어도 열리지 않아야 한다");
+
+            // 대상 선택 중에 열고 닫아도 선택이 풀리지 않는다.
+            var handCard = _root.Q("hand")[0];
+            using (var click = ClickEvent.GetPooled())
+            {
+                click.target = handCard;
+                handCard.SendEvent(click);
+            }
+            Assert.IsFalse(_root.Q("cancelButton").ClassListContains("hidden"), "대상 선택 모드가 켜져야 한다");
+            string promptBefore = _root.Q<Label>("promptLabel").text;
+
+            RightClick(handCard);
+            Assert.IsFalse(panel.ClassListContains("hidden"));
+            Assert.IsFalse(_root.Q("cancelButton").ClassListContains("hidden"), "키워드 창을 열 때 선택이 풀리면 안 된다");
+            Assert.AreEqual(promptBefore, _root.Q<Label>("promptLabel").text);
+
+            // 카드군 항목(긴 설명) 선택 후 창이 화면 밖으로 넘치지 않는지 확인
+            var archButton = _root.Q("keywordList").Query<Button>().ToList().First(b => b.text == longArchetype.Name);
+            Click(archButton);
+            yield return null;
+            var screenBound = _root.Q("screen").worldBound;
+            var dialogBound = _root.Q("keywordDialog").worldBound;
+            Assert.GreaterOrEqual(dialogBound.xMin, screenBound.xMin - 1f);
+            Assert.LessOrEqual(dialogBound.xMax, screenBound.xMax + 1f);
+            Assert.GreaterOrEqual(dialogBound.yMin, screenBound.yMin - 1f);
+            Assert.LessOrEqual(dialogBound.yMax, screenBound.yMax + 1f);
+
+            SendEscape(_root.Q("screen"));
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+            Assert.IsFalse(_root.Q("cancelButton").ClassListContains("hidden"), "Esc로 키워드 창을 닫을 때 대상 선택이 풀리면 안 된다");
+            Assert.AreEqual(promptBefore, _root.Q<Label>("promptLabel").text);
+
+            RightClick(handCard);
+            using (var click = ClickEvent.GetPooled())
+            {
+                click.target = panel;
+                panel.SendEvent(click);
+            }
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+            Assert.IsFalse(_root.Q("cancelButton").ClassListContains("hidden"), "창 밖을 눌러 닫아도 대상 선택이 풀리면 안 된다");
+        }
+
+        private static void RightClick(VisualElement element)
+        {
+            var evt = new Event { type = EventType.MouseDown, button = 1 };
+            using (var down = PointerDownEvent.GetPooled(evt))
+            {
+                down.target = element;
+                element.SendEvent(down);
+            }
+        }
+
+        private static void SendEscape(VisualElement target)
+        {
+            using (var key = KeyDownEvent.GetPooled('\0', KeyCode.Escape, EventModifiers.None))
+            {
+                key.target = target;
+                target.SendEvent(key);
+            }
+        }
+
         private static Card TestUnit(string id, string name, string rarity, int cost, int attack, int defense, int hp,
             List<string> materials = null) => new Card
         {

@@ -18,7 +18,7 @@ namespace NovelDuelist.UI
     /// </summary>
     internal sealed class PackView : IDisposable
     {
-        private const string Hint = "카드팩을 골라 열면 다섯 장을 한 장씩 만듭니다. 카드는 고르기 전까지 보관함에 들어가지 않습니다.";
+        private const string Hint = "카드팩을 골라 열면 다섯 장을 한 장씩 만듭니다. 카드는 고르기 전까지 보관함에 들어가지 않습니다. 열린 카드를 우클릭하면 용어 설명이 열립니다.";
 
         /// <summary>내 컴퓨터의 큰 모델은 한 장에도 몇 분이 걸릴 수 있다.</summary>
         private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(10);
@@ -28,6 +28,7 @@ namespace NovelDuelist.UI
         private readonly CollectionStore _store;
         private readonly AiSettingsPanel _settingsPanel;
         private readonly HttpClient _http;
+        private readonly Action<Card, Archetype> _onKeywords;
         private readonly CardDetail _detail;
         private readonly Label _status;
         private readonly Label _dustLabel;
@@ -74,7 +75,7 @@ namespace NovelDuelist.UI
         private bool _discardArmed;
 
         public PackView(VisualElement root, CardCollection collection, CollectionStore store,
-            AiSettingsPanel settingsPanel, HttpMessageHandler handler, Action onClose)
+            AiSettingsPanel settingsPanel, HttpMessageHandler handler, Action onClose, Action<Card, Archetype> onKeywords = null)
         {
             _root = root;
             _collection = collection;
@@ -82,8 +83,9 @@ namespace NovelDuelist.UI
             _settingsPanel = settingsPanel;
             _http = handler == null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
             _http.Timeout = Timeout;
+            _onKeywords = onKeywords;
 
-            _detail = new CardDetail(root.Q("boosterDetail"));
+            _detail = new CardDetail(root.Q("boosterDetail"), onKeywords);
             _status = root.Q<Label>("boosterStatus");
             _dustLabel = root.Q<Label>("boosterDust");
             _themeRow = root.Q("boosterThemes");
@@ -391,7 +393,12 @@ namespace NovelDuelist.UI
                 int slotIndex = i;
                 var view = new SlotView(slotIndex,
                     onInspect: () => Inspect(slotIndex),
-                    onTogglePick: () => TogglePick(slotIndex));
+                    onTogglePick: () => TogglePick(slotIndex),
+                    onKeywords: () =>
+                    {
+                        var pulled = FindPulled(slotIndex);
+                        if (pulled != null && _onKeywords != null) _onKeywords(pulled.Card, pulled.Archetype);
+                    });
                 _slots.Add(view);
                 _slotRow.Add(view);
             }
@@ -724,7 +731,7 @@ namespace NovelDuelist.UI
 
             public int Index { get; }
 
-            public SlotView(int index, Action onInspect, Action onTogglePick)
+            public SlotView(int index, Action onInspect, Action onTogglePick, Action onKeywords)
             {
                 Index = index;
                 _onInspect = onInspect;
@@ -745,6 +752,10 @@ namespace NovelDuelist.UI
                     if (!_revealed) return;
                     _onInspect();
                     if (_pickEnabled) _onTogglePick();
+                });
+                KeywordWindow.BindRightClick(_stage, () =>
+                {
+                    if (_revealed) onKeywords?.Invoke();
                 });
 
                 _pickButton = new Button(() => _onTogglePick())

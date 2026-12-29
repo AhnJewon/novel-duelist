@@ -12,13 +12,14 @@ namespace NovelDuelist.UI
     /// <summary>보관함과 덱 편성 화면. 덱이나 카드가 바뀔 때마다 바로 저장한다.</summary>
     internal sealed class CollectionView
     {
-        private const string Hint = "카드에 마우스를 올리면 여기에 설명이 나옵니다. 카드 아래의 + 와 - 로 덱에 넣고 뺍니다.";
+        private const string Hint = "카드에 마우스를 올리면 여기에 설명이 나옵니다. 카드 아래의 + 와 - 로 덱에 넣고 빼며, 우클릭하면 용어 설명이 열립니다.";
 
         private readonly VisualElement _root;
         private readonly CardCollection _collection;
         private readonly CollectionStore _store;
         private readonly FlavorStore _flavors;
         private readonly Action<FlavorPack> _useFlavor;
+        private readonly Action<Card, Archetype> _onKeywords;
         private readonly Button _flavorButton;
         private readonly CollectionFilter _filter = new CollectionFilter();
         private readonly List<CardTile> _tiles = new List<CardTile>();
@@ -42,16 +43,17 @@ namespace NovelDuelist.UI
         private Card _detailCard;
 
         public CollectionView(VisualElement root, CardCollection collection, CollectionStore store, FlavorStore flavors,
-            Action<FlavorPack> useFlavor, Action onClose)
+            Action<FlavorPack> useFlavor, Action onClose, Action<Card, Archetype> onKeywords = null)
         {
             _root = root;
             _collection = collection;
             _store = store;
             _flavors = flavors;
             _useFlavor = useFlavor;
+            _onKeywords = onKeywords;
             _flavorButton = root.Q<Button>("flavorButton");
             _flavorButton.clicked += ToggleFlavor;
-            _detail = new CardDetail(root.Q("cardDetail"));
+            _detail = new CardDetail(root.Q("cardDetail"), onKeywords);
             _missingPartners = root.Q<Label>("cardMissingPartners");
             _filterRow = root.Q("filters");
             _grid = root.Q<ScrollView>("cardGrid");
@@ -168,6 +170,8 @@ namespace NovelDuelist.UI
                     onRemove: () => ChangeDeck(() => _collection.RemoveFromDeck(card.Id)),
                     onDelete: _collection.IsImported(card) ? () => Delete(card) : (Action)null);
                 tile.RegisterCallback<PointerEnterEvent>(_ => ShowDetail(card));
+                if (_onKeywords != null)
+                    KeywordWindow.BindRightClick(tile, () => _onKeywords(card, _collection.ArchetypeOf(card)));
                 _tiles.Add(tile);
                 _grid.Add(tile);
             }
@@ -259,6 +263,8 @@ namespace NovelDuelist.UI
                 row.Add(new Label(card.Name).With("deck-row__name"));
                 row.Add(new Label($"x{same.Count()}").With("deck-row__count"));
                 row.RegisterCallback<PointerEnterEvent>(_ => ShowDetail(card));
+                if (_onKeywords != null)
+                    KeywordWindow.BindRightClick(row, () => _onKeywords(card, _collection.ArchetypeOf(card)));
                 _deckList.Add(row);
             }
             RefreshMissingPartners();

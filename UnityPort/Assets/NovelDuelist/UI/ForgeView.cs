@@ -31,6 +31,7 @@ namespace NovelDuelist.UI
         private readonly NovelAiClient _novelAi;
         private readonly AiSettingsPanel _settingsPanel;
         private readonly System.Random _random = new System.Random();
+        private readonly Action<Card, Archetype> _onKeywords;
         private readonly CardDetail _detail;
 
         private readonly TextField _concept;
@@ -88,7 +89,7 @@ namespace NovelDuelist.UI
         private CancellationTokenSource _work;
 
         public ForgeView(VisualElement root, CardCollection collection, CollectionStore store, AiSettingsPanel settingsPanel,
-            HttpMessageHandler handler, Action onClose)
+            HttpMessageHandler handler, Action onClose, Action<Card, Archetype> onKeywords = null)
         {
             _collection = collection;
             _store = store;
@@ -98,7 +99,8 @@ namespace NovelDuelist.UI
             _artPlanner = new ArtPlanner(_http, _random);
             _novelAi = new NovelAiClient(_http);
             _settingsPanel = settingsPanel;
-            _detail = new CardDetail(root.Q("forgeDetail"));
+            _onKeywords = onKeywords;
+            _detail = new CardDetail(root.Q("forgeDetail"), onKeywords);
             _concept = root.Q<TextField>("forgeConcept");
             _options = root.Q("forgeOptions");
             _linkSection = root.Q("forgeLinks");
@@ -449,7 +451,10 @@ namespace NovelDuelist.UI
             _artPrompt.value = "";
             _artNegative = null;
             _cardSlot.Clear();
-            _cardSlot.Add(new CardView(forged.Card, forged.Archetype));
+            var cardView = new CardView(forged.Card, forged.Archetype);
+            if (_onKeywords != null)
+                KeywordWindow.BindRightClick(cardView, () => _onKeywords(forged.Card, forged.Archetype));
+            _cardSlot.Add(cardView);
             _notes.text = Describe(forged);
             _result.RemoveFromClassList("hidden");
             RefreshDust();
