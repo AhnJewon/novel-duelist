@@ -114,7 +114,7 @@
                             </ui:VisualElement>
                             <ui:VisualElement class="forge-link-block">
                                 <ui:Label text="합체 재료 (최대 3장, 선택)" class="forge-link__title" />
-                                <ui:Label name="forgeFusionHint" text="재료는 1~2장을 권합니다. 3장은 전장에 한꺼번에 모으기 어렵습니다. 등급과 마나를 비워 두면 재료보다 한 등급 위로, 마나는 싸게 나옵니다." class="forge__note forge-link__hint" />
+                                <ui:Label name="forgeFusionHint" text="재료는 1~2장을 권합니다. 3장은 전장에 한꺼번에 모으기 어렵습니다. 등급과 마나를 비워 두면 재료보다 한 등급 위나 그 이상으로, 마나는 싸게 나옵니다." class="forge__note forge-link__hint" />
                                 <ui:VisualElement name="forgeMaterialChips" class="forge-link__chips" />
                                 <ui:TextField name="materialSearch" label="이름 찾기" class="forge-link__search" />
                                 <ui:ScrollView name="materialList" class="forge-link__list" horizontal-scroller-visibility="Hidden" />

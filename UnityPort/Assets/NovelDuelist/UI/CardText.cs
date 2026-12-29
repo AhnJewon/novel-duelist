@@ -36,7 +36,16 @@ namespace NovelDuelist.UI
         public static string RarityName(string rarity) =>
             RarityNames.Where(r => r.Rarity == rarity).Select(r => r.Name).FirstOrDefault() ?? RarityNames[0].Name;
 
-        public static string Rules(Card card)
+        public static string Rules(Card card) => Rules(card, ForgeLinks.DescribeFusion(card), Evolution(card));
+
+        /// <summary>카드 앞면에 적는 글. 자리가 좁아 합체와 진화는 줄여 적고, 자세한 것은 설명 칸에 맡긴다.</summary>
+        public static string Face(Card card)
+        {
+            string fusion = ForgeLinks.ListFusion(card), evolution = Evolution(card);
+            return Rules(card, fusion, fusion.Length > 0 && evolution.Length > 0 ? $"진화: [{card.EvolvesTo}]" : evolution);
+        }
+
+        private static string Rules(Card card, string fusion, string evolution)
         {
             var lines = new List<string>();
             if (card.Skill != null)
@@ -46,7 +55,7 @@ namespace NovelDuelist.UI
                 if (card.Skill.Activated != null)
                     lines.Add($"기동: {card.Skill.Activated.Description ?? card.Skill.Activated.Name}");
             }
-            lines.AddRange(new[] { ForgeLinks.DescribeFusion(card), Evolution(card) }.Where(line => line.Length > 0));
+            lines.AddRange(new[] { fusion, evolution }.Where(line => line.Length > 0));
             return lines.Count > 0 ? Flavor.Text(string.Join("\n", lines)) : "효과 없음";
         }
 

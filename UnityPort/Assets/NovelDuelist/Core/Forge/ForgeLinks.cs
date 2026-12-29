@@ -58,8 +58,15 @@ namespace NovelDuelist.Core
         /// <summary>합체 재료를 적은 글. 합체 카드가 아니면 빈 글이다.</summary>
         public static string DescribeFusion(Card card)
         {
+            string materials = ListFusion(card);
+            return materials.Length == 0 ? "" : $"{materials} (내 전장에 모두 있어야 낼 수 있고, 내면 사라진다)";
+        }
+
+        /// <summary>합체 재료의 이름만 적은 글.</summary>
+        public static string ListFusion(Card card)
+        {
             var materials = MaterialsOf(card);
-            return materials.Count == 0 ? "" : $"합체 재료: {string.Join(" + ", materials.Select(m => $"[{m}]"))} (내 전장에 모두 있어야 낼 수 있고, 내면 사라진다)";
+            return materials.Count == 0 ? "" : $"합체 재료: {string.Join(" + ", materials.Select(m => $"[{m}]"))}";
         }
 
         /// <summary>저절로 하는 진화는 턴 시작에 일어난다.</summary>

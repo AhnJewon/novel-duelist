@@ -194,6 +194,18 @@ namespace NovelDuelist.Tests
             Assert.IsTrue(battle.CanPlay(battle.Player, fused).Ok);
         }
 
+        /// <summary>웹에서 가져온 카드는 이름이 길 수 있다. 링크만 자르면 덱에 넣어도 짝을 찾지 못한다.</summary>
+        [Test]
+        public void Long_names_stay_linked()
+        {
+            var grown = Unit("천 개의 달을 삼킨 심연의 늑대 군주");
+            Assert.Greater(grown.Name.Length, CardNaming.MaxLength);
+            var young = Forge(new ForgeRequest { EvolvesTo = grown, EvolveCondition = "always" }).Card;
+            Assert.AreEqual(grown.Name, young.EvolvesTo);
+            var fused = Forge(new ForgeRequest { FusionMaterials = new[] { grown } }).Card;
+            CollectionAssert.AreEqual(new[] { grown.Name }, fused.FusionMaterials);
+        }
+
         // ── 효과로 부르기 ────────────────────────────────────────
 
         [TestCase("내 소환수를 진화시킨다", "evolve")]
