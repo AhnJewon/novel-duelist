@@ -392,7 +392,7 @@ namespace NovelDuelist.Core
             if (card.Cost > side.Mana) return PlayCheck.Denied($"마나가 부족합니다. (필요 {card.Cost}, 보유 {side.Mana})");
             var room = HasRoom(side, card);
             if (!room.Ok) return room;
-            var missing = MissingMaterials(side.Board, card.FusionMaterials);
+            var missing = MissingMaterials(side.Board, ForgeLinks.MaterialsOf(card));
             return missing.Count > 0
                 ? PlayCheck.Denied($"합체 재료가 전장에 없습니다: {string.Join(", ", missing)}")
                 : PlayCheck.Allowed;

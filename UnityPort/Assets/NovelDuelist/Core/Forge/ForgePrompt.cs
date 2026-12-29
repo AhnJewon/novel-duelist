@@ -39,7 +39,7 @@ namespace NovelDuelist.Core
                 "보는 자리. 예: wide shot, from below"),
         };
 
-        /// <summary>효과마다 AI가 채울 칸. 여기 없는 효과(진화, 융합)는 짝이 될 카드가 있어야 해서 권하지 않는다. 수치는 효과 하나에 쓸 수 있는 힘 안에서 권한다.</summary>
+        /// <summary>효과마다 AI가 채울 칸. 진화와 융합은 짝이 될 카드가 있어야 해서, 사람이 적었을 때만 권한다. 수치는 효과 하나에 쓸 수 있는 힘 안에서 권한다.</summary>
         private static readonly Dictionary<string, Func<RarityRules, double, string>> EffectFields = new Dictionary<string, Func<RarityRules, double, string>>
         {
             ["damage"] = (r, power) => $"\"damage\": {Within(r.Damage, power * 10)}  적에게 주는 피해",
@@ -69,6 +69,8 @@ namespace NovelDuelist.Core
             ["maxHpGain"] = (r, power) => "\"maxHpGain\": 3~10  최대 체력이 는다",
             ["attackDown"] = (r, power) => $"\"attackDown\": 1~{r.Buff.Max * 3}  적 공격력을 깎는다",
             ["silence"] = (r, power) => "\"silence\": true  적 소환수의 효과를 없앤다",
+            ["evolve"] = (r, power) => "\"evolve\": 1  내 소환수 하나를 덱에 있는 진화형으로 바꾼다",
+            ["fuseSummon"] = (r, power) => "\"fuseSummon\": 1  전장과 손패의 재료로 손패의 합체 카드를 소환한다",
             ["invulnerableTurns"] = (r, power) => "\"invulnerableTurns\": 1  이 턴 수만큼 피해를 받지 않는다",
         };
 
@@ -85,6 +87,7 @@ namespace NovelDuelist.Core
             AppendArt(text, brief);
             AppendAffiliation(text, brief, archetypes, largeModel);
             AppendGrowth(text, brief.Request);
+            AppendFusion(text, brief.Request);
             AppendSchema(text, brief, Rivals(brief, archetypes, largeModel).Count > 0);
             AppendDecisions(text, brief, largeModel);
             string directive = brief.Request.Flavor.Directive;
@@ -218,7 +221,7 @@ namespace NovelDuelist.Core
         internal static IEnumerable<EffectSpec> UsableEffects(DesignBrief brief) =>
             EffectCatalog.All.Where(e => brief.Allows(e) && RarityRules.Rank(e.MinRarity) <= RarityRules.Rank(brief.Rarity)
                 && EffectFields.ContainsKey(e.Key) && (e.Key != "directAttack" || brief.CardType == CardTypes.Unit)
-                && (brief.Wanted.Contains(e.Key) || IsAffordable(e, brief.EffectRoom)));
+                && (brief.Wanted.Contains(e.Key) || (e.Key != "evolve" && e.Key != "fuseSummon" && IsAffordable(e, brief.EffectRoom))));
 
         /// <summary>담을 수 없는 효과를 권하면 AI가 그것을 중심으로 카드를 짜고, 정산이 빼 버린다.</summary>
         private static bool IsAffordable(EffectSpec effect, double room) =>
@@ -279,8 +282,14 @@ namespace NovelDuelist.Core
         /// <summary>진화는 같은 존재가 자라는 것이다. 앞뒤 카드의 이름과 생김새가 이어지게 한다.</summary>
         private static void AppendGrowth(StringBuilder text, ForgeRequest request)
         {
-            if (!request.GrowsLater && request.EvolvesFrom == null) return;
+            if (!request.GrowsLater && request.EvolvesFrom == null && request.EvolvesTo == null) return;
             text.AppendLine().AppendLine("# 진화");
+            if (request.EvolvesTo != null)
+            {
+                text.AppendLine($"이 카드는 이미 있는 [{request.EvolvesTo.Name}] 카드로 진화한다. 같은 존재가 아직 덜 자란 모습이라 이름의 소재, 생김새, 세계가 이어져야 한다. 이름은 다르게 짓는다. 유충, 묘목, 견습, 알처럼 작고 어린 모습으로 만든다.");
+                text.AppendLine("자란 뒤의 카드: " + Portrait(request.EvolvesTo, request.Flavor));
+                return;
+            }
             if (request.GrowsLater)
             {
                 text.AppendLine("이 카드는 나중에 더 강한 카드로 진화한다. 유충, 묘목, 견습, 알처럼 아직 덜 자란 모습으로 만들고, 무엇으로 자랄지 짐작할 실마리를 생김새에 남긴다. 효과는 하나 이하로 한다.");
@@ -291,6 +300,26 @@ namespace NovelDuelist.Core
             if (!string.IsNullOrWhiteSpace(before.ArtSeeds)) text.AppendLine($"앞 단계의 생김새: {before.ArtSeeds}");
             string flavor = before.Card.Skill?.FlavorText;
             if (!string.IsNullOrWhiteSpace(flavor)) text.AppendLine($"앞 단계의 이야기: {flavor}");
+        }
+
+        private static void AppendFusion(StringBuilder text, ForgeRequest request)
+        {
+            if (!request.IsFusion) return;
+            text.AppendLine().AppendLine("# 합체");
+            text.AppendLine("이 카드는 아래의 카드가 합쳐져 태어난 하나의 존재다. 재료마다 생김새나 힘을 하나씩 물려받고, 재료보다 크고 강한 모습이다. 이름은 재료의 이름을 이어 붙이지 않고 새로 짓는다. 그림에는 합쳐진 뒤의 모습만 나온다.");
+            foreach (var material in request.FusionMaterials) text.AppendLine("- 재료: " + Portrait(material, request.Flavor));
+        }
+
+        /// <summary>보관함의 카드를 AI에게 소개한다. 그림 묘사는 저장하지 않으므로 이름과 글로 짐작하게 한다.</summary>
+        private static string Portrait(Card card, ForgeFlavor flavor)
+        {
+            var parts = new List<string> { Elements.NameOf(card.Element) };
+            parts.AddRange((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).Select(flavor.NameOf));
+            string text = $"[{card.Name}] {string.Join(", ", parts)}";
+            // 효과 없는 카드는 이야기가 설명 칸에 적혀 있다.
+            foreach (string line in new[] { card.Skill?.FlavorText, card.Skill?.Description }.Where(l => !string.IsNullOrWhiteSpace(l)).Distinct())
+                text += ". " + Shorten(line.Trim().Replace("\n", " "), 80);
+            return text;
         }
 
         private static void AppendFounding(StringBuilder text, DesignBrief brief, IReadOnlyList<Archetype> archetypes, bool largeModel)

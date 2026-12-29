@@ -6,8 +6,6 @@ namespace NovelDuelist.Core
     // 진화, 합체, 변신처럼 카드를 내지 않고 전장의 몸이 바뀌는 규칙.
     public sealed partial class BattleEngine
     {
-        private const int MaxFusionMaterials = 3;
-
         /// <summary>
         /// 덱에서 진화형을 찾아 그 자리에 세운다. 찾는 순서: 카드가 지정한 이름, 소환수에 적힌 진화형,
         /// 같은 카드군에서 한 단계 비싼 소환수. 덱에 없으면 불발이며 그것이 정상이다.
@@ -48,24 +46,16 @@ namespace NovelDuelist.Core
             }
         }
 
-        private static List<string> ReadMaterials(IEnumerable<string> materials) =>
-            (materials ?? Enumerable.Empty<string>())
-                .Select(m => m?.Trim())
-                .Where(m => !string.IsNullOrEmpty(m))
-                .Distinct()
-                .Take(MaxFusionMaterials)
-                .ToList();
-
         private static List<string> MissingMaterials(IEnumerable<Card> pool, IEnumerable<string> materials)
         {
             var names = pool.Where(c => c.IsUnit && (!(c is Entity e) || e.IsAlive)).Select(c => c.Name?.Trim()).ToList();
-            return ReadMaterials(materials).Where(m => !names.Contains(m)).ToList();
+            return materials.Where(m => !names.Contains(m)).ToList();
         }
 
         private List<string> ConsumeMaterials(BattleSide side, Card card)
         {
             var used = new List<string>();
-            foreach (string material in ReadMaterials(card.FusionMaterials))
+            foreach (string material in ForgeLinks.MaterialsOf(card))
             {
                 int index = side.Board.FindIndex(e => e.IsUnit && e.IsAlive && e.Name?.Trim() == material);
                 if (index < 0) continue;
@@ -81,7 +71,7 @@ namespace NovelDuelist.Core
         {
             foreach (var card in side.Hand.ToList())
             {
-                var materials = ReadMaterials(card.FusionMaterials);
+                var materials = ForgeLinks.MaterialsOf(card);
                 if (materials.Count == 0 || side.UnitCount >= BattleRules.SlotCap) continue;
                 if (MissingMaterials(side.Board.Concat(side.Hand.Where(c => c != card)), materials).Count > 0) continue;
 

@@ -26,9 +26,10 @@ namespace NovelDuelist.Balance
             {
                 case "cards": Cards(cards, games, args.Length > 3 ? args[3] : null); break;
                 case "pairs": Pairs(cards); break;
+                case "fusion": Fusions(cards, games); break;
                 case "boss": Bosses(args.Length > 3 ? args[3] : "Assets/NovelDuelist/Data/card-library.json", games); break;
                 case "styles": Styles(args.Length > 3 ? args[3] : "Assets/NovelDuelist/Data/card-library.json", games); break;
-                default: Console.WriteLine("cards [장수] [판수] [종류] | pairs [짝수] | boss 0 [판수] [카드 자료] | styles 0 [판수] [카드 자료]"); break;
+                default: Console.WriteLine("cards [장수] [판수] [종류] | pairs [짝수] | fusion [장수] [판수] | boss 0 [판수] [카드 자료] | styles 0 [판수] [카드 자료]"); break;
             }
         }
 
@@ -146,6 +147,41 @@ namespace NovelDuelist.Balance
             Console.WriteLine($"  평균 {pairs.Average(p => p.Before.Cost):0.0}마나 {Mean(pairs.Select(p => p.Before))} → {pairs.Average(p => p.After.Cost):0.0}마나 {Mean(pairs.Select(p => p.After))}");
             foreach (var p in pairs.Where(p => p.After.Attack < p.Before.Attack && p.After.Hp < p.Before.Hp).Take(6))
                 Console.WriteLine($"  {Describe(p.Before)}\n    → {Describe(p.After)}");
+        }
+
+        /// <summary>
+        /// 합체 카드 세 장과 재료 세 장씩을 넣은 덱이 무작위 덱을 이기는 비율.
+        /// 합체 카드 자리에 같은 등급과 마나의 보통 소환수를 넣은 덱과 견준다. 재료의 세기는 두 덱에서 같다.
+        /// </summary>
+        private static void Fusions(int count, int games)
+        {
+            var units = _pool.Where(c => c.IsUnit && c.Cost <= 3).ToList();
+            foreach (int size in Enumerable.Range(1, ForgeLinks.MaxMaterials))
+            {
+                var results = new (double Fused, double Plain, bool Shrinks, Card Card)[count];
+                Parallel.For(0, count, i =>
+                {
+                    var random = new Random(i);
+                    var materials = Enumerable.Range(0, size).Select(_ => units[random.Next(units.Count)]).Distinct().ToList();
+                    var fused = FakePlanner.Forge(new ForgeRequest { Element = "fire", FusionMaterials = materials }, $"fused-{i}", random).Card;
+                    var plain = FakePlanner.Forge(new ForgeRequest { Element = "fire", Rarity = fused.Rarity, Cost = fused.Cost }, $"plain-{i}", random).Card;
+                    double Rate(Card card) => Enumerable.Range(0, games).Average(g =>
+                    {
+                        var deal = new Random(i * 7919 + g);
+                        var mine = materials.Append(card).SelectMany(c => Enumerable.Repeat(c, TestCopies)).ToList();
+                        while (mine.Count < DeckSize) mine.Add(_pool[deal.Next(_pool.Count)]);
+                        var other = Deck(deal);
+                        double first = Duels.Play(g % 2 == 0 ? mine : other, g % 2 == 0 ? other : mine, (uint)(i * 31 + g + 1)).Score;
+                        return g % 2 == 0 ? first : 1 - first;
+                    });
+                    results[i] = (Rate(fused), Rate(plain), materials.Any(m => m.Attack > fused.Attack && m.Hp > fused.Hp), fused);
+                });
+                var cards = results.Select(r => r.Card).ToList();
+                Console.WriteLine($"재료 {size}장: 합체 카드 {results.Average(r => r.Fused) * 100:0.0}%, 같은 마나의 보통 카드 {results.Average(r => r.Plain) * 100:0.0}%, "
+                    + $"평균 {cards.Average(c => c.Cost):0.0}마나 {Mean(cards)}, 재료보다 약한 것 {results.Count(r => r.Shrinks) * 100.0 / count:0.0}%, "
+                    + $"예산을 쓴 비율 {cards.Average(c => PowerBudget.Used(c) / PowerBudget.Allowed(c.Rarity, c.Cost, c.CardType)) * 100:0}%");
+                foreach (var card in cards.Take(3)) Console.WriteLine("  " + Describe(card));
+            }
         }
 
         private static string Mean(IEnumerable<Card> cards) => $"{cards.Average(c => c.Attack):0.0}/{cards.Average(c => c.Defense):0.0}/{cards.Average(c => c.Hp):0.0}";

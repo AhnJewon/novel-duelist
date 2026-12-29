@@ -78,14 +78,6 @@ namespace NovelDuelist.Core
             (CardTypes.Unit, 55), (CardTypes.Spell, 22), (CardTypes.Structure, 13), (CardTypes.Trap, 10),
         };
 
-        /// <summary>
-        /// 원본에 있던 charged는 뺐다. 저절로 진화할 때는 카드군을 보지 않아 충전 조건이 늘 거짓이고, 영영 진화하지 못한다.
-        /// </summary>
-        private static readonly (string, double)[] EvolveConditions =
-        {
-            ("always", 22), ("lateGame", 20), ("lowHp", 12), ("foeBoardFull", 10), ("handRich", 10), ("deckLow", 8), ("statusOnBoard", 8), ("earlyGame", 5),
-        };
-
         private readonly PackOrder _order;
         private readonly CardCollection _collection;
         private readonly Random _random;
@@ -179,7 +171,7 @@ namespace NovelDuelist.Core
         private void RollEvolveBase(PackSlot slot)
         {
             slot.CardType = CardTypes.Unit;
-            slot.EvolveCondition = _evolveCondition = DesignBrief.Pick(_random, EvolveConditions);
+            slot.EvolveCondition = _evolveCondition = DesignBrief.Pick(_random, ForgeLinks.ConditionWeights);
             slot.Cost = Math.Min(EvolveBaseMaxCost, DesignBrief.RollCost(slot.Rarity, slot.Archetype, _random));
         }
 

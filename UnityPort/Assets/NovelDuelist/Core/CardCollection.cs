@@ -132,18 +132,27 @@ namespace NovelDuelist.Core
         /// <summary>소환수 5, 주문 3, 건축물 2장을 앞에서부터 고르고 나머지는 보관함 순서로 채운다.</summary>
         public void FillRecommendedDeck()
         {
-            IEnumerable<Card> First(string type, int count) => Cards.Where(c => c.CardType == type).Take(count);
+            // 합체 카드는 재료를 함께 넣어야 쓸 수 있어 권하지 않는다.
+            var cards = Cards.Where(c => ForgeLinks.MaterialsOf(c).Count == 0).ToList();
+            IEnumerable<Card> First(string type, int count) => cards.Where(c => c.CardType == type).Take(count);
             _deck = First(CardTypes.Unit, 5)
                 .Concat(First(CardTypes.Spell, 3))
                 .Concat(First(CardTypes.Structure, 2))
-                .Concat(Cards)
+                .Concat(cards)
                 .Select(c => c.Id).Distinct().Take(RecommendedDeckSize).ToList();
         }
 
-        /// <summary>전투에 넘길 카드 묶음. 보스도 이 보관함에서 카드를 빌린다.</summary>
+        /// <summary>이 카드의 진화형이나 합체 재료 가운데 출전 덱에 없는 것의 이름. 없으면 진화하지 못하거나 낼 수 없다.</summary>
+        public List<string> PartnersMissingFromDeck(Card card)
+        {
+            var names = DeckCards().Where(c => c.IsUnit).Select(c => c.Name?.Trim()).ToList();
+            return ForgeLinks.PartnersOf(card).Where(name => !names.Contains(name)).ToList();
+        }
+
+        /// <summary>전투에 넘길 카드 묶음. 보스도 이 보관함에서 카드를 빌린다. 합체 카드는 재료까지 빌린다는 보장이 없어 뺀다.</summary>
         public CardLibrary ToBattleLibrary() => new CardLibrary
         {
-            Cards = Cards.ToList(),
+            Cards = Cards.Where(c => ForgeLinks.MaterialsOf(c).Count == 0).ToList(),
             Archetypes = Archetypes.ToList(),
             Bosses = _shipped.Bosses,
             BossPowerCards = _shipped.BossPowerCards,

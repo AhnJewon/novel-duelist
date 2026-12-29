@@ -29,6 +29,17 @@ namespace NovelDuelist.Core
         public string EffectRequest;
         public ForgeFlavor Flavor = ForgeFlavor.None;
 
+        /// <summary>이 카드가 자라서 될 카드. 보관함에 있는 소환수다(ForgeLinks.EvolveTargets). 소환수를 만들 때만 읽는다.</summary>
+        public Card EvolvesTo;
+
+        /// <summary>진화하는 조건(ForgeLinks.Conditions). null이면 추첨한다.</summary>
+        public string EvolveCondition;
+
+        /// <summary>합체 재료가 될 카드. 셋까지 쓴다(ForgeLinks.MaterialChoices). 소환수를 만들 때만 읽는다.</summary>
+        public IReadOnlyList<Card> FusionMaterials;
+
+        internal bool IsFusion => FusionMaterials != null && FusionMaterials.Count > 0;
+
         // ── 카드팩이 정하는 것 ───────────────────────────────────
 
         /// <summary>참고만 하는 소재. 사람이 적은 컨셉이 아니라서 성향과 종족은 그대로 추첨한다.</summary>
@@ -45,6 +56,8 @@ namespace NovelDuelist.Core
 
         /// <summary>이 카드로 진화하는 앞 단계의 카드.</summary>
         public ForgedCard EvolvesFrom;
+
+        internal ForgeRequest Clone() => (ForgeRequest)MemberwiseClone();
     }
 
     public enum EffectRole { Free, Vanilla, Defensive, Utility, Offensive }
@@ -74,6 +87,12 @@ namespace NovelDuelist.Core
 
         /// <summary>두 번째 효과로 기동을 갖는가. 작은 모델은 이 칸을 다루지 못해 큰 모델에만 준다.</summary>
         public bool HasActivated { get; private set; }
+
+        /// <summary>진화형을 골랐을 때의 진화 조건.</summary>
+        public string EvolveCondition { get; private set; }
+
+        /// <summary>이 카드의 몸이 이보다 작으면 안 되는 카드. 진화하기 전의 카드이거나, 가장 튼튼한 합체 재료다.</summary>
+        internal Card Floor { get; private set; }
         public (string Shape, string Example) NameShape { get; private set; }
 
         /// <summary>카드군의 이름 키워드를 카드 이름에 담는가.</summary>
@@ -130,7 +149,7 @@ namespace NovelDuelist.Core
 
         private const double PowerPerEffect = 2.5;
 
-        private double Allowance => PowerBudget.Allowed(Rarity, Cost, CardType);
+        private double Allowance => PowerBudget.Allowed(Rarity, Cost, CardType) / PowerBudget.FusionDiscount(Request.FusionMaterials?.Count ?? 0);
 
         private (IntRange Attack, IntRange Defense, IntRange Hp) FullBody
         {
@@ -138,7 +157,7 @@ namespace NovelDuelist.Core
             {
                 var rules = RarityRules.Get(Rarity);
                 return CardType == CardTypes.Unit
-                    ? (NotBelow(rules.Attack, c => c.Attack), NotBelow(rules.Defense, c => c.Defense), NotBelow(rules.Hp, c => c.Hp))
+                    ? (Between(rules.Attack, c => c.Attack), Between(rules.Defense, c => c.Defense), Between(rules.Hp, c => c.Hp))
                     : CardType == CardTypes.Structure ? (default, CardSettlement.StructureDefense, CardSettlement.StructureHp) : default;
             }
         }
@@ -146,11 +165,14 @@ namespace NovelDuelist.Core
         /// <summary>
         /// 진화형의 몸은 진화하기 전의 몸에서 시작한다.
         /// 🐛 수정: 등급과 마나만 높이면 자라는 줄 알았는데, 효과에 몸을 내주어서 열에 셋은 진화하면 약해졌다.
+        /// 자라서 될 카드를 골랐으면 거꾸로 그 몸을 넘지 않는다.
         /// </summary>
-        private IntRange NotBelow(IntRange range, Func<Card, int> stat)
+        private IntRange Between(IntRange range, Func<Card, int> stat) => new IntRange(Bound(range.Min, stat), Bound(range.Max, stat));
+
+        internal int Bound(int value, Func<Card, int> stat)
         {
-            int before = Request.EvolvesFrom == null ? 0 : stat(Request.EvolvesFrom.Card);
-            return new IntRange(Math.Max(range.Min, before), Math.Max(range.Max, before));
+            if (Request.EvolvesTo != null) value = Math.Min(value, stat(Request.EvolvesTo));
+            return Floor == null ? value : Math.Max(value, stat(Floor));
         }
 
         private Card BodyUpto(double share)
@@ -190,14 +212,19 @@ namespace NovelDuelist.Core
 
         public static DesignBrief Roll(ForgeRequest request, bool largeModel, Random random)
         {
-            var brief = new DesignBrief { Request = request };
+            var brief = new DesignBrief
+            {
+                Request = request,
+                Floor = request.EvolvesFrom?.Card ?? request.FusionMaterials?.OrderByDescending(PowerBudget.StatPower).FirstOrDefault(),
+            };
             bool hasConcept = !string.IsNullOrWhiteSpace(request.Concept);
             // 🐛 수정: 컨셉에 효과를 적어도 "효과 없는 소환수"가 뽑혀 통째로 무시되곤 했다.
             bool hasEffectRequest = !string.IsNullOrWhiteSpace(request.EffectRequest) || PlanReview.NamesEffect(request.Concept, request.Flavor);
             brief.Wanted = PlanReview.EffectsNamedIn(request);
 
-            brief.Rarity = request.Rarity ?? RarityFor(request, RollRarity(random, rareOrBetter: false));
-            brief.Cost = RarityRules.Get(brief.Rarity).ClampCost(request.Cost ?? RollCost(brief.Rarity, request.Archetype, random));
+            brief.Rarity = request.Rarity ?? RarityFor(request, FitRarity(request, RollRarity(random, rareOrBetter: false)));
+            brief.Cost = RarityRules.Get(brief.Rarity).ClampCost(request.Cost ?? FitCost(request, RollCost(brief.Rarity, request.Archetype, random)));
+            if (request.EvolvesTo != null) brief.EvolveCondition = request.EvolveCondition ?? Pick(random, ForgeLinks.ConditionWeights);
             // 🐛 수정: 컨셉이 있어도 성향을 뽑아서, 갑옷을 고쳐 주는 대장장이가 적을 때리고 인형을 고치는 장인은 효과가 없었다.
             // 큰 모델은 컨셉에 맞는 효과를 스스로 고른다. 작은 모델은 맡기면 늘 피해만 골라서 성향을 뽑아 준다.
             var role = Pick(random, RoleWeights[request.CardType].Where(r => !hasConcept || r.Item1 != EffectRole.Vanilla).ToArray());
@@ -208,7 +235,7 @@ namespace NovelDuelist.Core
             brief.SubjectsAreOpen = request.CardType != CardTypes.Structure && (hasConcept || (largeModel && request.CardType == CardTypes.Unit));
             brief.Subjects = brief.SubjectsAreOpen && request.CardType == CardTypes.Unit ? 1 : RollSubjects(request.CardType, random);
             // 컨셉에 적은 효과나 진화하기 전의 몸을 담기도 빠듯하면 기동은 정산에서 빠진다. 지킬 수 없는 것을 시키지 않는다.
-            brief.HasActivated = (brief.Wanted.Count == 0 && request.EvolvesFrom == null || brief.MaxEffects > 1) && largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
+            brief.HasActivated = (brief.Wanted.Count == 0 && brief.Floor == null || brief.MaxEffects > 1) && largeModel && brief.Role != EffectRole.Vanilla && random.NextDouble() < 0.3
                 && (request.CardType == CardTypes.Unit || request.CardType == CardTypes.Structure);
             var shapes = CardNaming.For(request.CardType).Samples;
             brief.NameShape = shapes[random.Next(shapes.Length)];
@@ -229,10 +256,27 @@ namespace NovelDuelist.Core
         /// </summary>
         private static string RarityFor(ForgeRequest request, string rolled)
         {
-            int Needed(string text) => PlanReview.EffectsNamedIn(text, request.Flavor)
+            int Needed(string text, bool links = false) => PlanReview.EffectsNamedIn(text, request.Flavor, links)
                 .Select(key => RarityRules.Rank(EffectCatalog.All.First(e => e.Key == key).MinRarity)).DefaultIfEmpty(0).Max();
-            int needed = Math.Max(Needed(request.EffectRequest), Math.Min(RarityRules.Rank("rare"), Needed(request.Concept)));
+            int needed = Math.Max(Needed(request.EffectRequest, links: true), Math.Min(RarityRules.Rank("rare"), Needed(request.Concept)));
             return RarityRules.All[Math.Max(needed, RarityRules.Rank(rolled))].Key;
+        }
+
+        /// <summary>덜 자란 카드는 진화형보다 귀하지 않고, 합체한 카드는 재료보다 한 등급 위다. 능력치의 상한이 등급에서 나와, 등급이 같으면 합체해도 재료와 비슷하다.</summary>
+        private static string FitRarity(ForgeRequest request, string rolled)
+        {
+            int rank = RarityRules.Rank(rolled);
+            if (request.EvolvesTo != null) rank = Math.Min(rank, RarityRules.Rank(request.EvolvesTo.Rarity));
+            if (request.IsFusion) rank = Math.Min(RarityRules.All.Length - 1, Math.Max(rank, request.FusionMaterials.Max(c => RarityRules.Rank(c.Rarity)) + 1));
+            return RarityRules.All[rank].Key;
+        }
+
+        /// <summary>덜 자란 카드는 진화형보다 먼저 낼 수 있고, 합체한 카드는 재료보다 싸지 않다.</summary>
+        private static int FitCost(ForgeRequest request, int rolled)
+        {
+            int cost = rolled;
+            if (request.EvolvesTo != null) cost = Math.Min(cost, Math.Max(1, request.EvolvesTo.Cost - 1));
+            return request.IsFusion ? Math.Max(cost, request.FusionMaterials.Max(c => c.Cost)) : cost;
         }
 
         internal static string RollRarity(Random random, bool rareOrBetter) => rareOrBetter
@@ -260,10 +304,11 @@ namespace NovelDuelist.Core
 
         private void RollRace(bool hasConcept, Random random)
         {
-            if (Request.EvolvesFrom != null)
+            var same = Request.EvolvesFrom?.Card ?? Request.EvolvesTo;
+            if (same != null)
             {
                 // 자라도 같은 존재다.
-                Race = Request.EvolvesFrom.Card.Races?.FirstOrDefault();
+                Race = same.Races?.FirstOrDefault(r => Races.Get(r) != null);
                 return;
             }
             var own = Request.Archetype?.Races.Where(r => Races.Get(r) != null).ToList();

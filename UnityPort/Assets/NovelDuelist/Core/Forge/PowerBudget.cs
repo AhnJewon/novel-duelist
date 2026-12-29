@@ -22,8 +22,17 @@ namespace NovelDuelist.Core
         }
 
         public static double Used(Card card) =>
-            EffectPower(card.Skill) * ActivationCost.Discount(card.Skill) + ActivatedPower(card.Skill.Activated, card.CardType)
-            + StatPower(card);
+            (EffectPower(card.Skill) * ActivationCost.Discount(card.Skill) + ActivatedPower(card.Skill.Activated, card.CardType)
+                + StatPower(card)) * FusionDiscount(card);
+
+        /// <summary>
+        /// 합체 카드는 재료 한 장마다 카드 한 장과 전장 한 자리를 낸다. 몸이 그 보상이라 능력치에도 곱한다.
+        /// 🐛 수정: 원본은 이 할인을 상세 화면의 숫자에만 곱하고 정산에는 빠뜨려서, 재료를 바치고도 같은 마나의 보통 카드만큼만 셌다.
+        /// </summary>
+        internal static double FusionDiscount(Card card) =>
+            card.IsUnit ? FusionDiscount(ForgeLinks.MaterialsOf(card).Count) : 1;
+
+        internal static double FusionDiscount(int materials) => Math.Max(0.5, 1 - 0.2 * materials);
 
         /// <summary>대가 할인을 빼고 본 효과의 힘.</summary>
         internal static double EffectPower(Skill skill)
