@@ -691,6 +691,191 @@ namespace NovelDuelist.Tests
             StringAssert.Contains("[불꽃 사자] + [강철 독사]", savedTile.Q<Label>(className: "card__text").text);
         }
 
+        [Test]
+        public void ReferenceArtFrameMatchesCanvasAndPreservesOrientation()
+        {
+            byte[] landscape = MakeSplitPng(40, 20, new Color32(255, 0, 0, 255), new Color32(0, 0, 255, 255));
+            byte[] framedLandscape = ReferenceArt.Frame(landscape);
+            Assert.IsNotNull(framedLandscape);
+            var tex = new Texture2D(2, 2);
+            try
+            {
+                Assert.IsTrue(tex.LoadImage(framedLandscape));
+                Assert.AreEqual(1536, tex.width);
+                Assert.AreEqual(1024, tex.height);
+                // 40:20 → 1536:768을 가운데에 두므로 위아래 128px은 검은 여백이다.
+                Color bottomMargin = tex.GetPixel(768, 20);
+                Color topMargin = tex.GetPixel(768, 1004);
+                Assert.Less(bottomMargin.r + bottomMargin.g + bottomMargin.b, 0.05f, "아래 여백은 검어야 한다");
+                Assert.Less(topMargin.r + topMargin.g + topMargin.b, 0.05f, "위 여백은 검어야 한다");
+                // Unity의 y=0은 아래쪽이다. 원본의 위쪽(빨강)이 위, 아래쪽(파랑)이 아래에 남아야 한다.
+                Color upper = tex.GetPixel(768, 700);
+                Color lower = tex.GetPixel(768, 320);
+                Assert.Greater(upper.r, 0.8f, $"위쪽은 빨강이어야 한다: {upper}");
+                Assert.Less(upper.b, 0.2f, $"위쪽에 파랑이 섞이면 뒤집힌 것이다: {upper}");
+                Assert.Greater(lower.b, 0.8f, $"아래쪽은 파랑이어야 한다: {lower}");
+                Assert.Less(lower.r, 0.2f, $"아래쪽에 빨강이 섞이면 뒤집힌 것이다: {lower}");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+
+            foreach (var sample in new[] { (20, 40, 1024, 1536), (32, 32, 1472, 1472) })
+            {
+                byte[] framed = ReferenceArt.Frame(MakeSplitPng(sample.Item1, sample.Item2, Color.red, Color.blue));
+                Assert.IsNotNull(framed);
+                var sizeTex = new Texture2D(2, 2);
+                try
+                {
+                    Assert.IsTrue(sizeTex.LoadImage(framed));
+                    Assert.AreEqual(sample.Item3, sizeTex.width);
+                    Assert.AreEqual(sample.Item4, sizeTex.height);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(sizeTex);
+                }
+            }
+
+            Assert.IsNull(ReferenceArt.Frame(new byte[] { 1, 2, 3 }));
+        }
+
+        [UnityTest]
+        public IEnumerator ForgeReferenceUiSendsSelectedArtWithSlidersAndResets()
+        {
+            var server = new FakeReferenceServer();
+            BattleScreen.AiHandler = server;
+            var store = new CollectionStore(_saveFolder);
+            store.Save(new CollectionSave
+            {
+                Cards = new List<Card>
+                {
+                    TestUnit("other-art", "다른 카드", "common", 2, 6, 1, 12),
+                    TestUnit("evo-art", "푸른 늑대왕", "rare", 4, 14, 5, 26),
+                },
+                Deck = new List<string>(),
+            });
+            store.SaveArt("other-art", MakeSplitPng(32, 32, Color.green, Color.yellow));
+            store.SaveArt("evo-art", MakeSplitPng(40, 20, Color.red, Color.blue));
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key", NovelAiModel = NovelAiClient.DefaultModel });
+            yield return OpenScene();
+
+            Click("forgeButton");
+            var refToggle = _root.Q<Toggle>("forgeRefToggle");
+            Assert.IsFalse(refToggle.value);
+            Assert.IsTrue(_root.Q("forgeRefBody").ClassListContains("hidden"));
+
+            Click("evolveOption_evo-art");
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("drawButton").enabledSelf);
+
+            Assert.IsFalse(refToggle.value);
+            Assert.IsTrue(refToggle.enabledSelf);
+            var sourceChoice = _root.Q<DropdownField>("forgeRefSourceChoice");
+            StringAssert.Contains("푸른 늑대왕", sourceChoice.choices[0]);
+            var kindChoice = _root.Q<DropdownField>("forgeRefKindChoice");
+            CollectionAssert.AreEqual(ArtReference.Kinds.Select(k => k.Label).ToList(), kindChoice.choices);
+            Assert.AreEqual("인물", kindChoice.choices[kindChoice.index]);
+            var strength = _root.Q<Slider>("forgeRefStrength");
+            var fidelity = _root.Q<Slider>("forgeRefFidelity");
+            Assert.AreEqual(0.6f, strength.value, 0.001f);
+            Assert.AreEqual(0.5f, fidelity.value, 0.001f);
+            StringAssert.DoesNotContain("Anlas", _root.Q<Label>("drawCost").text);
+
+            refToggle.value = true;
+            Assert.IsFalse(_root.Q("forgeRefBody").ClassListContains("hidden"));
+            string costText = _root.Q<Label>("drawCost").text;
+            StringAssert.Contains($"{ArtReference.Anlas} Anlas", costText);
+            StringAssert.Contains("Opus", costText);
+
+            kindChoice.index = ArtReference.Kinds.ToList().FindIndex(k => k.Key == "style");
+            strength.value = 0.75f;
+            fidelity.value = 0.8f;
+            Click("drawButton");
+            yield return WaitUntil(() => _root.Q("drawButton").enabledSelf);
+
+            Assert.AreEqual(1, server.ArtCalls);
+            StringAssert.Contains("\"director_reference_images\"", server.LastArtBody);
+            StringAssert.Contains("\"base_caption\":\"style\"", server.LastArtBody);
+            StringAssert.Contains("\"director_reference_strength_values\":[0.75]", server.LastArtBody);
+            StringAssert.Contains("\"director_reference_secondary_strength_values\":[0.2]", server.LastArtBody);
+            Assert.IsTrue(_root.Q<DropdownField>("forgeRefSourceChoice").choices.Contains("방금 그린 그림"));
+
+            int plansBefore = server.PlanCalls;
+            Click("planButton");
+            yield return WaitUntil(() => server.PlanCalls > plansBefore && _root.Q("drawButton").enabledSelf);
+            Assert.IsFalse(refToggle.value, "다시 기획하면 레퍼런스가 꺼져야 한다");
+            Assert.IsTrue(_root.Q("forgeRefBody").ClassListContains("hidden"));
+            Assert.AreEqual(0.6f, strength.value, 0.001f);
+            Assert.AreEqual(0.5f, fidelity.value, 0.001f);
+            StringAssert.DoesNotContain("Anlas", _root.Q<Label>("drawCost").text);
+
+            refToggle.value = true;
+            Click("saveForgedButton");
+            Assert.IsFalse(refToggle.value, "저장하면 레퍼런스가 꺼져야 한다");
+            StringAssert.DoesNotContain("Anlas", _root.Q<Label>("drawCost").text);
+        }
+
+        [UnityTest]
+        public IEnumerator ForgeReferenceBlocksUnsupportedModelAndBrokenImage()
+        {
+            var server = new FakeReferenceServer();
+            BattleScreen.AiHandler = server;
+            var store = new CollectionStore(_saveFolder);
+            store.Save(new CollectionSave
+            {
+                Cards = new List<Card> { TestUnit("bad-art", "깨진 카드", "common", 2, 6, 1, 12) },
+                Deck = new List<string>(),
+            });
+            store.SaveArt("bad-art", new byte[] { 1, 2, 3 });
+            new AiSettingsStore(_saveFolder).Save(new AiSettings { NovelAiKey = "test-key", NovelAiModel = "nai-diffusion-5-full" });
+            yield return OpenScene();
+
+            Click("forgeButton");
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("drawButton").enabledSelf);
+
+            var refToggle = _root.Q<Toggle>("forgeRefToggle");
+            var warning = _root.Q<Label>("forgeRefWarning");
+            Assert.IsFalse(refToggle.enabledSelf);
+            Assert.IsFalse(warning.ClassListContains("hidden"));
+            StringAssert.Contains("4.5", warning.text);
+
+            Click("openSettingsButton");
+            _root.Q<TextField>("novelAiModel").value = "nai-diffusion-4-5-full";
+            Click("saveSettingsButton");
+
+            Assert.IsTrue(warning.ClassListContains("hidden"));
+            Assert.IsTrue(refToggle.enabledSelf);
+            refToggle.value = true;
+            Click("drawButton");
+            yield return WaitUntil(() => _root.Q("drawButton").enabledSelf);
+
+            Assert.AreEqual(0, server.ArtCalls);
+            StringAssert.Contains("읽지 못했습니다", _root.Q<Label>("forgeStatus").text);
+        }
+
+        private static byte[] MakeSplitPng(int width, int height, Color32 top, Color32 bottom)
+        {
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            try
+            {
+                var pixels = new Color32[width * height];
+                int split = height / 2;
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        pixels[y * width + x] = y >= split ? top : bottom;
+                texture.SetPixels32(pixels);
+                texture.Apply();
+                return texture.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
         private static Card TestUnit(string id, string name, string rarity, int cost, int attack, int defense, int hp,
             List<string> materials = null) => new Card
         {
@@ -843,6 +1028,51 @@ namespace NovelDuelist.Tests
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("{\"message\":{\"content\":\"" + Boss + "\"},\"done_reason\":\"stop\"}", Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    /// <summary>레퍼런스 그림 요청 본문을 기록하는 가짜 서버. 진짜 NovelAI를 부르지 않는다.</summary>
+    internal sealed class FakeReferenceServer : HttpMessageHandler
+    {
+        private const string Card = "{\\\"name\\\":\\\"서리 기사\\\",\\\"element\\\":\\\"water\\\",\\\"visualSeeds\\\":\\\"frost knight\\\","
+            + "\\\"attack\\\":10,\\\"hp\\\":20,\\\"skill\\\":{\\\"damage\\\":10}}";
+
+        private readonly byte[] _artZip;
+
+        public int PlanCalls { get; private set; }
+        public int ArtCalls { get; private set; }
+        public string LastArtBody { get; private set; }
+
+        public FakeReferenceServer()
+        {
+            var texture = new Texture2D(2, 2);
+            byte[] png = texture.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(texture);
+            using (var memory = new MemoryStream())
+            {
+                using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, true))
+                using (var entry = archive.CreateEntry("image_0.png").Open())
+                    entry.Write(png, 0, png.Length);
+                _artZip = memory.ToArray();
+            }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            string url = request.RequestUri.ToString();
+            if (url.Contains("novelai"))
+            {
+                ArtCalls++;
+                LastArtBody = request.Content == null ? "" : await request.Content.ReadAsStringAsync();
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_artZip) };
+            }
+            if (!url.Contains("11434"))
+                throw new HttpRequestException("연결 거부");
+            if (request.RequestUri.AbsolutePath.Contains("chat")) PlanCalls++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"message\":{\"content\":\"" + Card + "\"},\"done_reason\":\"stop\"}", Encoding.UTF8, "application/json"),
             };
         }
     }

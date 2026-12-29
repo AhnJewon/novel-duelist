@@ -1827,3 +1827,74 @@
     border-radius: 4px;
     background-color: var(--ink-line);
 }
+
+/* ── 레퍼런스 그림 (ND-010) ── */
+.forge-ref {
+    margin: 0 0 10px 0;
+    padding: 8px 12px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 6px;
+    background-color: var(--ink-raised);
+}
+
+.forge-ref__toggle {
+    margin: 0;
+}
+
+.forge-ref__warning {
+    margin-top: 4px;
+    font-size: 14px;
+    color: #f2a09a;
+    white-space: normal;
+}
+
+.forge-ref__body {
+    margin-top: 8px;
+}
+
+.forge-ref__row {
+    margin-bottom: 6px;
+}
+
+.forge-ref__row > .filter {
+    width: 100%;
+    margin: 0;
+}
+
+.forge-ref__row > .filter > .unity-label {
+    min-width: 56px;
+    width: 56px;
+    font-size: 14px;
+}
+
+.forge-ref__slider-row {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.forge-ref__slider {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin: 0;
+}
+
+.forge-ref__slider > .unity-label {
+    min-width: 56px;
+    width: 56px;
+    padding: 0;
+    font-size: 14px;
+    color: var(--text-dim);
+    -unity-text-align: middle-left;
+}
+
+.forge-ref__value {
+    width: 44px;
+    margin-left: 8px;
+    font-size: 14px;
+    color: var(--gold);
+    -unity-text-align: middle-right;
+    -unity-font-definition: var(--bold);
+}
