@@ -53,6 +53,7 @@
             <ui:VisualElement class="collection__main">
                 <ui:VisualElement class="collection__header">
                     <ui:Label name="collectionTitle" class="collection__title" />
+                    <ui:Label name="collectionDust" class="dust-badge" />
                     <ui:Label name="collectionStatus" class="collection__status" />
                 </ui:VisualElement>
                 <ui:VisualElement name="filters" class="filters" />
@@ -98,6 +99,7 @@
             <ui:VisualElement class="collection__main">
                 <ui:VisualElement class="collection__header">
                     <ui:Label text="카드 연성" class="collection__title" />
+                    <ui:Label name="forgeDust" class="dust-badge" />
                     <ui:Label name="forgeStatus" class="collection__status" />
                 </ui:VisualElement>
                 <ui:VisualElement class="forge__body">
@@ -120,33 +122,51 @@
                                 <ui:ScrollView name="materialList" class="forge-link__list" horizontal-scroller-visibility="Hidden" />
                             </ui:VisualElement>
                         </ui:VisualElement>
+                        <ui:TextField name="forgeNewRace" label="새 종족 (비우면 AI가 정하거나 추첨)" class="field" />
                         <ui:TextField name="forgeName" label="이름 (비우면 AI가 짓습니다)" class="field" />
                         <ui:TextField name="forgeEffect" label="원하는 효과 (비우면 AI가 정합니다)" class="field" />
+                        <ui:VisualElement class="forge-over-budget">
+                            <ui:Toggle name="forgeOverBudget" text="예산 넘기기 허용 (가루로 결제)" value="false" class="forge__toggle forge-over-budget__toggle" />
+                            <ui:Label name="forgeOverBudgetNote" text="대전에서는 예산에 맞춰 줄어듭니다" class="forge-over-budget__note" />
+                        </ui:VisualElement>
                         <ui:Button name="planButton" text="카드 기획하기" class="button button--primary" />
                         <ui:Button name="stopButton" text="멈추기" class="button hidden" />
                         <ui:Label name="forgeCost" class="forge__note" />
                     </ui:ScrollView>
-                    <ui:VisualElement name="forgeResult" class="forge__result hidden">
+                    <ui:ScrollView name="forgeResult" class="forge__result hidden" horizontal-scroller-visibility="Hidden">
                         <ui:VisualElement class="forge__preview">
                             <ui:VisualElement name="forgeCard" />
                             <ui:Label name="forgeNotes" class="forge__notes" />
                         </ui:VisualElement>
                         <ui:TextField name="artPrompt" label="그림 프롬프트 (적힌 그대로 보냅니다)" multiline="true" vertical-scroller-visibility="Auto" class="field field--tall" />
+                        <ui:Label name="forgeDrawDust" class="forge-dust-notice hidden" />
                         <ui:VisualElement class="deck__actions">
                             <ui:Button name="rewriteArtButton" text="프롬프트 다시 만들기" class="button" />
                             <ui:Button name="drawButton" text="그림 그리기" class="button" />
                         </ui:VisualElement>
                         <ui:Label name="drawCost" class="forge__note" />
+                        <ui:Label name="forgeSaveDust" class="forge-dust-notice hidden" />
                         <ui:Toggle name="forgeToDeck" text="출전 덱에도 넣기" value="true" class="forge__toggle" />
                         <ui:Button name="saveForgedButton" text="보관함에 저장" class="button button--primary" />
-                    </ui:VisualElement>
+                    </ui:ScrollView>
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement class="sidebar collection__side">
                 <ui:VisualElement name="forgeDetail" class="detail detail--tall" />
                 <ui:VisualElement class="forge__gap" />
+                <ui:Button name="openLedgerButton" text="미구현 효과 장부" class="button" />
                 <ui:Button name="openSettingsButton" text="AI 설정" class="button" />
                 <ui:Button name="closeForgeButton" text="보스 선택으로" class="button button--primary" />
+            </ui:VisualElement>
+            <ui:VisualElement name="ledgerPanel" class="result hidden">
+                <ui:VisualElement class="result__panel import__panel ledger__panel">
+                    <ui:Label text="미구현 효과 장부" class="import__title" />
+                    <ui:Label text="AI가 쓰고 싶어 했지만 아직 게임에 없는 효과입니다. 많이 요청된 순서로 나옵니다." class="import__text" />
+                    <ui:Label name="ledgerSummary" class="ledger__summary" />
+                    <ui:ScrollView name="ledgerList" class="ledger__list" horizontal-scroller-visibility="Hidden" />
+                    <ui:Label name="ledgerError" class="import__error" />
+                    <ui:Button name="closeLedgerButton" text="닫기" class="button button--primary" />
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
         <ui:VisualElement name="bossForge" class="collection hidden">
@@ -203,6 +223,7 @@
             <ui:VisualElement class="collection__main">
                 <ui:VisualElement class="collection__header">
                     <ui:Label text="카드팩 열기" class="collection__title" />
+                    <ui:Label name="boosterDust" class="dust-badge" />
                     <ui:Label name="boosterStatus" class="collection__status" />
                 </ui:VisualElement>
                 <ui:VisualElement name="boosterThemes" class="booster-themes" />

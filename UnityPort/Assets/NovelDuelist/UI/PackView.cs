@@ -30,6 +30,7 @@ namespace NovelDuelist.UI
         private readonly HttpClient _http;
         private readonly CardDetail _detail;
         private readonly Label _status;
+        private readonly Label _dustLabel;
         private readonly VisualElement _themeRow;
         private readonly VisualElement _focusRow;
         private readonly VisualElement _focusControls;
@@ -53,6 +54,7 @@ namespace NovelDuelist.UI
         private readonly Dictionary<string, Button> _themeButtons = new Dictionary<string, Button>();
         private readonly List<SlotView> _slots = new List<SlotView>();
         private readonly HashSet<int> _selectedSlots = new HashSet<int>();
+        private readonly Dictionary<int, (int Owned, int Dust)> _ownedOnOpen = new Dictionary<int, (int, int)>();
         private readonly Dictionary<int, Texture2D> _textures = new Dictionary<int, Texture2D>();
         private readonly List<VisualElement> _pipViews = new List<VisualElement>();
 
@@ -83,6 +85,7 @@ namespace NovelDuelist.UI
 
             _detail = new CardDetail(root.Q("boosterDetail"));
             _status = root.Q<Label>("boosterStatus");
+            _dustLabel = root.Q<Label>("boosterDust");
             _themeRow = root.Q("boosterThemes");
             _focusRow = root.Q("boosterFocusRow");
             _focusControls = root.Q("boosterFocusControls");
@@ -409,20 +412,33 @@ namespace NovelDuelist.UI
 
             // 이미 3장 찬 카드도 고르면 가루가 되므로 처음부터 모두 골라 둔다.
             _selectedSlots.Add(pulled.Slot);
+            var openInfo = OwnedBeforeOpen(pulled);
+            _ownedOnOpen[pulled.Slot] = openInfo;
+            int dustValue = openInfo.Owned >= CardCollection.MaxCopies ? openInfo.Dust : 0;
 
             bool hasPartner = pulled.EvolvedFrom != null;
-            _slots[pulled.Slot].Reveal(pulled, isEvolved: hasPartner, isEvolveBase: false, isPicked: _selectedSlots.Contains(pulled.Slot));
+            _slots[pulled.Slot].Reveal(pulled, isEvolved: hasPartner, isEvolveBase: false, isPicked: _selectedSlots.Contains(pulled.Slot), dustValue: dustValue);
             if (hasPartner)
             {
                 int baseSlot = pulled.EvolvedFrom.Slot;
+                int baseDust = _ownedOnOpen.TryGetValue(baseSlot, out var baseInfo) && baseInfo.Owned >= CardCollection.MaxCopies ? baseInfo.Dust : 0;
                 // 뒤 카드가 나오면서 앞 카드의 EvolvesTo와 EvolveCondition이 채워지므로 다시 그린다.
-                _slots[baseSlot].Redraw(pulled.EvolvedFrom, isEvolved: false, isEvolveBase: true, isPicked: _selectedSlots.Contains(baseSlot));
+                _slots[baseSlot].Redraw(pulled.EvolvedFrom, isEvolved: false, isEvolveBase: true, isPicked: _selectedSlots.Contains(baseSlot), dustValue: baseDust);
                 if (_inspectedSlot == baseSlot) Inspect(baseSlot);
             }
 
             Inspect(pulled.Slot);
             UpdatePips();
             RefreshControls();
+        }
+
+        private (int Owned, int Dust) OwnedBeforeOpen(PulledCard pulled)
+        {
+            if (pulled.IsDuplicate) return (CardCollection.Owned(pulled.Card), Dust.ValueOf(pulled.Card.Rarity));
+            string theme = pulled.Card.ThemeId ?? "";
+            var existing = _collection.Find(pulled.Card.Id)
+                ?? _collection.Cards.FirstOrDefault(c => c.Name == pulled.Card.Name && (c.ThemeId ?? "") == theme);
+            return existing == null ? (0, 0) : (CardCollection.Owned(existing), Dust.ValueOf(existing.Rarity));
         }
 
         private void Inspect(int slotIndex)
@@ -433,17 +449,20 @@ namespace NovelDuelist.UI
             foreach (var s in _slots) s.SetInspected(s.Index == slotIndex);
             _textures.TryGetValue(slotIndex, out var art);
             _detail.Show(pulled.Card, pulled.Archetype, art);
-            _notes.text = DescribePulled(pulled);
+            _ownedOnOpen.TryGetValue(slotIndex, out var openInfo);
+            _notes.text = DescribePulled(pulled, openInfo.Owned, openInfo.Dust);
         }
 
-        private static string DescribePulled(PulledCard pulled)
+        private static string DescribePulled(PulledCard pulled, int ownedBefore, int dustValue)
         {
             var lines = new List<string>();
             if (pulled.IsNewArchetype && pulled.Archetype != null)
                 lines.Add($"새 카드군 [{pulled.Archetype.Name}]\n{pulled.Archetype.Concept}");
             if (pulled.NewRace != null) lines.Add($"새 종족 [{pulled.NewRace.Name}]");
-            if (pulled.IsDuplicate)
-                lines.Add($"이미 가진 카드입니다. (현재 {CardCollection.Owned(pulled.Card)}/{CardCollection.MaxCopies}장 보유)");
+            if (ownedBefore >= CardCollection.MaxCopies)
+                lines.Add($"이미 {CardCollection.MaxCopies}장을 모두 가지고 있어, 고르면 가루 {dustValue}로 바뀝니다. (현재 {ownedBefore}/{CardCollection.MaxCopies}장 보유)");
+            else if (pulled.IsDuplicate)
+                lines.Add($"이미 가진 카드입니다. (현재 {ownedBefore}/{CardCollection.MaxCopies}장 보유)");
             if (pulled.EvolvedFrom != null)
                 lines.Add($"[{pulled.EvolvedFrom.Card.Name}]의 진화형입니다. 두 카드를 함께 저장해야 진화 연결이 남습니다.");
             if (!string.IsNullOrEmpty(pulled.Card.EvolvesTo))
@@ -624,6 +643,7 @@ namespace NovelDuelist.UI
             StopTimer();
             _session = null;
             _selectedSlots.Clear();
+            _ownedOnOpen.Clear();
             _inspectedSlot = null;
             _discardArmed = false;
             _elapsedBeforeRun = TimeSpan.Zero;
@@ -675,6 +695,7 @@ namespace NovelDuelist.UI
 
             _newPackButton.EnableInClassList("hidden", !hasSession || busy);
             _newPackButton.text = _discardArmed ? "저장 안 하고 새로 준비?" : "새 팩 준비";
+            _dustLabel.text = $"보유 가루 {_collection.Dust}";
 
             for (int i = 0; i < _slots.Count; i++)
             {
@@ -759,7 +780,7 @@ namespace NovelDuelist.UI
                 if (_revealed) _pickButton.text = picked ? "선택됨" : "제외";
             }
 
-            public void Reveal(PulledCard pulled, bool isEvolved, bool isEvolveBase, bool isPicked)
+            public void Reveal(PulledCard pulled, bool isEvolved, bool isEvolveBase, bool isPicked, int dustValue)
             {
                 _revealed = true;
                 EnableInClassList("is-generating", false);
@@ -768,7 +789,7 @@ namespace NovelDuelist.UI
 
                 string rarity = RarityRules.Get(pulled.Card.Rarity).Key;
                 ApplyRarityStyle(rarity);
-                Fill(pulled, isEvolved, isEvolveBase);
+                Fill(pulled, isEvolved, isEvolveBase, dustValue);
                 SetPicked(isPicked);
 
                 // 등급마다 뒤집히는 속도와 튀어 오르는 크기를 달리한다.
@@ -794,13 +815,13 @@ namespace NovelDuelist.UI
                 }
             }
 
-            public void Redraw(PulledCard pulled, bool isEvolved, bool isEvolveBase, bool isPicked)
+            public void Redraw(PulledCard pulled, bool isEvolved, bool isEvolveBase, bool isPicked, int dustValue)
             {
-                Fill(pulled, isEvolved, isEvolveBase);
+                Fill(pulled, isEvolved, isEvolveBase, dustValue);
                 SetPicked(isPicked);
             }
 
-            private void Fill(PulledCard pulled, bool isEvolved, bool isEvolveBase)
+            private void Fill(PulledCard pulled, bool isEvolved, bool isEvolveBase, int dustValue)
             {
                 _face.Clear();
                 _face.Add(new CardView(pulled.Card, pulled.Archetype));
@@ -810,6 +831,7 @@ namespace NovelDuelist.UI
                 _badges.Add(new Label(CardText.RarityName(rarity)).With("pack-badge", $"pack-badge--{rarity}"));
                 if (pulled.IsNewArchetype) _badges.Add(new Label("새 카드군").With("pack-badge", "pack-badge--new"));
                 if (pulled.IsDuplicate) _badges.Add(new Label("중복").With("pack-badge", "pack-badge--dup"));
+                if (dustValue > 0) _badges.Add(new Label($"가루 +{dustValue}").With("pack-badge", "pack-badge--dust"));
                 if (isEvolveBase) _badges.Add(new Label("진화 전").With("pack-badge", "pack-badge--evolve"));
                 if (isEvolved) _badges.Add(new Label("진화형").With("pack-badge", "pack-badge--evolve"));
                 if (!string.IsNullOrEmpty(pulled.ArtProblem)) _badges.Add(new Label("그림 실패").With("pack-badge", "pack-badge--warn"));
