@@ -312,6 +312,7 @@ namespace NovelDuelist.UI
                 Name = _name.value,
                 EffectRequest = _effect.value,
                 Flavor = CardText.Flavor.ActiveForge,
+                CustomRaces = _collection.CustomRaces,
                 EvolvesTo = isUnit ? _evolvesTo : null,
                 EvolveCondition = isUnit && _evolvesTo != null ? _evolveCondition.Selected : null,
                 FusionMaterials = isUnit && _materials.Count > 0 ? _materials.ToList() : null,
@@ -380,6 +381,7 @@ namespace NovelDuelist.UI
         {
             string concept = _concept.value;
             var forged = await _planner.Forge(ReadRequest(), _settingsPanel.Current, _collection.Archetypes, text => _status.text = text, cancel);
+            _store.RecordIdeas(forged.Ideas, forged.Card.Name);
             cancel.ThrowIfCancellationRequested();
             DropArt();
             _forged = forged;
@@ -411,6 +413,7 @@ namespace NovelDuelist.UI
         {
             var lines = new List<string>();
             if (forged.IsNewArchetype) lines.Add($"새 카드군 [{forged.Archetype.Name}]\n{forged.Archetype.Concept}");
+            if (forged.NewRace != null) lines.Add($"새 종족 [{forged.NewRace.Name}]");
             if (forged.Notes.Count > 0) lines.Add("규칙에 맞추며 바꾼 것\n" + string.Join("\n", forged.Notes.Distinct().Select(n => "· " + CardText.Flavor.Text(n))));
             return lines.Count > 0 ? string.Join("\n\n", lines) : "AI의 기획을 그대로 썼습니다.";
         }
@@ -448,8 +451,12 @@ namespace NovelDuelist.UI
         private void Save()
         {
             var card = _forged.Card;
-            var archetypes = _forged.IsNewArchetype ? new[] { _forged.Archetype } : new Archetype[0];
-            _collection.Import(new[] { card }, archetypes, new string[0]);
+            if (!_collection.Keep(_forged))
+            {
+                // 카드를 버리지 않는다. 가루를 모아 오거나 다시 기획할 수 있다.
+                _status.text = _collection.CanKeep(_forged).Reason;
+                return;
+            }
             string deck = "";
             if (_toDeck.value)
             {

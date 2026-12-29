@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -14,11 +15,13 @@ namespace NovelDuelist.Data
 
         private readonly string _file;
         private readonly string _artFolder;
+        private readonly string _ledgerFile;
 
         public CollectionStore(string folder)
         {
             _file = Path.Combine(folder, "collection.json");
             _artFolder = Path.Combine(folder, "art");
+            _ledgerFile = Path.Combine(folder, "effect-requests.json");
         }
 
         /// <summary>저장한 적이 없거나 읽을 수 없으면 null이다.</summary>
@@ -41,14 +44,54 @@ namespace NovelDuelist.Data
             return null;
         }
 
+        public void Save(CollectionSave save) => Replace(_file, save);
+
         /// <summary>다 쓴 파일로 바꿔치기한다. 쓰다가 꺼져도 이전 저장이 남는다.</summary>
-        public void Save(CollectionSave save)
+        private static void Replace(string file, object content)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file));
-            string draft = _file + ".tmp";
-            File.WriteAllText(draft, CardJson.Write(save));
-            if (File.Exists(_file)) File.Replace(draft, _file, null);
-            else File.Move(draft, _file);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            string draft = file + ".tmp";
+            File.WriteAllText(draft, CardJson.Write(content));
+            if (File.Exists(file)) File.Replace(draft, file, null);
+            else File.Move(draft, file);
+        }
+
+        // ── 미구현 효과 장부 ─────────────────────────────────────
+
+        /// <summary>적은 것이 없거나 읽을 수 없으면 빈 장부다.</summary>
+        public EffectLedger LoadLedger()
+        {
+            if (!File.Exists(_ledgerFile)) return new EffectLedger();
+            try
+            {
+                return new EffectLedger(CardJson.Parse<Dictionary<string, EffectLedger.Entry>>(File.ReadAllText(_ledgerFile)));
+            }
+            catch (JsonException)
+            {
+                // 깨진 장부를 덮어쓰면 그동안 모은 것이 사라진다.
+                File.Move(_ledgerFile, $"{_ledgerFile}.{DateTime.Now:yyyyMMdd-HHmmss}.broken");
+                return new EffectLedger();
+            }
+        }
+
+        public void SaveLedger(EffectLedger ledger) => Replace(_ledgerFile, ledger.ToSave());
+
+        /// <summary>AI가 쓰고 싶어 했지만 게임에 없는 효과를 장부에 적는다. 기획이 끝날 때마다 부른다. 카드를 저장하지 않아도 적는다.</summary>
+        /// <returns>파일에 쓰지 못했으면 false. 장부는 덤이라 이 때문에 연성을 멈추지 않는다.</returns>
+        public bool RecordIdeas(IReadOnlyCollection<EffectIdea> ideas, string cardName)
+        {
+            if (ideas.Count == 0) return true;
+            try
+            {
+                var ledger = LoadLedger();
+                foreach (var idea in ideas) ledger.Record(idea, cardName, DateTime.UtcNow);
+                SaveLedger(ledger);
+                return true;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         // ── 그림 ─────────────────────────────────────────────────

@@ -34,8 +34,10 @@ namespace NovelDuelist.Core
 
         /// <param name="element">첫 카드의 속성. 카드군이 반드시 품는다.</param>
         /// <param name="elementCount">카드군이 품을 속성의 수.</param>
+        /// <param name="customRaces">새로 만든 종족. 기본 종족 말고도 카드군이 고를 수 있는 것이다.</param>
         /// <returns>이름이나 키워드를 쓸 수 없으면 null.</returns>
-        public static Archetype Create(Archetype draft, string id, string element, int elementCount, List<string> notes)
+        public static Archetype Create(Archetype draft, string id, string element, int elementCount, List<string> notes,
+            IReadOnlyList<RaceSpec> customRaces = null)
         {
             string name = CardNaming.Clip(CardNaming.StripDecorations(draft.Name));
             var keywords = new[] { draft.Keyword }.Concat(draft.Keywords).Select(CleanKeyword).Where(k => k != null)
@@ -55,7 +57,7 @@ namespace NovelDuelist.Core
                 Description = draft.Description?.Trim(),
                 Concept = CleanConcept(draft.Concept),
                 ConceptKeywords = draft.ConceptKeywords.Where(ArchetypeRules.KnownConceptKeywords.Contains).Distinct().ToList(),
-                Races = draft.Races.Where(r => Races.Get(r) != null).Distinct().ToList(),
+                Races = draft.Races.Where(r => Races.Find(r, customRaces) != null).Distinct().ToList(),
                 ComboStatuses = KnownStatuses(draft.ComboStatuses),
             };
             SettleScope(archetype, draft);

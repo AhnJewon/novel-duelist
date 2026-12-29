@@ -287,7 +287,7 @@ namespace NovelDuelist.Core
             if (request.EvolvesTo != null)
             {
                 text.AppendLine($"이 카드는 이미 있는 [{request.EvolvesTo.Name}] 카드로 진화한다. 같은 존재가 아직 덜 자란 모습이라 이름의 소재, 생김새, 세계가 이어져야 한다. 이름은 다르게 짓는다. 유충, 묘목, 견습, 알처럼 작고 어린 모습으로 만든다.");
-                text.AppendLine("자란 뒤의 카드: " + Portrait(request.EvolvesTo, request.Flavor));
+                text.AppendLine("자란 뒤의 카드: " + Portrait(request.EvolvesTo, request));
                 return;
             }
             if (request.GrowsLater)
@@ -307,14 +307,14 @@ namespace NovelDuelist.Core
             if (!request.IsFusion) return;
             text.AppendLine().AppendLine("# 합체");
             text.AppendLine("이 카드는 아래의 카드가 합쳐져 태어난 하나의 존재다. 재료마다 생김새나 힘을 하나씩 물려받고, 재료보다 크고 강한 모습이다. 이름은 재료의 이름을 이어 붙이지 않고 새로 짓는다. 그림에는 합쳐진 뒤의 모습만 나온다.");
-            foreach (var material in request.FusionMaterials) text.AppendLine("- 재료: " + Portrait(material, request.Flavor));
+            foreach (var material in request.FusionMaterials) text.AppendLine("- 재료: " + Portrait(material, request));
         }
 
         /// <summary>보관함의 카드를 AI에게 소개한다. 그림 묘사는 저장하지 않으므로 이름과 글로 짐작하게 한다.</summary>
-        private static string Portrait(Card card, ForgeFlavor flavor)
+        private static string Portrait(Card card, ForgeRequest request)
         {
             var parts = new List<string> { Elements.NameOf(card.Element) };
-            parts.AddRange((card.Races ?? new List<string>()).Select(Races.Get).Where(r => r != null).Select(flavor.NameOf));
+            parts.AddRange((card.Races ?? new List<string>()).Select(request.FindRace).Where(r => r != null).Select(request.Flavor.NameOf));
             string text = $"[{card.Name}] {string.Join(", ", parts)}";
             // 효과 없는 카드는 이야기가 설명 칸에 적혀 있다.
             foreach (string line in new[] { card.Skill?.FlavorText, card.Skill?.Description }.Where(l => !string.IsNullOrWhiteSpace(l)).Distinct())
@@ -359,7 +359,9 @@ namespace NovelDuelist.Core
             text.AppendLine($"  \"element\": \"{string.Join("|", Elements.All)}\",");
             if (brief.CardType == CardTypes.Unit)
             {
-                text.AppendLine($"  \"races\": [\"{string.Join("|", Races.All.Select(r => r.Key))}\"],");
+                text.AppendLine(brief.FoundsRace
+                    ? "  \"newRace\": {\"key\": \"영어 소문자 낱말\", \"name\": \"한국어 이름 2~5자\", \"tags\": [\"단부루 태그 3~5개\"]},"
+                    : $"  \"races\": [\"{string.Join("|", Races.AllWith(brief.Request.CustomRaces).Select(r => r.Key))}\"],");
                 text.AppendLine($"  \"sex\": \"{BodySex.Female}|{BodySex.Male}|{BodySex.None}\",");
             }
             text.AppendLine("  \"visualSeeds\": \"영어 구절 3~6개\", \"place\": \"영어 구절 2~4개\", \"pose\": \"영어 구절 2~3개\","
@@ -375,6 +377,7 @@ namespace NovelDuelist.Core
             text.AppendLine(brief.Role == EffectRole.Vanilla
                 ? "  \"skill\": {\"isVanilla\": true, \"flavorText\": \"세계관 한 줄, 40자 이내\"}"
                 : $"  \"skill\": {{\"name\": \"효과 이름\", 고른 효과의 칸과 수치, \"flavorText\": \"세계관 한 줄, 40자 이내\"{activated}}}");
+            if (brief.Idea != IdeaAsk.No) text.AppendLine("  , \"proposedEffects\": [{\"name\": \"영어 이름\", \"description\": \"무엇을 하는 효과인가\"}]");
             text.AppendLine("}");
             if (!brief.HasActivated) return;
             // 🐛 수정: "가벼운 효과 하나"라고만 해서, 모델이 "effect" 같은 칸을 지어내 그 안에 적었다.
@@ -391,14 +394,18 @@ namespace NovelDuelist.Core
             text.AppendLine($"- 등급 {brief.Rarity}, 마나 {brief.Cost}");
             if (brief.Role != EffectRole.Vanilla)
                 text.AppendLine($"- 효과는 {brief.MaxEffects}개까지 담을 수 있다{(brief.CardType == CardTypes.Structure ? " (passiveEffect 포함)" : "")}. "
-                    + "컨셉에 적힌 효과를 먼저 넣는다. 더 넣으면 게임이 빼 버린다.");
+                    + (brief.Request.AllowOverBudget
+                        ? "예산을 넘겨도 되는 카드다. 컨셉과 원하는 효과에 적힌 것을 줄이지 말고 모두 담는다. 적히지 않은 것으로 키우지는 않는다."
+                        : "컨셉에 적힌 효과를 먼저 넣는다. 더 넣으면 게임이 빼 버린다."));
             if (brief.Request.Element != null) text.AppendLine($"- 속성: {brief.Request.Element}");
-            if (brief.CardType == CardTypes.Unit && !brief.RaceIsOpen)
-                text.AppendLine(brief.Race == null ? "- 종족: 없음. races는 빈 배열이다." : $"- 종족: {brief.Race} ({brief.Request.Flavor.NameOf(Races.Get(brief.Race))})");
+            if (brief.FoundsRace) AppendRaceFounding(text, brief.Request);
+            else if (brief.CardType == CardTypes.Unit && !brief.RaceIsOpen)
+                text.AppendLine(brief.Race == null ? "- 종족: 없음. races는 빈 배열이다." : $"- 종족: {brief.Race} ({brief.Request.Flavor.NameOf(brief.Request.FindRace(brief.Race))})");
             else if (brief.CardType == CardTypes.Unit && brief.RaceIsOpen)
             {
-                var renamed = Races.All
-                    .Where(r => brief.Request.Flavor.NameOf(r) != r.Name)
+                // 새로 만든 종족은 영어 키만 보아서는 무엇인지 알 수 없다.
+                var renamed = Races.AllWith(brief.Request.CustomRaces)
+                    .Where(r => Races.Get(r.Key) == null || brief.Request.Flavor.NameOf(r) != r.Name)
                     .Select(r => $"{r.Key}({brief.Request.Flavor.NameOf(r)})")
                     .ToList();
                 if (renamed.Count > 0) text.AppendLine("- 종족 이름: " + string.Join(", ", renamed));
@@ -422,7 +429,22 @@ namespace NovelDuelist.Core
                 case EffectRole.Utility: text.AppendLine("- 돕는 카드다. 드로우, 마나, 서치, 토큰 쪽으로 만든다."); break;
                 case EffectRole.Offensive: text.AppendLine("- 공격하는 카드다. 피해만 주기보다 상태이상이나 연타처럼 컨셉이 드러나는 효과를 함께 쓴다."); break;
             }
+            if (brief.Idea == IdeaAsk.Required)
+                text.AppendLine("- proposedEffects에 지금 효과 목록으로는 나타낼 수 없는 효과를 하나 적는다. 이 카드의 컨셉에서 나온 것이어야 한다. "
+                    + "다음에 만들 후보로 모아 두는 것이라 이 카드에는 쓰이지 않는다. skill은 목록에 있는 효과로 완성한다.");
+            else if (brief.Idea == IdeaAsk.Welcome)
+                text.AppendLine("- 컨셉이나 원하는 효과 가운데 효과 목록으로 나타낼 수 없는 것이 있으면 proposedEffects에 적고, skill은 목록에 있는 가장 가까운 효과로 완성한다. 없으면 빈 배열이다.");
             if (largeModel) text.AppendLine("인물 수는 권장이다. 컨셉에 더 맞는 것이 있으면 바꿔도 된다.");
+        }
+
+        private static void AppendRaceFounding(StringBuilder text, ForgeRequest request)
+        {
+            text.AppendLine(string.IsNullOrWhiteSpace(request.NewRace)
+                ? "- 종족: 새로 만든다. 컨셉에 어울리는 종족을 하나 지어 newRace를 채운다."
+                : $"- 종족: {request.NewRace.Trim()}. 새로 만드는 종족이다. 이 이름 그대로 newRace를 채운다.");
+            text.AppendLine("  newRace의 tags는 이 종족이면 누구나 가진 몸의 생김새다. 옷, 무기, 성별은 적지 않는다. 카드의 이름과 그림도 이 종족답게 짓는다.");
+            text.AppendLine("  이미 있는 종족과 생김새가 달라야 한다: "
+                + string.Join(", ", Races.AllWith(request.CustomRaces).Select(r => $"{request.Flavor.NameOf(r)}({string.Join("·", r.ArtTags)})")));
         }
 
         private static string Shorten(string text, int length) =>

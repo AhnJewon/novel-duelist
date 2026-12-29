@@ -396,6 +396,7 @@ namespace NovelDuelist.UI
 
         private void OnCardOpened(PulledCard pulled)
         {
+            _store.RecordIdeas(pulled.Ideas, pulled.Card.Name);
             if (pulled.Art != null)
             {
                 ReplaceTexture(pulled.Slot, CardArt.Load(pulled.Art));
@@ -406,9 +407,8 @@ namespace NovelDuelist.UI
                 if (stored != null) ReplaceTexture(pulled.Slot, CardArt.Load(stored));
             }
 
-            // 중복은 슬롯 번호로 구분하므로 이미 3장 찬 카드만 기본 선택에서 뺀다.
-            if (!pulled.IsDuplicate || CardCollection.Owned(pulled.Card) < CardCollection.MaxCopies)
-                _selectedSlots.Add(pulled.Slot);
+            // 이미 3장 찬 카드도 고르면 가루가 되므로 처음부터 모두 골라 둔다.
+            _selectedSlots.Add(pulled.Slot);
 
             bool hasPartner = pulled.EvolvedFrom != null;
             _slots[pulled.Slot].Reveal(pulled, isEvolved: hasPartner, isEvolveBase: false, isPicked: _selectedSlots.Contains(pulled.Slot));
@@ -441,6 +441,7 @@ namespace NovelDuelist.UI
             var lines = new List<string>();
             if (pulled.IsNewArchetype && pulled.Archetype != null)
                 lines.Add($"새 카드군 [{pulled.Archetype.Name}]\n{pulled.Archetype.Concept}");
+            if (pulled.NewRace != null) lines.Add($"새 종족 [{pulled.NewRace.Name}]");
             if (pulled.IsDuplicate)
                 lines.Add($"이미 가진 카드입니다. (현재 {CardCollection.Owned(pulled.Card)}/{CardCollection.MaxCopies}장 보유)");
             if (pulled.EvolvedFrom != null)
@@ -590,7 +591,7 @@ namespace NovelDuelist.UI
             var parts = new List<string>();
             if (result.Added.Count > 0) parts.Add($"새 카드 {result.Added.Count}장");
             if (result.Copied.Count > 0) parts.Add($"보유 수 +1 {result.Copied.Count}장");
-            if (result.Full.Count > 0) parts.Add($"이미 3장이라 제외 {result.Full.Count}장");
+            if (result.Full.Count > 0) parts.Add($"이미 3장이라 가루 {result.Dust}로 바뀐 카드 {result.Full.Count}장");
             string summary = parts.Count > 0 ? $"보관함에 반영했습니다: {string.Join(", ", parts)}." : "바뀐 카드가 없습니다.";
             if (result.InDeck > 0) summary += $" 출전 덱에도 {result.InDeck}장 넣었습니다.";
             var keptArchetypes = newArchetypes.Where(a => result.Added.Any(c => c.ThemeId == a.Id)).Select(a => a.Name).ToList();

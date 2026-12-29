@@ -160,6 +160,9 @@ namespace NovelDuelist.Core
         public string Sex;
         public bool HostImmune;
 
+        /// <summary>등급과 마나의 예산을 얼마나 넘겼는가. 가루를 내고 저장한 카드만 0보다 크다.</summary>
+        public double PowerDebt;
+
         /// <summary>보유 매수. 보관함의 정의에만 적혀 있고 전투에서는 쓰지 않는다.</summary>
         public int Copies;
 

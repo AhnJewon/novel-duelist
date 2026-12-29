@@ -25,7 +25,7 @@ namespace NovelDuelist.Core
             var result = new ForgedCard
             {
                 ArtSeeds = plan.ArtSeeds, ArtPlace = plan.ArtPlace, ArtPose = plan.ArtPose,
-                Subjects = SubjectsOf(plan, brief),
+                Subjects = SubjectsOf(plan, brief), Ideas = plan.Ideas,
             };
             var card = plan.Card.Clone();
             card.Id = id;
@@ -40,7 +40,7 @@ namespace NovelDuelist.Core
 
             Join(result, card, plan, brief, archetypes, similar);
             KeepElementInArchetype(card, result);
-            SetRaces(card, brief, result.Archetype);
+            SetRaces(card, plan, brief, result);
             card.Skill = ShapeSkill(card, brief, result);
             card.DirectAttack = false;
             // AI가 적은 연결은 없는 카드를 가리키므로 쓰지 않는다. 카드팩의 진화 짝은 둘 다 만든 뒤 CardPack이 잇는다.
@@ -52,15 +52,19 @@ namespace NovelDuelist.Core
             card.Sex = card.IsUnit ? (BodySex.All.Contains(card.Sex) ? card.Sex : BodySex.Infer(card, plan.ArtSeeds)) : null;
 
             if (brief.BodyIsSet) (card.Attack, card.Defense, card.Hp) = (brief.Body.Attack.Max, brief.Body.Defense.Max, brief.Body.Hp.Max);
-            LimitBurst(card, result.Notes);
+            if (!request.AllowOverBudget) LimitBurst(card, result.Notes);
             AimTrap(card);
             if (card.IsUnit)
                 (card.Attack, card.Defense, card.Hp) =
                     (brief.Bound(card.Attack, c => c.Attack), brief.Bound(card.Defense, c => c.Defense), brief.Bound(card.Hp, c => c.Hp));
-            result.Card = SpendLeftover(KeepWanted(card, brief, result.Notes), brief, result.Notes);
+            var settled = request.AllowOverBudget
+                ? CardSettlement.Settle(card, costLocked: request.Cost != null, result.Notes, overBudget: true)
+                : KeepWanted(card, brief, result.Notes);
+            result.Card = SpendLeftover(settled, brief, result.Notes);
             if (request.IsFusion && request.Cost == null) LowerCost(result.Card, result.Notes);
             // 정산은 등급의 가장 작은 몸까지 키우므로, 진화형이 그보다 작으면 다시 맞춘다.
             if (KeepSmaller(result.Card, request.EvolvesTo, brief.Floor)) result.Notes.Add($"진화형 [{card.EvolvesTo}]보다 세지 않게 능력치를 낮췄습니다.");
+            if (request.AllowOverBudget) result.Card.PowerDebt = PowerBudget.Debt(result.Card);
             // AI가 고른 몸이 아니라서, 깎았다고 말할 것이 없다.
             if (brief.BodyIsSet) result.Notes.RemoveAll(note => note.StartsWith(CardSettlement.BodyNote, StringComparison.Ordinal));
             return result;
@@ -318,7 +322,8 @@ namespace NovelDuelist.Core
                 result.Notes.Add($"뜻이 비슷한 카드군이 이미 있어 거기에 넣었습니다: [{draft.Name}] → [{similar.Name}]");
                 return;
             }
-            result.Archetype = ArchetypeFactory.Create(draft, $"theme-{card.Id}", card.Element, brief.NewElementCount, result.Notes);
+            result.Archetype = ArchetypeFactory.Create(draft, $"theme-{card.Id}", card.Element, brief.NewElementCount, result.Notes,
+                brief.Request.CustomRaces);
             result.IsNewArchetype = result.Archetype != null;
             if (!result.IsNewArchetype) result.Notes.Add("새 카드군의 이름이나 키워드가 비어 있어 소속 없는 카드가 됐습니다.");
         }
@@ -333,11 +338,19 @@ namespace NovelDuelist.Core
             card.Element = allowed[0];
         }
 
-        private static void SetRaces(Card card, DesignBrief brief, Archetype archetype)
+        private static void SetRaces(Card card, CardPlan plan, DesignBrief brief, ForgedCard result)
         {
-            if (brief.Race != null) card.Races = new List<string> { brief.Race };
-            else if (card.IsUnit && !brief.RaceIsOpen) card.Races = null;
-            else card.Races = card.Races?.Where(r => Races.Get(r) != null).Distinct().Take(Races.MaxPerCard).ToList();
+            var archetype = result.Archetype;
+            var custom = brief.Request.CustomRaces;
+            var founded = brief.FoundsRace ? Races.Create(plan.NewRace, brief.Request.NewRace, custom, result.Notes) : null;
+            if (founded != null && Races.Find(founded.Key, custom) == null) result.NewRace = founded;
+            else if (brief.FoundsRace && founded == null) result.Notes.Add("새 종족의 이름이나 생김새가 비어 있어 만들지 못했습니다.");
+            result.Races = result.NewRace == null ? custom.ToList() : custom.Append(result.NewRace).ToList();
+
+            if (founded != null) card.Races = new List<string> { founded.Key };
+            else if (brief.Race != null) card.Races = new List<string> { brief.Race };
+            else if (card.IsUnit && !brief.RaceIsOpen && !brief.FoundsRace) card.Races = null;
+            else card.Races = card.Races?.Where(r => Races.Find(r, custom) != null).Distinct().Take(Races.MaxPerCard).ToList();
             // 카드군이 이번에 정해졌으면 주문서는 그 종족을 몰랐다.
             if (card.IsUnit && (card.Races == null || card.Races.Count == 0) && archetype?.Races.Count > 0)
                 card.Races = new List<string> { archetype.Races[0] };
