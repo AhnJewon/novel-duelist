@@ -59,7 +59,7 @@ namespace NovelDuelist.UI
             Add(new Label(card.Cost.ToString()).With("card__cost"));
             Add(new Label(CardText.Kind(card)).With("card__kind"));
             if (archetype != null) Add(new Label(archetype.Name).With("card__archetype"));
-            Add(new Label(CardText.Rules(card)).With("card__text"));
+            Add(new Label(CardText.Face(card)).With("card__text"));
             Add(new Label(CardText.Stats(card)).With("card__stats"));
         }
     }

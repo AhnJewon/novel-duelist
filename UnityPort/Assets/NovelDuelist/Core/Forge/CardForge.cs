@@ -43,24 +43,39 @@ namespace NovelDuelist.Core
             SetRaces(card, brief, result.Archetype);
             card.Skill = ShapeSkill(card, brief, result);
             card.DirectAttack = false;
-            // 없는 카드를 가리키는 연결은 남기지 않는다. 카드팩의 진화 짝은 둘 다 만든 뒤 CardPack이 잇는다.
-            card.EvolvesTo = null;
-            card.EvolveCondition = null;
-            card.FusionMaterials = null;
+            // AI가 적은 연결은 없는 카드를 가리키므로 쓰지 않는다. 카드팩의 진화 짝은 둘 다 만든 뒤 CardPack이 잇는다.
+            card.EvolvesTo = request.EvolvesTo?.Name;
+            card.EvolveCondition = brief.EvolveCondition;
+            card.FusionMaterials = request.IsFusion ? request.FusionMaterials.Select(c => c.Name.Trim()).Distinct().Take(ForgeLinks.MaxMaterials).ToList() : null;
+            card.Skill.EvolveInto = null;
             NameCard(card, request, result.Archetype, random);
             card.Sex = card.IsUnit ? (BodySex.All.Contains(card.Sex) ? card.Sex : BodySex.Infer(card, plan.ArtSeeds)) : null;
 
             if (brief.BodyIsSet) (card.Attack, card.Defense, card.Hp) = (brief.Body.Attack.Max, brief.Body.Defense.Max, brief.Body.Hp.Max);
             LimitBurst(card, result.Notes);
             AimTrap(card);
-            var before = request.EvolvesFrom?.Card;
-            if (before != null)
+            if (card.IsUnit)
                 (card.Attack, card.Defense, card.Hp) =
-                    (Math.Max(card.Attack, before.Attack), Math.Max(card.Defense, before.Defense), Math.Max(card.Hp, before.Hp));
+                    (brief.Bound(card.Attack, c => c.Attack), brief.Bound(card.Defense, c => c.Defense), brief.Bound(card.Hp, c => c.Hp));
             result.Card = SpendLeftover(KeepWanted(card, brief, result.Notes), brief, result.Notes);
+            if (request.IsFusion && request.Cost == null) LowerCost(result.Card, result.Notes);
+            // 정산은 등급의 가장 작은 몸까지 키우므로, 진화형이 그보다 작으면 다시 맞춘다.
+            if (KeepSmaller(result.Card, request.EvolvesTo, brief.Floor)) result.Notes.Add($"진화형 [{card.EvolvesTo}]보다 세지 않게 능력치를 낮췄습니다.");
             // AI가 고른 몸이 아니라서, 깎았다고 말할 것이 없다.
             if (brief.BodyIsSet) result.Notes.RemoveAll(note => note.StartsWith(CardSettlement.BodyNote, StringComparison.Ordinal));
             return result;
+        }
+
+        /// <summary>자라서 될 카드보다 큰 몸을 줄인다. 합체 재료보다 작아지게 하지는 않는다.</summary>
+        /// <returns>하나라도 줄였으면 true.</returns>
+        private static bool KeepSmaller(Card card, Card grown, Card floor)
+        {
+            if (grown == null || !card.IsUnit || !IsWeakerThan(card, grown)) return false;
+            var was = (card.Attack, card.Defense, card.Hp);
+            int Cap(int value, int most, int least) => Math.Min(value, Math.Max(most, least));
+            (card.Attack, card.Defense, card.Hp) = (Cap(card.Attack, grown.Attack, floor?.Attack ?? 0),
+                Cap(card.Defense, grown.Defense, floor?.Defense ?? 0), Cap(card.Hp, grown.Hp, floor?.Hp ?? 0));
+            return was != (card.Attack, card.Defense, card.Hp);
         }
 
         /// <summary>
@@ -74,7 +89,7 @@ namespace NovelDuelist.Core
             bool wantsAll = brief.Wanted.Contains("isAoeSpell") && TargetSpec.Read(plan.Skill).Scope == TargetScope.All
                 && RarityRules.Rank(plan.Rarity) >= RarityRules.Rank("rare");
             int draws = PlanReview.NamesDrawCount(brief.Request) ? Math.Max(0, plan.Skill.DrawCards) : 0;
-            bool KeepsAll(Card card) => !IsWeakerThan(brief.Request.EvolvesFrom?.Card, card) && planned.All(e => e.IsOn(card.Skill)) && (draws == 0 || card.Skill.DrawCards >= draws)
+            bool KeepsAll(Card card) => !IsWeakerThan(brief.Floor, card) && planned.All(e => e.IsOn(card.Skill)) && (draws == 0 || card.Skill.DrawCards >= draws)
                 && (!wantsAll || TargetSpec.Read(card.Skill).Scope == TargetScope.All);
 
             var changes = new List<string>();
@@ -92,15 +107,15 @@ namespace NovelDuelist.Core
             }
         }
 
-        /// <summary>진화하면 몸이 하나라도 줄어드는가.</summary>
+        /// <summary>진화하거나 합체하면 몸이 하나라도 줄어드는가.</summary>
         private static bool IsWeakerThan(Card before, Card after) =>
             before != null && (after.Attack < before.Attack || after.Defense < before.Defense || after.Hp < before.Hp);
 
         /// <returns>더 내줄 것이 없으면 false.</returns>
         private static bool MakeRoom(Card plan, DesignBrief brief, List<EffectSpec> planned, List<string> changes)
         {
-            bool grows = brief.Request.EvolvesFrom != null;
-            string reason = grows ? "진화하기 전보다 약해지지 않게" : "컨셉에 적은 효과를 남기려고";
+            bool grows = brief.Floor != null;
+            string reason = !grows ? "컨셉에 적은 효과를 남기려고" : brief.Request.IsFusion ? "합체 재료보다 약해지지 않게" : "진화하기 전보다 약해지지 않게";
             if (grows && plan.Skill.Activated != null)
             {
                 plan.Skill.Activated = null;
@@ -193,13 +208,13 @@ namespace NovelDuelist.Core
         }
 
         /// <summary>
-        /// 남은 예산으로 효과의 수치를 키운다. 소환수는 몸이 값을 하므로 건드리지 않는다.
+        /// 남은 예산으로 효과의 수치를 키운다. 소환수는 몸이 값을 하므로 건드리지 않는다. 합체 카드는 재료를 낸 만큼 예산이 남아 함께 키운다.
         /// 🐛 수정: 넘치는 것만 깎고 모자란 것은 두어서, 5마나 건축물이 "받는 피해 7% 감소" 하나로 나왔다.
         /// 사람이 수치를 적었으면 그 수치가 답이다.
         /// </summary>
         private static Card SpendLeftover(Card settled, DesignBrief brief, List<string> notes)
         {
-            if (settled.IsUnit || !string.IsNullOrWhiteSpace(brief.Request.EffectRequest) || (brief.Request.Concept ?? "").Any(char.IsDigit)) return settled;
+            if ((settled.IsUnit && !brief.Request.IsFusion) || !string.IsNullOrWhiteSpace(brief.Request.EffectRequest) || (brief.Request.Concept ?? "").Any(char.IsDigit)) return settled;
             var best = settled;
             // 한 걸음씩 키우다가 예산을 넘으면 그 앞에서 멈춘다.
             for (var next = Copy(best); GrowOnce(next) && PowerBudget.Used(next) <= PowerBudget.Allowed(next.Rarity, next.Cost, next.CardType); next = Copy(best))
@@ -211,6 +226,17 @@ namespace NovelDuelist.Core
                 || !Abilities(best).SequenceEqual(Abilities(settled))) return settled;
             notes.Add($"마나에 견주어 약해서 효과를 키웠습니다: {settled.Skill.Description} → {best.Skill.Description}");
             return best;
+        }
+
+        /// <summary>
+        /// 능력치는 등급의 상한에서 막히므로, 재료를 바쳐 얻은 예산이 남으면 마나로 돌려준다.
+        /// 그러지 않으면 재료를 바치고도 같은 마나의 보통 카드와 비슷한 카드가 된다.
+        /// </summary>
+        private static void LowerCost(Card card, List<string> notes)
+        {
+            int was = card.Cost;
+            while (card.Cost > 1 && PowerBudget.Used(card) <= PowerBudget.Allowed(card.Rarity, card.Cost - 1, card.CardType)) card.Cost--;
+            if (card.Cost < was) notes.Add($"재료를 바치는 만큼 마나를 낮췄습니다: {was} → {card.Cost}");
         }
 
         /// <summary>
@@ -418,6 +444,9 @@ namespace NovelDuelist.Core
             else card.Name = request.Name.Trim();
             // 진화형은 덱에서 이름으로 찾는다. 이름이 같으면 자기 자신으로 진화한다.
             if (card.Name == request.EvolvesFrom?.Card.Name) card.Name = CardNaming.Clip("각성한 " + card.Name);
+            if (card.Name == request.EvolvesTo?.Name) card.Name = CardNaming.Clip("어린 " + card.Name);
+            // 합체 카드의 이름이 재료와 같으면 합체 카드가 다시 재료가 된다.
+            if (request.IsFusion && request.FusionMaterials.Any(c => c.Name == card.Name)) card.Name = CardNaming.Clip("합체한 " + card.Name);
             card.Title = CardNaming.Clip(card.Title);
             card.Skill.Name = card.Skill.IsVanilla ? null : CardNaming.Clip(card.Skill.Name) ?? card.Name;
         }

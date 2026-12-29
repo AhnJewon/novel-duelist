@@ -23,6 +23,9 @@ namespace NovelDuelist.Core
             (@"광역|(?:적|상대)[^.。]{0,6}(?:전체|모두|전부)|모든\s*(?:적|상대)", "isAoeSpell"),
         };
 
+        /// <summary>짝이 될 카드가 있어야 하는 효과. 컨셉의 "진화하는 벌레" 같은 말과 헷갈려서 효과 칸에 적었을 때만 읽는다.</summary>
+        private static readonly (string Pattern, string Field)[] LinkWords = { (@"진화\s*시[키켜킨킬]", "evolve"), (@"(?:융합|합체)\s*소환", "fuseSummon") };
+
         private static readonly (string Pattern, string Status)[] RequestStatuses =
         {
             ("화상", "burn"), ("빙결|동결|얼려", "freeze"), ("기절|스턴", "stun"), ("맹독|중독|독을", "poison"), ("감전", "shock"),
@@ -47,7 +50,7 @@ namespace NovelDuelist.Core
             if (string.IsNullOrWhiteSpace(request)) return Enumerable.Empty<string>();
             var active = new HashSet<string>(EffectCatalog.ActiveIn(skill).Select(e => e.Key));
             if (skill.Activated != null) active.UnionWith(EffectCatalog.ActiveIn(skill.Activated).Select(e => e.Key));
-            return FieldsIn(request).Where(field => !active.Contains(field))
+            return FieldsIn(request).Concat(LinksIn(request)).Where(field => !active.Contains(field))
                 .Concat(StatusesIn(request, order.Flavor).Where(status => !Inflicts(skill, status)).Select(status => $"statusEffect.type = {status}"));
         }
 
@@ -56,11 +59,11 @@ namespace NovelDuelist.Core
             !string.IsNullOrWhiteSpace(text) && (FieldsIn(text).Any() || StatusesIn(text, flavor).Any());
 
         internal static IReadOnlyCollection<string> EffectsNamedIn(ForgeRequest request) =>
-            EffectsNamedIn(request.Concept, request.Flavor).Union(EffectsNamedIn(request.EffectRequest, request.Flavor)).ToList();
+            EffectsNamedIn(request.Concept, request.Flavor).Union(EffectsNamedIn(request.EffectRequest, request.Flavor, links: true)).ToList();
 
-        internal static IEnumerable<string> EffectsNamedIn(string text, ForgeFlavor flavor) => string.IsNullOrWhiteSpace(text)
+        internal static IEnumerable<string> EffectsNamedIn(string text, ForgeFlavor flavor, bool links = false) => string.IsNullOrWhiteSpace(text)
             ? Enumerable.Empty<string>()
-            : FieldsIn(text).Concat(StatusesIn(text, flavor).Any() ? new[] { "statusEffect" } : new string[0]);
+            : FieldsIn(text).Concat(links ? LinksIn(text) : new string[0]).Concat(StatusesIn(text, flavor).Any() ? new[] { "statusEffect" } : new string[0]);
 
         /// <summary>"두 장 뽑는다"처럼 장수까지 적었는가.</summary>
         internal static bool NamesDrawCount(ForgeRequest request) =>
@@ -68,6 +71,9 @@ namespace NovelDuelist.Core
 
         private static IEnumerable<string> FieldsIn(string text) =>
             RequestWords.Where(w => Regex.IsMatch(text, w.Pattern)).Select(w => w.Field);
+
+        private static IEnumerable<string> LinksIn(string text) =>
+            LinkWords.Where(w => Regex.IsMatch(text, w.Pattern)).Select(w => w.Field);
 
         /// <summary>플레이버 팩을 켠 사람은 화면에 보이는 새 이름으로 적는다.</summary>
         private static IEnumerable<string> StatusesIn(string text, ForgeFlavor flavor) =>

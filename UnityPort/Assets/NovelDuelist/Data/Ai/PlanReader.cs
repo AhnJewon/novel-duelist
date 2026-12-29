@@ -14,7 +14,7 @@ namespace NovelDuelist.Data
         {
             "damage", "shield", "heal", "multiHit", "drawCards", "manaGain", "statusEffect", "passiveEffect", "destroy", "transform",
             "elementShift", "elementShiftTo", "thornsPercent", "destroyStructure", "disableStructure", "searchDeck", "summonToken",
-            "pierceShield", "doubleCastNext", "flavorText", "isVanilla", "activated",
+            "pierceShield", "doubleCastNext", "evolve", "fuseSummon", "flavorText", "isVanilla", "activated",
         };
 
         /// <summary>카드군 연계의 이름을 효과 칸에 적는 일이 있다. 뜻이 같으므로 제 칸으로 옮긴다.</summary>

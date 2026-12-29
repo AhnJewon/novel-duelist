@@ -28,6 +28,7 @@ namespace NovelDuelist.Data
             Action<string> progress, CancellationToken cancel)
         {
             var target = settings.Target();
+            request = ForgeLinks.Complete(request, archetypes);
             var brief = DesignBrief.Roll(request, target.IsLarge, _random);
             string system = ForgePrompt.System(brief, archetypes, target.IsLarge);
             string user = ForgePrompt.User(brief);

@@ -60,6 +60,7 @@
             </ui:VisualElement>
             <ui:VisualElement class="sidebar collection__side">
                 <ui:VisualElement name="cardDetail" class="detail detail--tall" />
+                <ui:Label name="cardMissingPartners" class="detail__warning hidden" />
                 <ui:Label name="deckTitle" class="deck__title" />
                 <ui:Label name="deckStats" class="deck__stats" />
                 <ui:ScrollView name="deckList" class="deck__list" />
@@ -103,6 +104,22 @@
                     <ui:ScrollView name="forgeForm" class="forge__form">
                         <ui:TextField name="forgeConcept" label="어떤 카드인가요?" multiline="true" vertical-scroller-visibility="Auto" class="field field--tall" />
                         <ui:VisualElement name="forgeOptions" class="filters" />
+                        <ui:VisualElement name="forgeLinks" class="forge__links">
+                            <ui:VisualElement class="forge-link-block">
+                                <ui:Label text="진화형 (비우면 진화 없음)" class="forge-link__title" />
+                                <ui:VisualElement name="forgeEvolveSelected" class="forge-link__chips" />
+                                <ui:TextField name="evolveSearch" label="이름 찾기" class="forge-link__search" />
+                                <ui:ScrollView name="evolveList" class="forge-link__list" horizontal-scroller-visibility="Hidden" />
+                                <ui:VisualElement name="evolveConditionRow" class="forge-link__condition hidden" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="forge-link-block">
+                                <ui:Label text="합체 재료 (최대 3장, 선택)" class="forge-link__title" />
+                                <ui:Label name="forgeFusionHint" text="재료는 1~2장을 권합니다. 3장은 전장에 한꺼번에 모으기 어렵습니다. 등급과 마나를 비워 두면 재료보다 한 등급 위나 그 이상으로, 마나는 싸게 나옵니다." class="forge__note forge-link__hint" />
+                                <ui:VisualElement name="forgeMaterialChips" class="forge-link__chips" />
+                                <ui:TextField name="materialSearch" label="이름 찾기" class="forge-link__search" />
+                                <ui:ScrollView name="materialList" class="forge-link__list" horizontal-scroller-visibility="Hidden" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
                         <ui:TextField name="forgeName" label="이름 (비우면 AI가 짓습니다)" class="field" />
                         <ui:TextField name="forgeEffect" label="원하는 효과 (비우면 AI가 정합니다)" class="field" />
                         <ui:Button name="planButton" text="카드 기획하기" class="button button--primary" />

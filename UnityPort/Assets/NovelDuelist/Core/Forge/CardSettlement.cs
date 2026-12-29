@@ -161,7 +161,8 @@ namespace NovelDuelist.Core
 
         private static void SettleLinks(Card card)
         {
-            card.EvolvesTo = CardNaming.Clip(card.EvolvesTo);
+            // 카드 이름은 자르지 않으므로 여기서도 자르지 않는다. 웹에서 가져온 긴 이름을 자르면 짝을 영영 찾지 못한다.
+            card.EvolvesTo = string.IsNullOrWhiteSpace(card.EvolvesTo) ? null : card.EvolvesTo.Trim();
             card.EvolveCondition = card.EvolvesTo == null ? null : ComboText.IsTrigger(card.EvolveCondition) ? card.EvolveCondition : "always";
             if (card.Skill.Evolve > 0 && card.EvolvesTo != null) card.Skill.EvolveInto = card.EvolvesTo;
             if (!card.IsUnit) card.FusionMaterials = null;

@@ -36,7 +36,16 @@ namespace NovelDuelist.UI
         public static string RarityName(string rarity) =>
             RarityNames.Where(r => r.Rarity == rarity).Select(r => r.Name).FirstOrDefault() ?? RarityNames[0].Name;
 
-        public static string Rules(Card card)
+        public static string Rules(Card card) => Rules(card, ForgeLinks.DescribeFusion(card), Evolution(card));
+
+        /// <summary>카드 앞면에 적는 글. 자리가 좁아 합체와 진화는 줄여 적고, 자세한 것은 설명 칸에 맡긴다.</summary>
+        public static string Face(Card card)
+        {
+            string fusion = ForgeLinks.ListFusion(card), evolution = Evolution(card);
+            return Rules(card, fusion, fusion.Length > 0 && evolution.Length > 0 ? $"진화: [{card.EvolvesTo}]" : evolution);
+        }
+
+        private static string Rules(Card card, string fusion, string evolution)
         {
             var lines = new List<string>();
             if (card.Skill != null)
@@ -46,20 +55,12 @@ namespace NovelDuelist.UI
                 if (card.Skill.Activated != null)
                     lines.Add($"기동: {card.Skill.Activated.Description ?? card.Skill.Activated.Name}");
             }
-            string evolution = Evolution(card);
-            if (!string.IsNullOrEmpty(evolution)) lines.Add(evolution);
+            lines.AddRange(new[] { fusion, evolution }.Where(line => line.Length > 0));
             return lines.Count > 0 ? Flavor.Text(string.Join("\n", lines)) : "효과 없음";
         }
 
         /// <summary>진화 조건과 진화형 이름. 자동 진화는 턴 시작에 일어나므로 always는 턴 시작으로 적는다.</summary>
-        public static string Evolution(Card card)
-        {
-            if (string.IsNullOrEmpty(card?.EvolvesTo)) return "";
-            string condition = string.IsNullOrEmpty(card.EvolveCondition) || card.EvolveCondition == "always"
-                ? "턴이 시작될 때"
-                : ComboText.Condition(card.EvolveCondition);
-            return $"{condition} {Josa.Ro(card.EvolvesTo)} 진화";
-        }
+        public static string Evolution(Card card) => ForgeLinks.DescribeEvolution(card);
 
         /// <summary>카드를 낼 때 함께 터지는 카드군 연계. 함정은 세트할 때도 발동할 때도 연계가 없다.</summary>
         public static string Combos(Card card, Archetype archetype)

@@ -55,7 +55,16 @@ Unity Hub에서 이 폴더(`UnityPort`)를 열고 `Assets/NovelDuelist/Scenes/Ba
 순서는 `DesignBrief`(추첨) → `ForgePrompt`(지시문) → `LlmClient` → `PlanReader` → `PlanReview`(검토) → `CardForge`(조립과 정산)이고, `CardPlanner`가 이것을 잇는다.
 테스트는 가짜 서버(`FakeAiServer`)만 부른다.
 
-웹의 연성소에 있지만 여기 없는 것: Vertex 인증, 자연어 태그 사전, 레퍼런스 그림, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 진화와 합체 연결, 미구현 효과 장부.
+웹의 연성소에 있지만 여기 없는 것: Vertex 인증, 자연어 태그 사전, 레퍼런스 그림, 가루로 예산 넘기기, 두 단계 추론, 새 종족, 미구현 효과 장부.
+
+### 진화와 합체 연결
+
+소환수를 연성할 때 보관함의 카드를 골라 이을 수 있다. 연결은 AI가 아니라 `ForgeLinks`와 `CardForge`가 이름으로 건다.
+
+- **진화형**: 고른 카드로 자라는 어린 카드를 만든다. 속성, 종족, 카드군을 이어받고, 능력치는 진화형을 넘지 않는다. 조건을 고르지 않으면 추첨한다. 진화형이 덱에 있어야 진화한다.
+- **합체 재료**: 최대 세 장. 재료가 모두 내 전장에 있어야 낼 수 있고, 내면 재료가 사라진다. 등급을 고르지 않으면 재료보다 한 등급 위로, 마나를 고르지 않으면 재료를 바치는 만큼 싸게 나온다.
+- `효과` 칸에 "진화시킨다"나 "융합 소환"을 적으면 그 효과를 가진 카드를 만든다. 적지 않으면 권하지 않는다.
+- 보스는 합체 카드를 빌리지 않고, 추천 덱에도 넣지 않는다. 재료가 함께 들어간다는 보장이 없다.
 
 ### 카드팩
 
@@ -176,6 +185,7 @@ dotnet build -c Release Tools/Balance
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 2400 200        # 카드마다 그 카드를 넣은 덱의 승률
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll cards 900 200 trap    # 한 종류만
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll pairs 1500            # 진화하면 약해지는 짝
+dotnet Tools/Balance/bin/Release/net8.0/Balance.dll fusion 150 100       # 합체 카드와 재료를 넣은 덱의 승률
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll boss 0 300            # 보스전
 dotnet Tools/Balance/bin/Release/net8.0/Balance.dll styles 0 300          # 연성한 보스의 성향별 난이도
 ```
@@ -193,6 +203,7 @@ dotnet Tools/Balance/bin/Release/net8.0/Balance.dll styles 0 300          # 연�
 - **함정 연쇄**: 함정 한 장은 한 번만 발동한다. 웹은 함정끼리 연쇄할 때 이미 발동한 함정이 한 번 더 발동하는 드문 경우가 있다. 이것은 맞출 방법이 없어 무작위 판 수천 개에 하나꼴로 대조가 어긋난다.
 - **쓰러진 몸**: 반격의 감전 연쇄로 쓰러진 몸은 다음 정리 때까지 전장에 남는다. 웹은 그 몸을 공격 대상으로 받고, 유니티는 산 몸으로 돌린다. 이것도 드물게 대조가 어긋나는 까닭이다.
 - **카드 정산**: 효과가 있는데 바닐라 표시가 붙은 카드도 효과를 적는다. 피해가 빠지고 연타나 치명타만 남은 카드는 효과가 없는 것으로 본다. 웹은 둘 다 반대로 해서 카드의 글과 실제가 어긋난다. 예산이 모자라 효과를 빼면 그 효과에 내준 능력치를 돌려준다. 피해 경감은 1~3턴으로 막고 턴 수를 글에 적는다.
+- **합체 재료의 할인**: 재료 한 장마다 카드의 힘을 20% 싸게 친다(최대 50%). 웹은 이 할인을 상세 화면의 숫자에만 곱하고 정산에는 빠뜨린다(DECISIONS #279).
 - **카드 연성의 수치**: 진화형의 몸, 연타의 합계, 함정의 대상, 건축물의 공격력 오라를 정산 앞뒤에서 따로 맞춘다. 새로 만드는 카드에만 적용되고, 전투 규칙과 정산은 그대로다(DECISIONS #277).
 
 ## 글꼴
