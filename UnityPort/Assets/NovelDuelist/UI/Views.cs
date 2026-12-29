@@ -67,28 +67,48 @@ namespace NovelDuelist.UI
     /// <summary>마우스를 올린 카드의 자세한 설명 칸. 전투와 보관함이 함께 쓴다.</summary>
     internal sealed class CardDetail
     {
+        private readonly ScrollView _scroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden }.With("detail__scroll");
         private readonly VisualElement _art = new VisualElement().With("detail__art");
         private readonly Label _name = new Label().With("detail__name");
         private readonly Label _kind = new Label().With("detail__kind");
         private readonly Label _text = new Label().With("detail__text");
         private readonly Label _combo = new Label().With("detail__combo");
+        private readonly VisualElement _footer = new VisualElement().With("detail__footer", "hidden");
+        private readonly Action<Card, Archetype> _onKeywords;
+        private Action _openCurrent;
 
-        public CardDetail(VisualElement root)
+        public CardDetail(VisualElement root, Action<Card, Archetype> onKeywords = null)
         {
+            _onKeywords = onKeywords;
             root.Clear();
-            root.Add(_art);
-            root.Add(_name);
-            root.Add(_kind);
-            root.Add(_text);
-            root.Add(_combo);
+            _scroll.Add(_art);
+            _scroll.Add(_name);
+            _scroll.Add(_kind);
+            _scroll.Add(_text);
+            _scroll.Add(_combo);
+            root.Add(_scroll);
+
+            var button = new Button(() => _openCurrent?.Invoke()) { name = "detailKeywordButton", text = "용어 설명" }.With("detail__keyword-btn");
+            _footer.Add(button);
+            _footer.Add(new Label("카드 우클릭으로도 열림").With("detail__keyword-hint"));
+            root.Add(_footer);
         }
 
         /// <summary>고른 카드가 없을 때의 안내문</summary>
-        public void Show(string hint) => Set("카드 설명", "", hint, "", null);
+        public void Show(string hint)
+        {
+            _openCurrent = null;
+            _footer.AddToClassList("hidden");
+            Set("카드 설명", "", hint, "", null);
+        }
 
-        public void Show(Card card, Archetype archetype, Texture2D art = null) => Set(
-            card.Name, $"{CardText.Kind(card)} · {CardText.RarityName(card.Rarity)}  {CardText.Stats(card)}",
-            CardText.Rules(card), CardText.Combos(card, archetype), art);
+        public void Show(Card card, Archetype archetype, Texture2D art = null)
+        {
+            _openCurrent = _onKeywords == null ? (Action)null : () => _onKeywords(card, archetype);
+            _footer.EnableInClassList("hidden", _openCurrent == null);
+            Set(card.Name, $"{CardText.Kind(card)} · {CardText.RarityName(card.Rarity)}  {CardText.Stats(card)}",
+                CardText.Rules(card), CardText.Combos(card, archetype), art);
+        }
 
         private void Set(string name, string kind, string text, string combo, Texture2D art)
         {
@@ -98,6 +118,7 @@ namespace NovelDuelist.UI
             _combo.text = combo;
             _art.style.backgroundImage = art;
             _art.EnableInClassList("hidden", art == null);
+            _scroll.scrollOffset = Vector2.zero;
         }
     }
 

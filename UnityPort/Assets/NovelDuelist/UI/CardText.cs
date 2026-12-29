@@ -72,6 +72,22 @@ namespace NovelDuelist.UI
                 : $"{archetype.Name} 연계 (연계 대상: {ComboText.Scope(archetype)})\n{Flavor.Text(string.Join("\n", combos))}";
         }
 
+        /// <summary>키워드 설명 창에 적을 글. 카드나 전장의 몸 하나에 나오는 말을 모두 모은다.</summary>
+        /// <param name="owned">보관함의 카드. 카드군 설명에 가진 카드를 적을 때 쓴다.</param>
+        public static IReadOnlyList<(string Key, string Name, string Kind, string Text)> Keywords(Card card, Archetype archetype, IEnumerable<Card> owned) =>
+            KeywordGuide.Of(card, archetype, owned).Select(n => Show(n, n.Key == archetype?.Id)).ToList();
+
+        /// <summary>한 진영의 본체에 걸린 상태이상과 효과의 설명.</summary>
+        public static IReadOnlyList<(string Key, string Name, string Kind, string Text)> Keywords(BattleSide side) =>
+            KeywordGuide.Of(side).Select(n => Show(n, isOwnName: false)).ToList();
+
+        /// <summary>카드군의 이름은 사람이나 AI가 지은 것이라 팩이 바꾸지 않는다.</summary>
+        private static (string, string, string, string) Show(KeywordNote note, bool isOwnName)
+        {
+            string type = TypeNames.Where(t => t.Type == note.Key).Select(t => t.Name).FirstOrDefault();
+            return (note.Key, type ?? (isOwnName ? note.Name : Flavor.Text(note.Name)), note.Kind, Flavor.Text(note.Text));
+        }
+
         public static string Stats(Card card)
         {
             if (card.IsUnit) return $"공 {card.Attack}  방 {card.Defense}  체 {card.Hp}";

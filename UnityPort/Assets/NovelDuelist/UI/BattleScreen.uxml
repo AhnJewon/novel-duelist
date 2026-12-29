@@ -272,5 +272,21 @@
                 <ui:Button name="selectButton" text="처음 화면으로" class="button button--quiet" />
             </ui:VisualElement>
         </ui:VisualElement>
+        <ui:VisualElement name="keywordPanel" class="result hidden">
+            <ui:VisualElement name="keywordDialog" class="result__panel keyword__panel">
+                <ui:VisualElement class="keyword__head">
+                    <ui:Label name="keywordTitle" class="keyword__title" />
+                    <ui:Button name="closeKeywordButton" text="닫기" class="button keyword__close" />
+                </ui:VisualElement>
+                <ui:ScrollView name="keywordListScroll" class="keyword__list-scroll" horizontal-scroller-visibility="Hidden">
+                    <ui:VisualElement name="keywordList" class="keyword__list" />
+                </ui:ScrollView>
+                <ui:ScrollView name="keywordBody" class="keyword__body" horizontal-scroller-visibility="Hidden">
+                    <ui:Label name="keywordName" class="keyword__name" />
+                    <ui:Label name="keywordKind" class="keyword__kind" />
+                    <ui:Label name="keywordText" class="keyword__text" />
+                </ui:ScrollView>
+            </ui:VisualElement>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>
