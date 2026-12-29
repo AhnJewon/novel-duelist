@@ -23,6 +23,7 @@ namespace NovelDuelist.UI
         private readonly CollectionFilter _filter = new CollectionFilter();
         private readonly List<CardTile> _tiles = new List<CardTile>();
         private readonly CardDetail _detail;
+        private readonly Label _missingPartners;
         private readonly VisualElement _filterRow;
         private readonly ScrollView _grid;
         private readonly ScrollView _deckList;
@@ -37,6 +38,7 @@ namespace NovelDuelist.UI
         private readonly TextField _packPath;
         private readonly Label _packError;
         private Texture2D _art;
+        private Card _detailCard;
 
         public CollectionView(VisualElement root, CardCollection collection, CollectionStore store, FlavorStore flavors,
             Action<FlavorPack> useFlavor, Action onClose)
@@ -49,6 +51,7 @@ namespace NovelDuelist.UI
             _flavorButton = root.Q<Button>("flavorButton");
             _flavorButton.clicked += ToggleFlavor;
             _detail = new CardDetail(root.Q("cardDetail"));
+            _missingPartners = root.Q<Label>("cardMissingPartners");
             _filterRow = root.Q("filters");
             _grid = root.Q<ScrollView>("cardGrid");
             _deckList = root.Q<ScrollView>("deckList");
@@ -77,7 +80,9 @@ namespace NovelDuelist.UI
         public void Open()
         {
             _status.text = "";
+            _detailCard = null;
             _detail.Show(Hint);
+            RefreshMissingPartners();
             CloseImport();
             ClosePack();
             Redraw();
@@ -182,12 +187,38 @@ namespace NovelDuelist.UI
                 _art = new Texture2D(2, 2);
                 _art.LoadImage(jpeg, markNonReadable: true);
             }
+            _detailCard = card;
             _detail.Show(card, _collection.ArchetypeOf(card), _art);
+            RefreshMissingPartners();
+        }
+
+        private void RefreshMissingPartners()
+        {
+            string notice = MissingPartnerNotice(_collection, _detailCard);
+            _missingPartners.text = notice;
+            _missingPartners.EnableInClassList("hidden", notice.Length == 0);
+        }
+
+        /// <summary>출전 덱에 든 카드의 진화형이나 합체 재료가 덱에 없으면 알린다. 연성 저장 직후와 보관함 설명 칸이 함께 쓴다.</summary>
+        internal static string MissingPartnerNotice(CardCollection collection, Card card)
+        {
+            if (card == null || collection.CountInDeck(card.Id) == 0) return "";
+            var missing = collection.PartnersMissingFromDeck(card);
+            if (missing.Count == 0) return "";
+            var parts = new List<string>();
+            var missingMaterials = ForgeLinks.MaterialsOf(card).Where(m => missing.Contains(m)).ToList();
+            if (missingMaterials.Count > 0)
+                parts.Add($"덱에 없는 합체 재료: {string.Join(", ", missingMaterials.Select(m => $"[{m}]"))} (없으면 낼 수 없습니다).");
+            string target = card.EvolvesTo?.Trim();
+            if (!string.IsNullOrEmpty(target) && missing.Contains(target))
+                parts.Add($"덱에 없는 진화형: [{target}] (없으면 진화하지 못합니다).");
+            return CardText.Flavor.Text(string.Join(" ", parts));
         }
 
         private void Delete(Card card)
         {
             _collection.Delete(card);
+            if (_detailCard == card) _detailCard = null;
             if (TrySave(() => _store.DeleteArt(card.Id))) _status.text = $"[{card.Name}] 삭제했습니다.";
             RebuildCards();
         }
@@ -227,6 +258,7 @@ namespace NovelDuelist.UI
                 row.RegisterCallback<PointerEnterEvent>(_ => ShowDetail(card));
                 _deckList.Add(row);
             }
+            RefreshMissingPartners();
         }
 
         /// <summary>저장에 실패해도 화면의 덱으로 계속 할 수 있다. 다만 다음에 켜면 사라지므로 알린다.</summary>

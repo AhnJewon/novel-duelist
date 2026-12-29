@@ -479,6 +479,18 @@
     white-space: normal;
 }
 
+.detail__warning {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-width: 1px;
+    border-color: #8f5336;
+    border-radius: 6px;
+    font-size: 14px;
+    color: #ffd1b3;
+    background-color: #362119;
+    white-space: normal;
+}
+
 .log {
     flex-grow: 1;
     flex-shrink: 1;
@@ -495,6 +507,7 @@
 .deck__list .unity-scroller--vertical,
 .forge__form .unity-scroller--vertical,
 .forge__result .unity-scroller--vertical,
+.forge-link__list .unity-scroller--vertical,
 .boss-list-scroll .unity-scroller--vertical,
 .settings__body .unity-scroller--vertical,
 .field--tall .unity-scroller--vertical,
@@ -512,6 +525,7 @@
 .deck__list .unity-scroller--vertical > .unity-repeat-button,
 .forge__form .unity-scroller--vertical > .unity-repeat-button,
 .forge__result .unity-scroller--vertical > .unity-repeat-button,
+.forge-link__list .unity-scroller--vertical > .unity-repeat-button,
 .boss-list-scroll .unity-scroller--vertical > .unity-repeat-button,
 .settings__body .unity-scroller--vertical > .unity-repeat-button,
 .field--tall .unity-scroller--vertical > .unity-repeat-button,
@@ -524,6 +538,7 @@
 .deck__list .unity-scroller--vertical > .unity-slider,
 .forge__form .unity-scroller--vertical > .unity-slider,
 .forge__result .unity-scroller--vertical > .unity-slider,
+.forge-link__list .unity-scroller--vertical > .unity-slider,
 .boss-list-scroll .unity-scroller--vertical > .unity-slider,
 .settings__body .unity-scroller--vertical > .unity-slider,
 .field--tall .unity-scroller--vertical > .unity-slider,
@@ -536,6 +551,7 @@
 .deck__list .unity-base-slider--vertical .unity-base-slider__tracker,
 .forge__form .unity-base-slider--vertical .unity-base-slider__tracker,
 .forge__result .unity-base-slider--vertical .unity-base-slider__tracker,
+.forge-link__list .unity-base-slider--vertical .unity-base-slider__tracker,
 .boss-list-scroll .unity-base-slider--vertical .unity-base-slider__tracker,
 .settings__body .unity-base-slider--vertical .unity-base-slider__tracker,
 .field--tall .unity-base-slider--vertical .unity-base-slider__tracker,
@@ -549,6 +565,7 @@
 .deck__list .unity-base-slider--vertical .unity-base-slider__dragger,
 .forge__form .unity-base-slider--vertical .unity-base-slider__dragger,
 .forge__result .unity-base-slider--vertical .unity-base-slider__dragger,
+.forge-link__list .unity-base-slider--vertical .unity-base-slider__dragger,
 .boss-list-scroll .unity-base-slider--vertical .unity-base-slider__dragger,
 .settings__body .unity-base-slider--vertical .unity-base-slider__dragger,
 .field--tall .unity-base-slider--vertical .unity-base-slider__dragger,
@@ -1134,6 +1151,180 @@
 .forge__form .filter--archetype > .unity-label {
     min-width: 56px;
     width: 56px;
+}
+
+.forge__links {
+    margin: 4px 0 12px 0;
+}
+
+.forge-link-block {
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 6px;
+    background-color: var(--ink-raised);
+}
+
+.forge-link__title {
+    margin-bottom: 4px;
+    font-size: 16px;
+    color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.forge-link__hint {
+    margin: 0 0 6px 0;
+    font-size: 13px;
+}
+
+.forge-link__chips {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 26px;
+    margin-bottom: 6px;
+}
+
+.forge-link__empty {
+    padding: 4px 2px;
+    font-size: 13px;
+    color: var(--text-dim);
+}
+
+.forge-link__chip {
+    flex-direction: row;
+    align-items: center;
+    margin: 2px 6px 2px 0;
+    padding: 2px 4px 2px 8px;
+    border-width: 1px;
+    border-color: var(--gold);
+    border-radius: 4px;
+    background-color: #2c271d;
+}
+
+.forge-link__chip-text {
+    margin-right: 6px;
+    font-size: 14px;
+    color: var(--text);
+}
+
+.forge-link__chip-remove {
+    height: 22px;
+    margin: 0;
+    padding: 0 7px;
+    border-width: 0;
+    border-radius: 3px;
+    font-size: 12px;
+    color: var(--paper-ink);
+    background-color: var(--gold);
+    -unity-font-definition: var(--bold);
+}
+
+.forge-link__chip-remove:hover {
+    background-color: #eebb5c;
+}
+
+.forge-link__search {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.forge-link__search > .unity-label {
+    min-width: 72px;
+    width: 72px;
+    padding: 0;
+    font-size: 14px;
+    color: var(--text-dim);
+    -unity-text-align: middle-left;
+}
+
+.forge-link__search > .unity-base-field__input {
+    flex-grow: 1;
+    height: 32px;
+    padding: 0 8px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 4px;
+    font-size: 15px;
+    color: var(--text);
+    background-color: var(--ink);
+}
+
+.forge-link__list {
+    height: 132px;
+    padding: 2px;
+    border-width: 1px;
+    border-color: var(--ink-line);
+    border-radius: 4px;
+    background-color: var(--ink);
+}
+
+.forge-link__option {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    height: 30px;
+    margin: 1px 0;
+    padding: 0 10px;
+    border-width: 1px;
+    border-color: transparent;
+    border-radius: 4px;
+    color: var(--text);
+    background-color: var(--ink-raised);
+}
+
+.forge-link__option:hover {
+    background-color: #2f354b;
+}
+
+.forge-link__option.is-chosen {
+    border-color: var(--gold);
+    background-color: #352e22;
+}
+
+.forge-link__option:disabled {
+    opacity: 0.4;
+}
+
+.forge-link__option-name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    overflow: hidden;
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
+}
+
+.forge-link__option-meta {
+    flex-shrink: 0;
+    margin-left: 10px;
+    font-size: 13px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    -unity-text-align: middle-right;
+}
+
+.forge-link__option.is-chosen .forge-link__option-meta {
+    color: var(--gold);
+}
+
+.forge-link__condition {
+    margin-top: 8px;
+}
+
+.forge-link__condition > .filter {
+    width: 100%;
+    margin: 0;
+}
+
+.forge-link__condition > .filter > .unity-label {
+    min-width: 72px;
+    width: 72px;
+    font-size: 14px;
 }
 
 .forge__result {

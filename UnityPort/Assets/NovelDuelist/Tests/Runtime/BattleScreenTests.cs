@@ -541,6 +541,173 @@ namespace NovelDuelist.Tests
             Assert.AreEqual(0, server.ArtCalls);
         }
 
+        [UnityTest]
+        public IEnumerator ForgedUnitLinksEvolutionConditionAndWarnsWhenMissingFromDeck()
+        {
+            new CollectionStore(_saveFolder).Save(new CollectionSave
+            {
+                Cards = new List<Card>
+                {
+                    TestUnit("evo-target", "푸른 늑대왕", "rare", 4, 14, 5, 26),
+                    TestUnit("old-fusion", "옛 키메라", "epic", 5, 16, 6, 30, materials: new List<string> { "푸른 늑대왕" }),
+                },
+                Deck = new List<string>(),
+            });
+            yield return OpenScene();
+
+            Click("forgeButton");
+            Assert.IsFalse(_root.Q("forgeLinks").ClassListContains("hidden"));
+            Assert.IsTrue(_root.Q("evolveConditionRow").ClassListContains("hidden"));
+            Assert.IsNull(_root.Q("evolveOption_old-fusion"), "합체 카드는 진화형 목록에서 빠져야 한다");
+            Assert.IsNotNull(_root.Q("materialOption_old-fusion"), "합체 카드는 재료 목록에 남아야 한다");
+
+            StringAssert.Contains("레어 · 마나 4", _root.Q("evolveOption_evo-target").Q<Label>(className: "forge-link__option-meta").text);
+            _root.Q<TextField>("evolveSearch").value = "없는카드";
+            Assert.IsNull(_root.Q("evolveOption_evo-target"));
+            _root.Q<TextField>("evolveSearch").value = "늑대";
+            Assert.IsNotNull(_root.Q("evolveOption_evo-target"));
+
+            Click("evolveOption_evo-target");
+            Assert.IsFalse(_root.Q("evolveConditionRow").ClassListContains("hidden"));
+            var conditionChoice = _root.Q<DropdownField>("evolveConditionChoice");
+            int lowHpIndex = ForgeLinks.Conditions.ToList().FindIndex(c => c.Key == "lowHp") + 1;
+            Assert.Greater(lowHpIndex, 0);
+            conditionChoice.index = lowHpIndex;
+
+            _root.Q<TextField>("forgeName").value = "어린 늑대";
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("saveForgedButton").enabledSelf);
+            StringAssert.Contains("푸른 늑대왕", FakeOllama.LastChatRequest);
+            string previewRules = _root.Q("forgeCard").Q<Label>(className: "card__text").text;
+            StringAssert.Contains("절반 이하", previewRules);
+            StringAssert.Contains("[푸른 늑대왕]으로 진화", previewRules);
+
+            Click("saveForgedButton");
+            StringAssert.Contains("[푸른 늑대왕]", _root.Q<Label>("forgeStatus").text);
+            StringAssert.Contains("진화하지 못합니다", _root.Q<Label>("forgeStatus").text);
+
+            Click("collectionButton");
+            var youngTile = _root.Q("cardGrid").Query(className: "tile").ToList()
+                .First(t => t.Q<Label>(className: "card__name").text == "어린 늑대");
+            Hover(youngTile);
+            var warning = _root.Q<Label>("cardMissingPartners");
+            Assert.IsFalse(warning.ClassListContains("hidden"));
+            StringAssert.Contains("[푸른 늑대왕]", warning.text);
+            StringAssert.Contains("진화하지 못합니다", warning.text);
+
+            var targetTile = _root.Q("cardGrid").Query(className: "tile").ToList()
+                .First(t => t.Q<Label>(className: "card__name").text == "푸른 늑대왕");
+            Click(targetTile.Q<Button>("addButton"));
+            Assert.IsTrue(warning.ClassListContains("hidden"));
+        }
+
+        [UnityTest]
+        public IEnumerator ForgedUnitLinksTwoFusionMaterialsAndClearsWhenTypeChangesToSpell()
+        {
+            new CollectionStore(_saveFolder).Save(new CollectionSave
+            {
+                Cards = new List<Card>
+                {
+                    TestUnit("mat-lion", "불꽃 사자", "rare", 3, 10, 3, 20),
+                    TestUnit("mat-snake", "강철 독사", "common", 2, 7, 2, 14),
+                    TestUnit("mat-hawk", "폭풍 매", "common", 1, 5, 1, 10),
+                    TestUnit("mat-turtle", "바위 거북", "common", 2, 4, 4, 18),
+                },
+                Deck = new List<string>(),
+            });
+            yield return OpenScene();
+
+            Click("forgeButton");
+            string fusionHint = _root.Q<Label>("forgeFusionHint").text;
+            StringAssert.Contains("1~2장", fusionHint);
+            StringAssert.Contains("한 등급 위", fusionHint);
+            StringAssert.Contains("싸게", fusionHint);
+            StringAssert.Contains("레어 · 마나 3", _root.Q("materialOption_mat-lion").Q<Label>(className: "forge-link__option-meta").text);
+
+            Click("evolveOption_mat-turtle");
+            Assert.IsFalse(_root.Q("evolveConditionRow").ClassListContains("hidden"));
+            Click("materialOption_mat-lion");
+            Click("materialOption_mat-snake");
+            Click("materialOption_mat-hawk");
+            Assert.IsFalse(_root.Q("materialOption_mat-turtle").enabledSelf, "재료를 3장 고르면 더 고를 수 없어야 한다");
+            Click("removeMaterial_mat-hawk");
+            Assert.IsTrue(_root.Q("materialOption_mat-turtle").enabledSelf);
+
+            var typeChoice = _root.Q("forgeOptions").Q<DropdownField>();
+            typeChoice.index = typeChoice.choices.IndexOf("주문");
+            Assert.IsTrue(_root.Q("forgeLinks").ClassListContains("hidden"));
+            Assert.IsTrue(_root.Q("evolveConditionRow").ClassListContains("hidden"));
+
+            typeChoice.index = typeChoice.choices.IndexOf("소환수");
+            Assert.IsFalse(_root.Q("forgeLinks").ClassListContains("hidden"));
+            Assert.IsTrue(_root.Q("evolveConditionRow").ClassListContains("hidden"));
+            Assert.IsNull(_root.Q("clearEvolveButton"), "종류를 바꾸면 진화형 선택이 비워져야 한다");
+            Assert.IsNull(_root.Q("removeMaterial_mat-lion"), "종류를 바꾸면 합체 재료 선택이 비워져야 한다");
+            Assert.IsNull(_root.Q("removeMaterial_mat-snake"), "종류를 바꾸면 합체 재료 선택이 비워져야 한다");
+
+            _root.Q<TextField>("materialSearch").value = "사자";
+            Assert.IsNotNull(_root.Q("materialOption_mat-lion"));
+            Assert.IsNull(_root.Q("materialOption_mat-snake"));
+            Click("materialOption_mat-lion");
+            _root.Q<TextField>("materialSearch").value = "독사";
+            Click("materialOption_mat-snake");
+
+            _root.Q<TextField>("forgeName").value = "쌍두 키메라";
+            Click("planButton");
+            yield return WaitUntil(() => !_root.Q("forgeResult").ClassListContains("hidden") && _root.Q("saveForgedButton").enabledSelf);
+            StringAssert.Contains("불꽃 사자", FakeOllama.LastChatRequest);
+            StringAssert.Contains("강철 독사", FakeOllama.LastChatRequest);
+            StringAssert.Contains("[불꽃 사자] + [강철 독사]", _root.Q("forgeCard").Q<Label>(className: "card__text").text);
+
+            Click("saveForgedButton");
+            string status = _root.Q<Label>("forgeStatus").text;
+            StringAssert.Contains("[불꽃 사자]", status);
+            StringAssert.Contains("[강철 독사]", status);
+            StringAssert.Contains("낼 수 없습니다", status);
+
+            Click("collectionButton");
+            var tiles = _root.Q("cardGrid").Query(className: "tile").ToList();
+            var fusedTile = tiles.First(t => t.Q<Label>(className: "card__name").text == "쌍두 키메라");
+            Hover(fusedTile);
+            var warning = _root.Q<Label>("cardMissingPartners");
+            Assert.IsFalse(warning.ClassListContains("hidden"));
+            StringAssert.Contains("[불꽃 사자]", warning.text);
+            StringAssert.Contains("[강철 독사]", warning.text);
+            StringAssert.Contains("낼 수 없습니다", warning.text);
+
+            var lionTile = tiles.First(t => t.Q<Label>(className: "card__name").text == "불꽃 사자");
+            Click(lionTile.Q<Button>("addButton"));
+            StringAssert.DoesNotContain("[불꽃 사자]", warning.text);
+            StringAssert.Contains("[강철 독사]", warning.text);
+
+            var snakeTile = tiles.First(t => t.Q<Label>(className: "card__name").text == "강철 독사");
+            Click(snakeTile.Q<Button>("addButton"));
+            Assert.IsTrue(warning.ClassListContains("hidden"));
+
+            yield return OpenScene();
+            Click("collectionButton");
+            var savedTile = _root.Q("cardGrid").Query(className: "tile").ToList()
+                .First(t => t.Q<Label>(className: "card__name").text == "쌍두 키메라");
+            StringAssert.Contains("[불꽃 사자] + [강철 독사]", savedTile.Q<Label>(className: "card__text").text);
+        }
+
+        private static Card TestUnit(string id, string name, string rarity, int cost, int attack, int defense, int hp,
+            List<string> materials = null) => new Card
+        {
+            Id = id, Name = name, CardType = CardTypes.Unit, Element = "fire", Rarity = rarity, Cost = cost,
+            Attack = attack, Defense = defense, Hp = hp, Copies = 1, FusionMaterials = materials,
+            Skill = new Skill { IsVanilla = true },
+        };
+
+        private static void Hover(VisualElement element)
+        {
+            using (var enter = PointerEnterEvent.GetPooled())
+            {
+                enter.target = element;
+                element.SendEvent(enter);
+            }
+        }
+
         private static IEnumerator WaitUntil(Func<bool> done)
         {
             float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
@@ -551,9 +718,10 @@ namespace NovelDuelist.Tests
             }
         }
 
-        private void Click(string buttonName)
+        private void Click(string buttonName) => Click(_root.Q<Button>(buttonName));
+
+        private static void Click(Button button)
         {
-            var button = _root.Q<Button>(buttonName);
             using (var submit = NavigationSubmitEvent.GetPooled())
             {
                 submit.target = button;
@@ -569,10 +737,12 @@ namespace NovelDuelist.Tests
             + "\\\"attack\\\":10,\\\"hp\\\":20,\\\"skill\\\":{\\\"damage\\\":10}}";
 
         public static string LastRequest { get; private set; }
+        public static string LastChatRequest { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
             LastRequest = request.Content == null ? "" : await request.Content.ReadAsStringAsync();
+            if (request.RequestUri.AbsolutePath.Contains("chat")) LastChatRequest = LastRequest;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("{\"message\":{\"content\":\"" + Card + "\"},\"done_reason\":\"stop\"}"),

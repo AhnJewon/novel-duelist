@@ -35,6 +35,14 @@ namespace NovelDuelist.UI
 
         private readonly TextField _concept;
         private readonly VisualElement _options;
+        private readonly VisualElement _linkSection;
+        private readonly VisualElement _evolveSelected;
+        private readonly TextField _evolveSearch;
+        private readonly ScrollView _evolveList;
+        private readonly VisualElement _evolveConditionRow;
+        private readonly VisualElement _materialChips;
+        private readonly TextField _materialSearch;
+        private readonly ScrollView _materialList;
         private readonly TextField _name;
         private readonly TextField _effect;
         private readonly Button _planButton;
@@ -56,6 +64,12 @@ namespace NovelDuelist.UI
         private Choice<string> _rarity;
         private Choice<int?> _cost;
         private Choice<(Affiliation Kind, Archetype Archetype)> _affiliation;
+        private Choice<string> _evolveCondition;
+
+        private List<Card> _evolveChoices = new List<Card>();
+        private List<Card> _materialChoices = new List<Card>();
+        private Card _evolvesTo;
+        private readonly List<Card> _materials = new List<Card>();
 
         private ForgedCard _forged;
         private string _forgedConcept;
@@ -78,6 +92,14 @@ namespace NovelDuelist.UI
             _detail = new CardDetail(root.Q("forgeDetail"));
             _concept = root.Q<TextField>("forgeConcept");
             _options = root.Q("forgeOptions");
+            _linkSection = root.Q("forgeLinks");
+            _evolveSelected = root.Q("forgeEvolveSelected");
+            _evolveSearch = root.Q<TextField>("evolveSearch");
+            _evolveList = root.Q<ScrollView>("evolveList");
+            _evolveConditionRow = root.Q("evolveConditionRow");
+            _materialChips = root.Q("forgeMaterialChips");
+            _materialSearch = root.Q<TextField>("materialSearch");
+            _materialList = root.Q<ScrollView>("materialList");
             _name = root.Q<TextField>("forgeName");
             _effect = root.Q<TextField>("forgeEffect");
             _planButton = root.Q<Button>("planButton");
@@ -95,6 +117,8 @@ namespace NovelDuelist.UI
             _saveButton = root.Q<Button>("saveForgedButton");
 
             _name.maxLength = CardNaming.MaxLength;
+            _evolveSearch.RegisterValueChangedCallback(_ => RenderEvolveList());
+            _materialSearch.RegisterValueChangedCallback(_ => RenderMaterialList());
             _planButton.clicked += () => Run(Plan);
             _rewriteButton.clicked += () => Run(WriteArtPrompt);
             _drawButton.clicked += () => Run(Draw);
@@ -131,6 +155,7 @@ namespace NovelDuelist.UI
         {
             _options.Clear();
             _type = Add(new Choice<string>("종류", CardText.TypeNames));
+            _type.RegisterValueChangedCallback(_ => OnTypeChanged());
             _element = Add(new Choice<string>("속성", OrAi(CardText.ElementNames)));
             _rarity = Add(new Choice<string>("등급", OrAi(CardText.RarityNames)));
             _cost = Add(new Choice<int?>("마나", new[] { ((int?)null, "AI가 정함") }
@@ -140,7 +165,128 @@ namespace NovelDuelist.UI
                     ((Affiliation.Auto, (Archetype)null), "AI가 정함"), ((Affiliation.None, null), "소속 없음"), ((Affiliation.New, null), "새 카드군 만들기"),
                 }
                 .Concat(_collection.Archetypes.Select(a => ((Affiliation.Existing, a), a.Name))).ToList()).With("filter--archetype"));
+
+            _evolveConditionRow.Clear();
+            _evolveCondition = new Choice<string>("진화 조건", new[] { ((string)null, "추첨") }
+                .Concat(ForgeLinks.Conditions.Select(c => (c.Key, CardText.Flavor.Text(c.Text)))).ToList())
+                .With("filter");
+            _evolveCondition.name = "evolveConditionChoice";
+            _evolveConditionRow.Add(_evolveCondition);
+
+            _evolveChoices = ForgeLinks.EvolveTargets(_collection.Cards);
+            _materialChoices = ForgeLinks.MaterialChoices(_collection.Cards);
+            ClearLinks();
         }
+
+        private void OnTypeChanged()
+        {
+            if (_type.Selected != CardTypes.Unit) ClearLinks();
+            UpdateLinkVisibility();
+        }
+
+        private void ClearLinks()
+        {
+            _evolvesTo = null;
+            _materials.Clear();
+            _evolveCondition?.Select(null);
+            _evolveSearch.SetValueWithoutNotify("");
+            _materialSearch.SetValueWithoutNotify("");
+            RenderEvolveSelection();
+            RenderEvolveList();
+            RenderMaterialSelection();
+            RenderMaterialList();
+            UpdateLinkVisibility();
+        }
+
+        private void UpdateLinkVisibility()
+        {
+            bool isUnit = _type.Selected == CardTypes.Unit;
+            _linkSection.EnableInClassList("hidden", !isUnit);
+            _evolveConditionRow.EnableInClassList("hidden", !isUnit || _evolvesTo == null);
+        }
+
+        private void ToggleEvolve(Card card)
+        {
+            _evolvesTo = _evolvesTo == card ? null : card;
+            if (_evolvesTo == null) _evolveCondition.Select(null);
+            RenderEvolveSelection();
+            RenderEvolveList();
+            UpdateLinkVisibility();
+        }
+
+        private void ToggleMaterial(Card card)
+        {
+            if (_materials.Contains(card)) _materials.Remove(card);
+            else if (_materials.Count < ForgeLinks.MaxMaterials) _materials.Add(card);
+            RenderMaterialSelection();
+            RenderMaterialList();
+        }
+
+        private void RenderEvolveSelection()
+        {
+            _evolveSelected.Clear();
+            if (_evolvesTo == null)
+            {
+                _evolveSelected.Add(new Label("선택 없음").With("forge-link__empty"));
+                return;
+            }
+            AddChip(_evolveSelected, _evolvesTo, "clearEvolveButton", "해제", () => ToggleEvolve(_evolvesTo));
+        }
+
+        private void RenderMaterialSelection()
+        {
+            _materialChips.Clear();
+            if (_materials.Count == 0)
+            {
+                _materialChips.Add(new Label("선택 없음").With("forge-link__empty"));
+                return;
+            }
+            foreach (var card in _materials.ToList())
+                AddChip(_materialChips, card, $"removeMaterial_{card.Id}", "빼기", () => ToggleMaterial(card));
+        }
+
+        private static void AddChip(VisualElement container, Card card, string buttonName, string buttonText, Action onRemove)
+        {
+            var chip = new VisualElement().With("forge-link__chip");
+            chip.Add(new Label($"{card.Name} ({CardMeta(card)})").With("forge-link__chip-text"));
+            chip.Add(new Button(onRemove) { name = buttonName, text = buttonText }.With("forge-link__chip-remove"));
+            container.Add(chip);
+        }
+
+        private void RenderEvolveList() =>
+            RenderCardList(_evolveList, _evolveChoices, _evolveSearch.value, "evolveOption",
+                card => card == _evolvesTo, _ => false, ToggleEvolve);
+
+        private void RenderMaterialList() =>
+            RenderCardList(_materialList, _materialChoices, _materialSearch.value, "materialOption",
+                card => _materials.Contains(card), _ => _materials.Count >= ForgeLinks.MaxMaterials, ToggleMaterial);
+
+        private static void RenderCardList(ScrollView list, IReadOnlyList<Card> choices, string query, string buttonPrefix,
+            Func<Card, bool> isSelected, Func<Card, bool> isDisabled, Action<Card> onPick)
+        {
+            list.Clear();
+            string term = (query ?? "").Trim();
+            var matches = term.Length == 0
+                ? choices
+                : choices.Where(c => c.Name != null && c.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            if (matches.Count == 0)
+            {
+                list.Add(new Label("일치하는 소환수가 없습니다.").With("forge-link__empty"));
+                return;
+            }
+            foreach (var card in matches)
+            {
+                bool picked = isSelected(card);
+                var button = new Button(() => onPick(card)) { name = $"{buttonPrefix}_{card.Id}" }.With("forge-link__option");
+                button.EnableInClassList("is-chosen", picked);
+                button.SetEnabled(picked || !isDisabled(card));
+                button.Add(new Label(card.Name).With("forge-link__option-name"));
+                button.Add(new Label(CardMeta(card)).With("forge-link__option-meta"));
+                list.Add(button);
+            }
+        }
+
+        private static string CardMeta(Card card) => $"{CardText.RarityName(card.Rarity)} · 마나 {card.Cost}";
 
         private T Add<T>(T choice) where T : VisualElement
         {
@@ -151,19 +297,26 @@ namespace NovelDuelist.UI
         private static IReadOnlyList<(string, string)> OrAi(IEnumerable<(string, string)> options) =>
             new[] { ((string)null, "AI가 정함") }.Concat(options).ToList();
 
-        private ForgeRequest ReadRequest() => new ForgeRequest
+        private ForgeRequest ReadRequest()
         {
-            Concept = _concept.value,
-            CardType = _type.Selected,
-            Element = _element.Selected,
-            Rarity = _rarity.Selected,
-            Cost = _cost.Selected,
-            Affiliation = _affiliation.Selected.Kind,
-            Archetype = _affiliation.Selected.Archetype,
-            Name = _name.value,
-            EffectRequest = _effect.value,
-            Flavor = CardText.Flavor.ActiveForge,
-        };
+            bool isUnit = _type.Selected == CardTypes.Unit;
+            return new ForgeRequest
+            {
+                Concept = _concept.value,
+                CardType = _type.Selected,
+                Element = _element.Selected,
+                Rarity = _rarity.Selected,
+                Cost = _cost.Selected,
+                Affiliation = _affiliation.Selected.Kind,
+                Archetype = _affiliation.Selected.Archetype,
+                Name = _name.value,
+                EffectRequest = _effect.value,
+                Flavor = CardText.Flavor.ActiveForge,
+                EvolvesTo = isUnit ? _evolvesTo : null,
+                EvolveCondition = isUnit && _evolvesTo != null ? _evolveCondition.Selected : null,
+                FusionMaterials = isUnit && _materials.Count > 0 ? _materials.ToList() : null,
+            };
+        }
 
         internal void ShowCosts()
         {
@@ -298,7 +451,16 @@ namespace NovelDuelist.UI
             var archetypes = _forged.IsNewArchetype ? new[] { _forged.Archetype } : new Archetype[0];
             _collection.Import(new[] { card }, archetypes, new string[0]);
             string deck = "";
-            if (_toDeck.value) deck = _collection.AddToDeck(card) ? " 출전 덱에도 넣었습니다." : " " + _collection.CanAddToDeck(card).Reason;
+            if (_toDeck.value)
+            {
+                if (_collection.AddToDeck(card))
+                {
+                    deck = " 출전 덱에도 넣었습니다.";
+                    string missing = CollectionView.MissingPartnerNotice(_collection, card);
+                    if (missing.Length > 0) deck += " " + missing;
+                }
+                else deck = " " + _collection.CanAddToDeck(card).Reason;
+            }
             try
             {
                 if (_art != null) _store.SaveArt(card.Id, _art);

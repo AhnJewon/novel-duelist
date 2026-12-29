@@ -70,7 +70,7 @@ namespace NovelDuelist.Core
         /// 이어질 카드를 보고 빈 칸을 채운 사본을 만든다. 사람이 고른 것은 바꾸지 않는다.
         /// 진화는 같은 존재가 자라는 것이라 속성과 카드군이 같고, 합체는 재료가 모두 같을 때만 따라간다.
         /// </summary>
-        internal static ForgeRequest Complete(ForgeRequest request, IReadOnlyList<Archetype> archetypes)
+        public static ForgeRequest Complete(ForgeRequest request, IReadOnlyList<Archetype> archetypes)
         {
             if (request.EvolvesTo == null && !request.IsFusion) return request;
             var filled = request.Clone();
