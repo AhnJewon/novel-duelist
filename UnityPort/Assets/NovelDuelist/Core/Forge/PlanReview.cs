@@ -37,6 +37,8 @@ namespace NovelDuelist.Core
             var problems = new List<string>();
             var skill = plan.Card.Skill;
             if (string.IsNullOrWhiteSpace(plan.Card.Name)) problems.Add("\"name\"이 비어 있다. 카드 이름을 지어라.");
+            if (brief.FoundsRace && (plan.NewRace?.Name == null && string.IsNullOrWhiteSpace(brief.Request.NewRace) || plan.NewRace?.ArtTags.Length > 0 != true))
+                problems.Add("\"newRace\"의 name과 tags를 채워라. tags는 영어 단부루 태그다.");
             var missing = MissingRequests(brief.Request, skill).ToList();
             if (missing.Count > 0) problems.Add($"요청한 효과가 빠졌다: {string.Join(", ", missing)}. 그 칸에 수치를 넣어라.");
             else if (brief.Role != EffectRole.Vanilla && skill.PassiveEffect == null && skill.Activated == null && !EffectCatalog.AbilitiesIn(skill).Any())

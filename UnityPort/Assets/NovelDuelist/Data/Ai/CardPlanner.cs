@@ -36,6 +36,7 @@ namespace NovelDuelist.Data
             progress?.Invoke($"{target.Provider.Label}가 카드를 기획하고 있습니다…");
             var first = await _llm.Ask(target, system, user, cancel);
             var plan = PlanReader.Read(first.Text);
+            var ideas = plan?.Ideas ?? new List<EffectIdea>();
             var problems = Problems(plan, first, brief);
             if (problems.Count > 0)
             {
@@ -43,6 +44,8 @@ namespace NovelDuelist.Data
                 plan = await Revise(plan, problems, target, system, user, brief, cancel);
             }
             if (plan == null) throw new AiException("AI의 답에서 카드를 읽지 못했습니다. 다시 해 보거나 더 큰 모델을 써 보세요.");
+            // 다시 물어 버린 첫 답에도 AI가 쓰고 싶어 한 효과가 적혀 있다.
+            plan.Ideas = ideas.Concat(plan.Ideas).GroupBy(i => i.Name).Select(same => same.First()).ToList();
             var similar = archetypes.FirstOrDefault(a => a.Id == plan.SameAs);
             return CardForge.Assemble(plan, brief, archetypes, NextId("custom"), _random, similar);
         }

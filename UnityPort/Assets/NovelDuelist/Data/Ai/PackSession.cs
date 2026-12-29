@@ -31,6 +31,12 @@ namespace NovelDuelist.Data
         /// <summary>이 카드로 진화하는 카드. 이 카드가 나올 때 그 카드의 EvolvesTo가 채워지므로 화면도 다시 그린다.</summary>
         public PulledCard EvolvedFrom { get; internal set; }
 
+        /// <summary>이 카드와 함께 만든 종족. 만들지 않았으면 null이다.</summary>
+        public RaceSpec NewRace { get; internal set; }
+
+        /// <summary>AI가 쓰고 싶어 했지만 게임에 없는 효과. 카드가 나올 때 CollectionStore.RecordIdeas에 넘긴다.</summary>
+        public IReadOnlyList<EffectIdea> Ideas { get; internal set; } = new EffectIdea[0];
+
         /// <summary>AI의 기획에서 무엇을 바꿨는가.</summary>
         public IReadOnlyList<string> Notes { get; internal set; } = new string[0];
 
@@ -48,8 +54,11 @@ namespace NovelDuelist.Data
         /// <summary>한 장 더 얻은 카드.</summary>
         public List<Card> Copied = new List<Card>();
 
-        /// <summary>이미 세 장을 가져서 더 얻지 못한 카드.</summary>
+        /// <summary>이미 세 장을 가져서 가루가 된 카드.</summary>
         public List<Card> Full = new List<Card>();
+
+        /// <summary>Full의 카드가 바뀐 가루.</summary>
+        public int Dust;
 
         /// <summary>출전 덱에 넣은 장수.</summary>
         public int InDeck;
@@ -173,6 +182,8 @@ namespace NovelDuelist.Data
             pulled.Card = forged.Card;
             pulled.Archetype = forged.Archetype;
             pulled.IsNewArchetype = forged.IsNewArchetype;
+            pulled.NewRace = forged.NewRace;
+            pulled.Ideas = forged.Ideas;
             pulled.Notes = forged.Notes;
             pulled.Forged = forged;
             pulled.Concept = slot.Request.ArchetypeConcept ?? slot.Request.Inspiration;
@@ -212,14 +223,18 @@ namespace NovelDuelist.Data
             IsKept = true;
             var cards = picked.Distinct().OrderBy(c => c.Slot).ToList();
             var result = new KeepResult();
+            int dust = collection.Dust;
+            // 뒤 카드가 앞 카드의 종족을 이어 쓰므로, 앞 카드를 고르지 않아도 종족은 따라온다.
+            var races = _cards.Select(c => c.NewRace).ToList();
             var art = new List<(string Id, byte[] File)>();
             foreach (var pulled in cards)
             {
-                var kind = collection.Acquire(pulled.Card, pulled.Archetype, out var owned);
+                var kind = collection.Acquire(pulled.Card, pulled.Archetype, out var owned, races);
                 (kind == Acquired.New ? result.Added : kind == Acquired.Copy ? result.Copied : result.Full).Add(owned);
                 if (kind == Acquired.New && pulled.Art != null) art.Add((owned.Id, pulled.Art));
                 if (toDeck && kind != Acquired.Full && collection.AddToDeck(owned)) result.InDeck++;
             }
+            result.Dust = collection.Dust - dust;
             foreach (var card in result.Added.Where(c => c.EvolvesTo != null && collection.Cards.All(other => other.Name != c.EvolvesTo)))
             {
                 // 진화형을 고르지 않았으면 없는 카드로 진화한다고 적혀 있게 된다.
